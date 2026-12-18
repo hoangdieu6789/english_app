@@ -143,6 +143,9 @@ func (s *AuthService) ResetPassword(ctx context.Context, rawToken, newPassword s
 // into the app.
 func (s *AuthService) Register(ctx context.Context, email, password string) (*domain.User, *AuthTokens, error) {
 	email = NormalizeEmail(email)
+	if !SignupAllowed(s.cfg.SignupAllowedEmails, email) {
+		return nil, nil, ErrSignupClosed
+	}
 	_, err := s.users.GetByEmail(ctx, email)
 	if err == nil {
 		return nil, nil, ErrEmailTaken

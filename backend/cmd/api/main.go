@@ -45,6 +45,13 @@ func main() {
 	authService.EnablePasswordReset(repository.NewPasswordResetRepository(pool), mailer)
 	authHandler := handler.NewAuthHandler(authService, cfg)
 	jwtAuth := middleware.NewJWTAuth(cfg)
+	if cfg.AIDailyLimitPerUser > 0 {
+		jwtAuth.SetAIQuota(middleware.NewDailyQuota(cfg.AIDailyLimitPerUser))
+		log.Printf("ai quota: %d requests per learner per day", cfg.AIDailyLimitPerUser)
+	}
+	if cfg.SignupAllowedEmails != "" {
+		log.Printf("sign-up: limited by SIGNUP_ALLOWED_EMAILS")
+	}
 
 	audioStorage, err := storage.NewLocalDiskStorage(cfg.AudioStorageDir, cfg.AudioPublicURLPrefix)
 	if err != nil {
@@ -202,6 +209,9 @@ func main() {
 	coachHandler := handler.NewCoachHandler(service.NewCoachService(graderLLM, repository.NewCoachRepository(pool), pronunciationRepo, vocabService))
 
 	e := echo.New()
+	// The client IP for rate limits: the direct peer, or X-Forwarded-For when the peer is a
+	// private proxy (Traefik, the Tailscale proxy, Compose). A public client cannot fake it.
+	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 	e.Use(echomw.Logger())
 	e.Use(echomw.Recover())
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
@@ -212,7 +222,7 @@ func main() {
 	e.Static(cfg.AudioPublicURLPrefix, cfg.AudioStorageDir)
 
 	api := e.Group("/api")
-	handler.RegisterAuthRoutes(api, authHandler, jwtAuth)
+	handler.RegisterAuthRoutes(api, authHandler, jwtAuth, middleware.NewAuthRateLimit(cfg.AuthRateLimitPerMinute))
 	handler.RegisterPronunciationRoutes(api, pronunciationHandler, jwtAuth)
 	handler.RegisterPracticeRoutes(api, practiceHandler, jwtAuth)
 	handler.RegisterIeltsRoutes(api, ieltsHandler, jwtAuth)

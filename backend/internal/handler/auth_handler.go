@@ -48,6 +48,9 @@ func (h *AuthHandler) Register(c echo.Context) error {
 		if errors.Is(err, service.ErrEmailTaken) {
 			return echo.NewHTTPError(http.StatusConflict, "email already registered")
 		}
+		if errors.Is(err, service.ErrSignupClosed) {
+			return echo.NewHTTPError(http.StatusForbidden, i18n.T(i18n.FromRequest(c), i18n.MsgSignupClosed))
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to register")
 	}
 

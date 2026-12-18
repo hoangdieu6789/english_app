@@ -17,11 +17,21 @@ const ContextKeyUserID = "user_id"
 const AccessTokenCookieName = "access_token"
 
 type JWTAuth struct {
-	cfg *config.Config
+	cfg   *config.Config
+	quota *DailyQuota // nil = no AI limit
 }
 
 func NewJWTAuth(cfg *config.Config) *JWTAuth {
 	return &JWTAuth{cfg: cfg}
+}
+
+// SetAIQuota turns on the daily AI limit used by AIQuota.
+func (a *JWTAuth) SetAIQuota(q *DailyQuota) { a.quota = q }
+
+// AIQuota is route middleware for routes that call paid AI services (Azure Speech, LLMs).
+// Put it after RequireAuth. Without SetAIQuota it does nothing.
+func (a *JWTAuth) AIQuota(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error { return a.quota.Limit(next)(c) } // a.quota read per request
 }
 
 // RequireAuth reads the access token from the Authorization: Bearer header

@@ -98,6 +98,9 @@ const (
 	MsgLLMFailed       = "llm_failed"
 	MsgResetSubject    = "reset_subject"
 	MsgResetBody       = "reset_body" // %[1]s: email, %[2]s: link
+	MsgSignupClosed    = "signup_closed"
+	MsgAIDailyLimit    = "ai_daily_limit" // %d: the daily limit
+	MsgTooManyRequests = "too_many_requests"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -115,6 +118,9 @@ var backendMessages = map[string]map[string]string{
 		MsgSentenceInvalid: "Câu cần từ 3 đến 40 từ.",
 		MsgLLMFailed:       "AI đang bận, chưa chấm được. Thử lại sau ít phút.",
 		MsgResetSubject:    "Boltwise: đặt lại mật khẩu",
+		MsgSignupClosed:    "Email này chưa được mời dùng ứng dụng. Hãy nhờ người quản lý thêm email của bạn.",
+		MsgAIDailyLimit:    "Hôm nay bạn đã dùng hết %d lượt AI. Lượt mới có lại lúc 7 giờ sáng (giờ Việt Nam).",
+		MsgTooManyRequests: "Bạn thử quá nhiều lần. Đợi một lát rồi thử lại.",
 		MsgResetBody: "Xin chào,\n\nBạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu Boltwise cho %[1]s.\n" +
 			"Mở link sau trong 30 phút để đặt mật khẩu mới:\n\n%[2]s\n\n" +
 			"Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu cũ vẫn dùng được.\n",
@@ -133,6 +139,9 @@ var backendMessages = map[string]map[string]string{
 		MsgSentenceInvalid: "Write a sentence of 3 to 40 words.",
 		MsgLLMFailed:       "The AI is busy and could not grade it. Try again in a few minutes.",
 		MsgResetSubject:    "Boltwise: reset your password",
+		MsgSignupClosed:    "This e-mail is not invited to the app yet. Ask the owner to add your e-mail.",
+		MsgAIDailyLimit:    "You have used all %d AI requests for today. New ones come at 07:00 Vietnam time (00:00 UTC).",
+		MsgTooManyRequests: "Too many attempts. Wait a moment and try again.",
 		MsgResetBody: "Hello,\n\nYou (or someone else) asked to reset the Boltwise password for %[1]s.\n" +
 			"Open this link within 30 minutes to set a new password:\n\n%[2]s\n\n" +
 			"If you did not ask for this, ignore this email; your current password still works.\n",
