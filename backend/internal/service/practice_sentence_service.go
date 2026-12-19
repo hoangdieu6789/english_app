@@ -4,8 +4,10 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +52,10 @@ func loadStarterSentences(minWords int) []GeneratedSentence {
 	return out
 }
 
+// ErrSentenceAIBusy means the queue was empty, the LLM failed and no built-in sentence was
+// available. The handler answers 503 "try again later".
+var ErrSentenceAIBusy = errors.New("practice sentence: AI busy and no built-in sentence")
+
 type PracticeSentenceService struct {
 	generator SentenceGenerator
 	repo      repository.PracticeSentenceRepository
@@ -79,7 +85,14 @@ func (s *PracticeSentenceService) NextSentence(ctx context.Context, userID uuid.
 	if sentence == nil {
 		// Waits for a background refill that is already running instead of paying for a second batch.
 		if err := s.fillBelow(ctx, userID, 1, lang); err != nil {
-			return nil, err
+			if !errors.Is(err, errGenerateSentences) {
+				return nil, err
+			}
+			// The LLM is down or rate-limited: queue one built-in sentence so practice goes on.
+			log.Printf("practice sentences: %v; using a built-in sentence", err)
+			if ferr := s.queueStarterFallback(ctx, userID, lang); ferr != nil {
+				return nil, ferr
+			}
 		}
 		if sentence, err = s.repo.ClaimNext(ctx, userID); err != nil {
 			return nil, fmt.Errorf("claim queued sentence: %w", err)
@@ -148,12 +161,48 @@ func (s *PracticeSentenceService) fillBelow(ctx context.Context, userID uuid.UUI
 	}
 	batch, err := s.generator.GenerateBatch(ctx, recent, sentenceBatchSize, s.minWords, lang)
 	if err != nil {
-		return fmt.Errorf("generate sentences: %w", err)
+		return fmt.Errorf("%w: %w", errGenerateSentences, err)
 	}
 	for _, g := range batch {
 		if _, err := s.repo.Create(ctx, userID, g.Text, g.Phonetic, g.Gloss, lang); err != nil {
 			return fmt.Errorf("save generated sentence: %w", err)
 		}
+	}
+	return nil
+}
+
+var errGenerateSentences = errors.New("generate sentences")
+
+// queueStarterFallback queues one built-in sentence, preferring one the learner has not seen
+// recently. It returns ErrSentenceAIBusy when there are no built-in sentences.
+func (s *PracticeSentenceService) queueStarterFallback(ctx context.Context, userID uuid.UUID, lang string) error {
+	if len(s.starters) == 0 {
+		return ErrSentenceAIBusy
+	}
+	recent, err := s.repo.ListRecentTexts(ctx, userID, recentSentenceHistoryLimit)
+	if err != nil {
+		return fmt.Errorf("list recent sentences: %w", err)
+	}
+	seen := make(map[string]bool, len(recent))
+	for _, t := range recent {
+		seen[t] = true
+	}
+	candidates := make([]GeneratedSentence, 0, len(s.starters))
+	for _, g := range s.starters {
+		if !seen[g.Text] {
+			candidates = append(candidates, g)
+		}
+	}
+	if len(candidates) == 0 {
+		candidates = s.starters // all seen lately: a repeat beats an error
+	}
+	g := candidates[rand.IntN(len(candidates))]
+	gloss := g.Gloss
+	if lang != starterGlossLang {
+		gloss = ""
+	}
+	if _, err := s.repo.Create(ctx, userID, g.Text, g.Phonetic, gloss, lang); err != nil {
+		return fmt.Errorf("save fallback sentence: %w", err)
 	}
 	return nil
 }
