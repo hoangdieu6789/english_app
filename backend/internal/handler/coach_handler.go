@@ -22,8 +22,8 @@ func NewCoachHandler(svc *service.CoachService) *CoachHandler {
 }
 
 func RegisterCoachRoutes(api *echo.Group, h *CoachHandler, jwtAuth *middleware.JWTAuth) {
-	api.POST("/coach/sample", h.Sample, jwtAuth.RequireAuth)
-	api.POST("/pronunciation/attempts/:id/improve", h.Improve, jwtAuth.RequireAuth)
+	api.POST("/coach/sample", h.Sample, jwtAuth.RequireAuth, jwtAuth.AIQuota)
+	api.POST("/pronunciation/attempts/:id/improve", h.Improve, jwtAuth.RequireAuth, jwtAuth.AIQuota)
 }
 
 type sampleRequest struct {

@@ -45,6 +45,7 @@ export const auth = {
   "auth.card.backToLogin": "Quay lại đăng nhập",
   "auth.error.wrongCredentials": "Email hoặc mật khẩu không đúng.",
   "auth.error.emailTaken": "Email này đã được đăng ký. Hãy đăng nhập.",
+  "auth.error.signupClosed": "Email này chưa được mời dùng ứng dụng. Hãy nhờ người quản lý thêm email của bạn.",
   "auth.error.invalidInput": "Email hoặc mật khẩu chưa hợp lệ (mật khẩu tối thiểu 8 ký tự).",
   "auth.error.tooManyAttempts": "Bạn thử quá nhiều lần. Đợi một lát rồi thử lại.",
   "auth.error.resetLinkInvalid": "Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Hãy yêu cầu link mới.",

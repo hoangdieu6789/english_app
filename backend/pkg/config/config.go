@@ -58,6 +58,17 @@ type Config struct {
 	// call of 20 words per pause). VOCAB_BACKFILL=off stops it.
 	VocabBackfill      bool
 	VocabBackfillPause int // seconds between calls
+
+	// Public server safety (DS-009 phase 6). Defaults keep local use as it was.
+	// SignupAllowedEmails: who may create an account. Empty = anyone; "none" = nobody;
+	// otherwise a comma list of e-mails and "*@domain" patterns.
+	SignupAllowedEmails string
+	// AIDailyLimitPerUser: AI requests (speech scoring, LLM, AI lessons) one learner may make per
+	// day (UTC). 0 = no limit.
+	AIDailyLimitPerUser int
+	// AuthRateLimitPerMinute: login / sign-up / password-reset requests per client IP per minute.
+	// 0 = no limit.
+	AuthRateLimitPerMinute int
 }
 
 func Load() *Config {
@@ -104,6 +115,10 @@ func Load() *Config {
 		PitchScript:        getEnv("PITCH_SCRIPT", "internal/rubric/pitch/pitch_direction.py"),
 		VocabBackfill:      getEnv("VOCAB_BACKFILL", "on") != "off",
 		VocabBackfillPause: getEnvInt("VOCAB_BACKFILL_PAUSE_SECONDS", 20),
+
+		SignupAllowedEmails:    getEnv("SIGNUP_ALLOWED_EMAILS", ""),
+		AIDailyLimitPerUser:    getEnvInt("AI_DAILY_LIMIT_PER_USER", 0),
+		AuthRateLimitPerMinute: getEnvInt("AUTH_RATE_LIMIT_PER_MINUTE", 20),
 	}
 }
 

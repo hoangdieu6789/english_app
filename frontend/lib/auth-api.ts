@@ -21,6 +21,7 @@ export function authErrorMessage(err: unknown, action: "login" | "register" | "r
   if (err instanceof ApiError) {
     if (err.status === 401) return t("auth.error.wrongCredentials");
     if (err.status === 409) return t("auth.error.emailTaken");
+    if (err.status === 403 && action === "register") return t("auth.error.signupClosed");
     if (err.status === 400) return t("auth.error.invalidInput");
     if (err.status === 429) return t("auth.error.tooManyAttempts");
     if (err.status === 410) return t("auth.error.resetLinkInvalid");
