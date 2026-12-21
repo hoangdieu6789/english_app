@@ -83,6 +83,20 @@ Pitch analysis (P-04) is **off by default**: the Docker image has no Python, bec
 
 Tests: `cd backend && go test ./...`
 
+If the practice queue is empty and every LLM fails (for example OpenRouter free models answer 429), `GET /api/practice/sentence` gives a built-in sentence the learner has not seen lately (`practice_sentence_starters.json`); with no built-in sentence it answers 503 with a localized "AI is busy" message, never 500.
+
+## Running it for other people (public server safety)
+
+Three settings in `backend/env.example`. Their defaults keep local use unchanged:
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `SIGNUP_ALLOWED_EMAILS` | empty = anyone | Who may sign up: a comma list of e-mails and `*@domain` patterns, or `none`. Others get 403 with a localized message; existing users can still log in. Real e-mails: keep them in `.env`, never in git. |
+| `AI_DAILY_LIMIT_PER_USER` | `0` = no limit | AI requests (speech scoring, LLM, AI lessons) per learner per day; the day starts 00:00 UTC (07:00 Vietnam). Over the limit → 429. Failed requests do not count. Covers the Claude bridge too. |
+| `AUTH_RATE_LIMIT_PER_MINUTE` | `20` (`0` = off) | Login, sign-up and password-reset requests per client IP per minute → 429. The client IP is read from `X-Forwarded-For` only when the request comes from a private proxy (Traefik, Caddy), so an internet client cannot fake it. |
+
+Before a public launch also set spending caps in the provider consoles (OpenRouter key limit, Azure budget alert). How this app runs on Kubernetes and the public plan: `david_studio` repo, `docs/architecture/README.md` and `docs/tickets/DS-009-plan.md`.
+
 Missing parts and their order: `docs/speaking-rubric-plan.md`.
 
 ## Next phases
