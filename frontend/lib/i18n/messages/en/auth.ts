@@ -46,6 +46,7 @@ export const auth: Record<keyof typeof source, string> = {
   "auth.card.backToLogin": "Back to sign in",
   "auth.error.wrongCredentials": "Wrong email or password.",
   "auth.error.emailTaken": "This email is already registered. Please sign in.",
+  "auth.error.signupClosed": "This email is not invited to the app yet. Ask the owner to add your email.",
   "auth.error.invalidInput": "Invalid email or password (the password needs at least 8 characters).",
   "auth.error.tooManyAttempts": "Too many attempts. Wait a moment and try again.",
   "auth.error.resetLinkInvalid": "The reset link is invalid or has expired. Please ask for a new one.",

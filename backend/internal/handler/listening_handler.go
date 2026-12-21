@@ -36,7 +36,7 @@ func RegisterListeningRoutes(api *echo.Group, h *ListeningHandler, jwtAuth *midd
 	l := api.Group("/lessons", jwtAuth.RequireAuth)
 	l.GET("", h.List)
 	l.POST("", h.Import, echomw.BodyLimit("32M"))
-	l.POST("/generate", h.Generate)
+	l.POST("/generate", h.Generate, jwtAuth.AIQuota)
 	l.GET("/:id", h.Get)
 	l.DELETE("/:id", h.Delete)
 	l.POST("/:id/progress", h.Progress)
@@ -44,10 +44,10 @@ func RegisterListeningRoutes(api *echo.Group, h *ListeningHandler, jwtAuth *midd
 	api.GET("/tts", h.TTS, jwtAuth.RequireAuth)
 	n := api.Group("/notebook", jwtAuth.RequireAuth)
 	n.GET("", h.Notebook)
-	n.POST("", h.Save)
+	n.POST("", h.Save, jwtAuth.AIQuota)
 	n.GET("/:id/sentences", h.Sentences)
-	n.POST("/:id/sentences", h.Grade)
-	n.POST("/sentences/:id/speak", h.Speak)
+	n.POST("/:id/sentences", h.Grade, jwtAuth.AIQuota)
+	n.POST("/sentences/:id/speak", h.Speak, jwtAuth.AIQuota)
 }
 
 func (h *ListeningHandler) audioURL(rel string) string {

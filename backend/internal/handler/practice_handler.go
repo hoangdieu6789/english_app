@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"errors"
+	"log"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -23,8 +25,13 @@ func (h *PracticeHandler) NextSentence(c echo.Context) error {
 		return err
 	}
 
-	sentence, err := h.svc.NextSentence(c.Request().Context(), userID, i18n.FromRequest(c))
+	lang := i18n.FromRequest(c)
+	sentence, err := h.svc.NextSentence(c.Request().Context(), userID, lang)
+	if errors.Is(err, service.ErrSentenceAIBusy) {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgSentenceBusy))
+	}
 	if err != nil {
+		log.Printf("practice sentence: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to generate sentence")
 	}
 

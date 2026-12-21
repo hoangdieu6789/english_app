@@ -28,10 +28,10 @@ func NewReviewHandler(svc *service.ReviewService, vocab *service.VocabService) *
 func RegisterReviewRoutes(api *echo.Group, h *ReviewHandler, jwtAuth *middleware.JWTAuth) {
 	r := api.Group("/review")
 	r.GET("", h.Queue, jwtAuth.RequireAuth)
-	r.POST("/words/:id/attempt", h.Attempt, jwtAuth.RequireAuth)
+	r.POST("/words/:id/attempt", h.Attempt, jwtAuth.RequireAuth, jwtAuth.AIQuota)
 	r.POST("/words/:id/grade", h.Grade, jwtAuth.RequireAuth)
 	r.DELETE("/words/:id", h.Remove, jwtAuth.RequireAuth)
-	r.POST("/vocab", h.AddVocab, jwtAuth.RequireAuth)
+	r.POST("/vocab", h.AddVocab, jwtAuth.RequireAuth, jwtAuth.AIQuota)
 	api.GET("/goals", h.Goals, jwtAuth.RequireAuth)
 	api.PUT("/goals", h.SetGoals, jwtAuth.RequireAuth)
 	api.PUT("/settings/lang", h.SetLang, jwtAuth.RequireAuth)
