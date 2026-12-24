@@ -104,3 +104,8 @@ test("daily goal: default, range, ring", () => {
   assert.deepEqual(goalChoices(10), [5, 10, 20, 30]);
   assert.deepEqual(goalChoices(15), [5, 10, 15, 20, 30]);
 });
+
+test("the shown change matches the rounded averages on the card (79 vs 76 is 3, not 2)", () => {
+  const r = byMetric(weekRows(week(totals(5, 78.6), totals(5, 76.4))));
+  assert.deepEqual([r.accuracy.trend, r.accuracy.delta], ["up", 3]);
+});

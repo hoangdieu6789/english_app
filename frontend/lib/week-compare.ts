@@ -44,7 +44,9 @@ function round(metric: WeekMetric, n: number): number {
 function row(metric: WeekMetric, value: number | null, last: number | null): WeekRow {
   if (value == null) return { metric, value, last, delta: 0, trend: "none" };
   if (last == null) return { metric, value, last, delta: 0, trend: "first" };
-  const d = value - last;
+  // Compare what the card shows: the averages are shown rounded, so "2 points higher" must match
+  // 79 vs 76 (not the raw 78.6 vs 76.4).
+  const d = metric === "accuracy" || metric === "band" ? round(metric, value) - round(metric, last) : value - last;
   if (Math.abs(d) <= SAME_WITHIN[metric]) return { metric, value, last, delta: 0, trend: "same" };
   // The shown delta is rounded; never show "up 0".
   const shown = round(metric, Math.abs(d)) || (metric === "band" ? 0.5 : 1);

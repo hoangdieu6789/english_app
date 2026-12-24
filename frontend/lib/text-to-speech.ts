@@ -1,4 +1,5 @@
 import { interruptSpeech } from "@/lib/chunk-player";
+import { stopTts } from "@/lib/listening-api";
 
 // Browser-native TTS for "listen to the reference sentence" — no backend
 // call needed, works entirely client-side via SpeechSynthesis.
@@ -6,6 +7,7 @@ export function speakEnglish(text: string, rate = 0.9) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
   interruptSpeech(); // a chunk-by-chunk player stops instead of skipping ahead
+  stopTts(); // and an Azure clip (notebook, listening, pairs) stops too: one voice at a time
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = "en-US";

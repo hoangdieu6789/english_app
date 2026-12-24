@@ -1,6 +1,7 @@
 import { apiFetch, errorFrom } from "./http";
 import { getLang, translate, type MessageKey } from "@/lib/i18n";
 import { createClipSlot, type ClipTurn } from "./clip-slot";
+import { interruptSpeech } from "./chunk-player";
 import { resolveAudioUrl, type WordScore } from "./pronunciation-api";
 
 // Listening lessons, dictation, text to speech and the word notebook (backend: /api/lessons,
@@ -147,8 +148,10 @@ export function ttsSrc(text: string, opts: { slow?: boolean; voice?: string } = 
   return p;
 }
 
-// One TTS clip at a time in the whole app (lib/clip-slot.ts); a stop also cancels the browser voice.
+// One voice at a time in the whole app (lib/clip-slot.ts): a stop also cancels the browser voice
+// and stops a chunk-by-chunk player (so it stops instead of skipping to its next chunk).
 const ttsClips = createClipSlot<HTMLAudioElement>(() => {
+  interruptSpeech();
   if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
 });
 

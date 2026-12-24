@@ -55,8 +55,8 @@ export const dashboard = {
   "dashboard.week.up.band": "cao hơn tuần trước {n} band",
   "dashboard.week.down.band": "thấp hơn tuần trước {n} band",
   "dashboard.week.same": "gần bằng tuần trước",
-  "dashboard.week.first": "tuần trước chưa có để so sánh",
-  "dashboard.week.none": "tuần này chưa có",
+  "dashboard.week.first": "chưa có số liệu tuần trước để so sánh",
+  "dashboard.week.none": "tuần này chưa có bài nào",
   "dashboard.week.lastValue": "Tuần trước: {value}",
   "dashboard.week.empty": "Hai tuần gần đây chưa có bài nào. Nói vài câu là bảng này sẽ có số liệu.",
 };
