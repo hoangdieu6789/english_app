@@ -24,6 +24,7 @@ import { speakNatural, stopSpeaking } from "@/lib/text-to-speech";
 import { splitForTts } from "@/lib/voice-pick";
 import { MAX_ANSWER_SECONDS, formatSecs, useRecorder } from "@/lib/use-recorder";
 import { splitWav } from "@/lib/wav-split";
+import { AudioStartError, unlockAudioContext } from "@/lib/wav-recorder";
 import {
   CRITERIA,
   PART2_MIN_TALK_SECONDS,
@@ -45,12 +46,25 @@ import {
 import { SCORE_AMBER, SCORE_GREEN, SCORE_RED } from "@/lib/score-color";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 
-type Piece = { seconds: number } & ({ state: "sending" } | { state: "done"; attempt: PronunciationAttempt } | { state: "failed"; error: string });
+// done: sent; `at` is when, `stale` = still pending after POLL_LIMIT_MS (polling stopped).
+// failed: not sent; `quota` = the daily AI limit is used up (HTTP 429).
+type Piece = { seconds: number } & (
+  | { state: "sending" }
+  | { state: "done"; attempt: PronunciationAttempt; at: number; stale?: boolean }
+  | { state: "failed"; error: string; quota?: boolean }
+);
 type Answer = { status: "skipped" } | { status: "sent"; pieces: Piece[] };
 type Stage = "intro" | "test" | "report";
 // asking: the examiner reads the question; ready: waiting for the learner to answer;
-// prep: Part 2 preparation; recording: answering; sent: answer sent, waiting for "Next".
-type Phase = "asking" | "ready" | "prep" | "recording" | "sent";
+// prep: Part 2 preparation; starting: the mic is opening; recording: answering;
+// sent: answer sent, waiting for "Next".
+type Phase = "asking" | "ready" | "prep" | "starting" | "recording" | "sent";
+
+// An answer the AI is still scoring is polled for at most this long; after that the row says
+// "not scored yet, see History" (the score still lands in History when it is done).
+const POLL_LIMIT_MS = 3 * 60 * 1000;
+// About how many free AI scorings one learner gets per day (the free LLM quota).
+const FREE_SCORINGS_PER_DAY = 50;
 
 const PARTS: MockPart[] = ["part1", "part2", "part3"];
 const PART_SHORT: Record<MockPart, MessageKey> = { part1: "mock.part.part1", part2: "mock.part.part2", part3: "mock.part.part3" };
@@ -78,9 +92,30 @@ function answerBands(a: Answer | undefined): Bands {
   return graded.length === 1 ? graded[0].bands : combineSegments(graded);
 }
 
+/** A piece the AI is still scoring and that is still polled. */
+function isPending(p: Piece): p is Piece & { state: "done" } {
+  return p.state === "done" && p.attempt.gradingStatus === "pending" && !p.stale;
+}
+
 function isBusy(a: Answer | undefined, what: "sending" | "grading"): boolean {
   if (!a || a.status !== "sent") return false;
-  return a.pieces.some((p) => (what === "sending" ? p.state === "sending" : p.state === "sending" || (p.state === "done" && p.attempt.gradingStatus === "pending")));
+  return a.pieces.some((p) => (what === "sending" ? p.state === "sending" : p.state === "sending" || isPending(p)));
+}
+
+/** The backend's "daily AI limit used up" message, when an answer of the test got it. */
+function quotaMessage(answers: (Answer | undefined)[]): string | null {
+  for (const a of answers) {
+    if (a?.status !== "sent") continue;
+    const p = a.pieces.find((x) => x.state === "failed" && x.quota);
+    if (p?.state === "failed") return p.error;
+  }
+  return null;
+}
+
+/** How many AI scorings a full test uses: one per answer, and one per piece of the Part 2 talk. */
+function scoringsPerTest(plan: MockStep[]): number {
+  const talkPieces = Math.ceil(PART2_TALK_SECONDS / MAX_ANSWER_SECONDS);
+  return plan.reduce((n, s) => n + (s.part === "part2" ? talkPieces : 1), 0);
 }
 
 function bandColor(band: number) {
@@ -128,7 +163,16 @@ export function MockTest() {
   // Every user action takes a new token; a speech or timer that ends later only goes on with
   // the flow when nothing else happened in between.
   const tokenRef = useRef(0);
+  // One per test: an upload of an earlier test that ends late must not write into this one.
+  const runRef = useRef(0);
   const prepTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const prepEndsAt = useRef(0);
+  // True while a recording starts (the mic opens): a second start (a tap during an automatic
+  // start) is ignored.
+  const startingRef = useRef(false);
+  // Made and resumed in the "Start the test" click and used for every recording: browsers that
+  // only start audio in a click (Safari) then also let the automatic starts record.
+  const audioCtx = useRef<AudioContext | null>(null);
 
   const onRecorded = (wav: Blob) => {
     tokenRef.current++;
@@ -136,10 +180,7 @@ export function MockTest() {
     void sendAnswer(i, wav);
     afterAnswer(i);
   };
-  const onRecordError = (err: Error) => {
-    setError(err.message);
-    setPhase(plan?.[idxRef.current]?.part === "part2" ? "prep" : "ready");
-  };
+  const onRecordError = (err: Error) => backToAnswer(err.message, 0);
   const answerRec = useRecorder(MAX_ANSWER_SECONDS, onRecorded, onRecordError);
   const talkRec = useRecorder(PART2_TALK_SECONDS, onRecorded, onRecordError);
 
@@ -147,10 +188,15 @@ export function MockTest() {
     if (prepTimer.current) clearInterval(prepTimer.current);
     prepTimer.current = null;
   }
+  function closeAudio() {
+    void audioCtx.current?.close().catch(() => undefined);
+    audioCtx.current = null;
+  }
   useEffect(
     () => () => {
       if (prepTimer.current) clearInterval(prepTimer.current);
       stopVoice();
+      void audioCtx.current?.close().catch(() => undefined);
     },
     [],
   );
@@ -174,7 +220,10 @@ export function MockTest() {
     const onClick = (e: MouseEvent) => {
       const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
       if (!(a instanceof HTMLAnchorElement) || a.target === "_blank" || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
-      if (new URL(a.href, window.location.href).origin !== window.location.origin) return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      // A link to a place on this same page (#…) does not leave the test.
+      if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return;
       if (!window.confirm(leaveMsg)) {
         e.preventDefault();
         e.stopPropagation();
@@ -189,29 +238,37 @@ export function MockTest() {
   }, [guard, leaveMsg]);
 
   // Poll the answers the AI is still grading (the same call as Practice); each one is put back
-  // into its answer when it is done, which stops its polling.
-  const pendingIds = answers.flatMap((a) =>
-    a?.status === "sent" ? a.pieces.flatMap((p) => (p.state === "done" && p.attempt.gradingStatus === "pending" ? [p.attempt.id] : [])) : [],
-  );
+  // into its answer when it is done, which stops its polling. After POLL_LIMIT_MS a piece is
+  // marked stale and no longer polled. No polling while the tab is in the background: it goes
+  // on when the learner comes back.
+  const pending = answers.flatMap((a) => (a?.status === "sent" ? a.pieces.flatMap((p) => (isPending(p) ? [{ id: p.attempt.id, at: p.at, last: p.attempt }] : [])) : []));
   useQueries({
-    queries: pendingIds.map((id) => ({
+    queries: pending.map(({ id, at, last }) => ({
       queryKey: ["mock-attempt", id],
       queryFn: async () => {
-        const attempt = await fetchPronunciationAttempt(id);
-        if (attempt.gradingStatus !== "pending") {
+        const expired = Date.now() - at > POLL_LIMIT_MS;
+        let attempt: PronunciationAttempt;
+        try {
+          attempt = await fetchPronunciationAttempt(id);
+        } catch (err) {
+          if (!expired) throw err;
+          attempt = last; // cannot reach the server: stop anyway, with what is known
+        }
+        if (attempt.gradingStatus !== "pending" || expired) {
+          const stale = attempt.gradingStatus === "pending";
           setAnswers((list) =>
             list.map((ans) =>
               ans?.status === "sent"
-                ? { ...ans, pieces: ans.pieces.map((p) => (p.state === "done" && p.attempt.id === id ? { ...p, attempt } : p)) }
+                ? { ...ans, pieces: ans.pieces.map((p) => (p.state === "done" && p.attempt.id === id ? { ...p, attempt, stale } : p)) }
                 : ans,
             ),
           );
-          queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
+          if (!stale) queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
         }
         return attempt;
       },
       refetchInterval: 3000,
-      refetchIntervalInBackground: true, // the learner may wait for the report in another tab
+      refetchIntervalInBackground: false,
       gcTime: 0,
     })),
   });
@@ -223,6 +280,7 @@ export function MockTest() {
     setError(null);
     idxRef.current = i;
     if (!plan || i >= plan.length) {
+      closeAudio();
       setStage("report");
       return;
     }
@@ -241,43 +299,80 @@ export function MockTest() {
   }
 
   function start() {
+    runRef.current++;
     setAnswers([]);
     setStage("test");
-    goTo(0); // inside the click: unlocks audio for iOS before the first question is spoken
+    // Inside the click: the audio context made here is allowed to run, and every recording of
+    // the test (also the automatic ones, started by a timer) uses it.
+    closeAudio();
+    audioCtx.current = unlockAudioContext();
+    goTo(0); // also unlocks audio for iOS before the first question is spoken
   }
 
-  function startPrep() {
+  /** Part 2 preparation: a countdown of `seconds`; at the end the talk starts by itself when
+   * auto-record is on (and `auto` allows it). */
+  function startPrep(seconds = PREP_SECONDS, auto = true) {
     clearPrep();
     const token = tokenRef.current;
-    const endsAt = Date.now() + PREP_SECONDS * 1000;
+    const endsAt = Date.now() + seconds * 1000;
+    prepEndsAt.current = endsAt;
     setPhase("prep");
-    setPrepLeft(PREP_SECONDS);
+    setPrepLeft(seconds);
     prepTimer.current = setInterval(() => {
       const left = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
       setPrepLeft(left);
       if (left > 0) return;
       clearPrep();
-      if (autoRecord && tokenRef.current === token) void startAnswer(true);
+      if (auto && autoRecord && tokenRef.current === token) void startAnswer(true);
     }, 250);
   }
 
+  /** After a recording could not start or could not be used: back to the record button with the
+   * message. In Part 2, preparation time that was left keeps counting down (no automatic start at
+   * its end, so a mic that failed is not tried again by itself). */
+  function backToAnswer(message: string, prepLeftMs: number) {
+    setError(message);
+    if (plan?.[idxRef.current]?.part !== "part2") {
+      setPhase("ready");
+      return;
+    }
+    const left = Math.ceil(prepLeftMs / 1000);
+    if (left > 1) {
+      startPrep(left, false);
+    } else {
+      setPhase("prep");
+      setPrepLeft(0);
+    }
+  }
+
   async function startAnswer(auto = false) {
-    const token = auto ? tokenRef.current : ++tokenRef.current;
+    if (startingRef.current) return; // the mic is already opening (a tap during an automatic start)
     const step = plan?.[idxRef.current];
     if (!step) return;
+    const token = auto ? tokenRef.current : ++tokenRef.current;
+    const prepLeftMs = step.part === "part2" && prepTimer.current ? prepEndsAt.current - Date.now() : 0;
     stopVoice(); // the microphone must not hear the examiner
     clearPrep();
     setError(null);
+    setPhase("starting");
+    startingRef.current = true;
     const rec = step.part === "part2" ? talkRec : answerRec;
+    let started: boolean;
     try {
-      await rec.start();
-    } catch {
-      setError(t("common.micDenied"));
-      setPhase(step.part === "part2" ? "prep" : "ready");
+      started = await rec.start({ context: audioCtx.current });
+    } catch (err) {
+      startingRef.current = false;
+      if (tokenRef.current !== token) return; // skipped or ended meanwhile
+      backToAnswer(err instanceof AudioStartError ? err.message : t("common.micDenied"), prepLeftMs);
       return;
     }
+    startingRef.current = false;
     if (tokenRef.current !== token) {
       rec.cancel(); // skipped while the microphone was opening
+      return;
+    }
+    if (!started) {
+      backToAnswer(t("common.micDenied"), prepLeftMs);
       return;
     }
     setPhase("recording");
@@ -292,8 +387,7 @@ export function MockTest() {
       wav = (part2 ? talkRec : answerRec).stop();
     } catch (err) {
       // e.g. a silent microphone: say so and let the learner answer again or skip
-      setError(err instanceof Error ? err.message : t("common.noAudio"));
-      setPhase(part2 ? "prep" : "ready");
+      backToAnswer(err instanceof Error ? err.message : t("common.noAudio"), 0);
       return;
     }
     if (!wav) return;
@@ -307,6 +401,8 @@ export function MockTest() {
   }
 
   function skip() {
+    // Skipping in the middle of the Part 2 talk throws the talk away: ask first.
+    if (phase === "recording" && plan?.[idxRef.current]?.part === "part2" && !window.confirm(t("mock.skipTalkConfirm"))) return;
     tokenRef.current++;
     answerRec.cancel();
     talkRec.cancel();
@@ -316,16 +412,29 @@ export function MockTest() {
   }
 
   function endTest() {
-    if (!window.confirm(t("mock.endConfirm"))) return;
+    const recording = phase === "recording";
+    if (!window.confirm(t(recording ? "mock.endRecordingConfirm" : "mock.endConfirm"))) return;
     tokenRef.current++;
+    if (recording) {
+      // What was said so far is sent for scoring, like "Done".
+      const i = idxRef.current;
+      try {
+        const wav = (plan?.[i]?.part === "part2" ? talkRec : answerRec).stop();
+        if (wav) void sendAnswer(i, wav);
+      } catch {
+        // silent or empty: nothing to send
+      }
+    }
     answerRec.cancel();
     talkRec.cancel();
     clearPrep();
     stopVoice();
+    closeAudio();
     setStage("report");
   }
 
   function newTest() {
+    runRef.current++; // uploads of the old test that end now are dropped
     setAnswers([]);
     setStage("intro");
     setRound((r) => r + 1); // new sets: the ones just done count as done now
@@ -334,20 +443,25 @@ export function MockTest() {
   async function sendAnswer(i: number, wav: Blob) {
     const step = plan?.[i];
     if (!step) return;
+    const run = runRef.current;
+    // Only for the test this answer belongs to (not a new test started meanwhile).
+    const update = (fn: (list: (Answer | undefined)[]) => (Answer | undefined)[]) => {
+      if (runRef.current === run) setAnswers(fn);
+    };
     const setPiece = (k: number, p: Piece) =>
-      setAnswers((list) => {
+      update((list) => {
         const a = list[i];
         if (a?.status !== "sent") return list;
         const pieces = [...a.pieces];
         pieces[k] = p;
         return withAnswer(list, i, { status: "sent", pieces });
       });
-    setAnswers((list) => withAnswer(list, i, { status: "sent", pieces: [{ state: "sending", seconds: 0 }] }));
+    update((list) => withAnswer(list, i, { status: "sent", pieces: [{ state: "sending", seconds: 0 }] }));
     const blobs =
       step.part === "part2"
         ? splitWav(await wav.arrayBuffer(), MAX_ANSWER_SECONDS).map((p) => ({ blob: new Blob([p.wav], { type: "audio/wav" }), seconds: p.seconds }))
         : [{ blob: wav, seconds: 0 }];
-    setAnswers((list) => withAnswer(list, i, { status: "sent", pieces: blobs.map((b) => ({ state: "sending", seconds: b.seconds })) }));
+    update((list) => withAnswer(list, i, { status: "sent", pieces: blobs.map((b) => ({ state: "sending", seconds: b.seconds })) }));
     const prompt = step.part === "part2" ? cueCardText(step) : step.question;
     await Promise.all(
       blobs.map(async (b, k) => {
@@ -355,9 +469,10 @@ export function MockTest() {
         const taskPrompt = blobs.length > 1 ? `${prompt}\n(Mock test: recording ${k + 1} of ${blobs.length} of one Part 2 talk.)` : prompt;
         try {
           const attempt = await submitPronunciationAttempt(b.blob, "", { type: step.part, prompt: taskPrompt, questionSetId: step.setId });
-          setPiece(k, { state: "done", attempt, seconds: b.seconds });
+          setPiece(k, { state: "done", attempt, at: Date.now(), seconds: b.seconds });
         } catch (err) {
-          setPiece(k, { state: "failed", error: err instanceof Error ? err.message : t("common.scoringFailed"), seconds: b.seconds });
+          const quota = (err as { status?: number }).status === 429; // the daily AI limit is used up
+          setPiece(k, { state: "failed", error: err instanceof Error ? err.message : t("common.scoringFailed"), quota, seconds: b.seconds });
         }
       }),
     );
@@ -397,6 +512,7 @@ export function MockTest() {
   const maxSecs = part2 ? PART2_TALK_SECONDS : MAX_ANSWER_SECONDS;
   const sentCount = answers.filter((a) => a?.status === "sent").length;
   const gradingCount = answers.filter((a) => isBusy(a, "grading")).length;
+  const quota = quotaMessage(answers);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -435,7 +551,7 @@ export function MockTest() {
               {t("mock.examinerSpeaking")}
             </span>
           )}
-          {phase !== "recording" && phase !== "asking" && (
+          {phase !== "recording" && phase !== "asking" && phase !== "starting" && (
             <button onClick={() => void speakNatural(examinerLine(plan, idx))} className="ds-btn ds-btn-outline ds-btn-sm">
               <Icon name="listen" />
               <span>{t("ielts.listenQuestion")}</span>
@@ -443,7 +559,7 @@ export function MockTest() {
           )}
         </div>
 
-        {part2 && (phase === "prep" || phase === "recording") && (
+        {part2 && (phase === "prep" || phase === "starting" || phase === "recording") && (
           <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 8 }}>
             {phase === "prep" && (
               <div role="timer" style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: prepLeft > 0 ? "var(--ds-text-secondary)" : "var(--ds-primary)" }}>
@@ -516,9 +632,19 @@ export function MockTest() {
                 <Icon name="next" size="lg" />
               </button>
             </>
+          ) : phase === "starting" ? (
+            <>
+              <button disabled aria-busy="true" className="ds-btn ds-btn-lg" style={bigBtn}>
+                <Icon name="loading" size="lg" spin />
+                <span>{t("mock.micStarting")}</span>
+              </button>
+              <div role="status" style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", textAlign: "center" }}>
+                {t("mock.micStartingHint")}
+              </div>
+            </>
           ) : (
             <>
-              <button onClick={() => void startAnswer()} className="ds-btn ds-btn-lg" style={bigBtn}>
+              <button onClick={() => void startAnswer()} disabled={rec.starting} className="ds-btn ds-btn-lg" style={bigBtn}>
                 <Icon name="record" size="lg" />
                 <span>{part2 ? (phase === "prep" && prepLeft > 0 ? t("ielts.startNow") : t("ielts.start")) : t("ielts.tapToAnswer")}</span>
               </button>
@@ -549,6 +675,11 @@ export function MockTest() {
         </div>
       </div>
 
+      {quota && (
+        <div role="alert" className="ds-card" style={{ padding: "12px 16px", fontSize: "var(--text-sm)", color: "var(--ds-danger)", textAlign: "center" }}>
+          {quota} {t("mock.quotaRest")}
+        </div>
+      )}
       {sentCount > 0 && (
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", textAlign: "center" }}>
           {gradingCount > 0 && <Icon name="loading" spin />}
@@ -651,6 +782,7 @@ function Intro(props: {
       <ul style={{ margin: 0, paddingLeft: 20, fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", lineHeight: 1.7, listStyle: "disc" }}>
         <li>{t("mock.intro.noteRecord", { s: MAX_ANSWER_SECONDS })}</li>
         <li>{t("mock.intro.noteHistory")}</li>
+        <li>{t("mock.intro.noteQuota", { n: scoringsPerTest(plan), limit: FREE_SCORINGS_PER_DAY })}</li>
       </ul>
       <div style={{ display: "flex", justifyContent: "center" }}>
         <button onClick={props.onStart} className="ds-btn ds-btn-lg" style={bigBtn}>
@@ -666,14 +798,25 @@ function AnswerRow({ step, answer, n }: { step: MockStep; answer: Answer | undef
   const { t } = useI18n();
   const band = summarizeBands([{ part: step.part, bands: answerBands(answer) }]).band;
   let status: React.ReactNode;
-  if (!answer) status = t("mock.state.notAnswered");
-  else if (answer.status === "skipped") status = t("mock.state.skipped");
+  if (!answer) status = t("mock.row.notAnswered");
+  else if (answer.status === "skipped") status = t("mock.row.skipped");
   else if (answer.pieces.some((p) => p.state === "sending")) status = t("mock.sending");
   else if (isBusy(answer, "grading")) status = t("history.pending");
   else if (band != null) status = <b style={{ color: bandColor(band), fontSize: "var(--text-sm)" }}>{t("mock.bandShort", { band: formatBand(band) })}</b>;
+  else if (answer.pieces.some((p) => p.state === "done" && p.stale)) status = t("mock.notScoredYet");
   else status = t("mock.notScored");
-  const failed = answer?.status === "sent" ? answer.pieces.flatMap((p) => (p.state === "failed" ? [p.error] : [])) : [];
-  const links = answer?.status === "sent" ? answer.pieces.flatMap((p, k) => (p.state === "done" ? [{ id: p.attempt.id, k }] : [])) : [];
+  const pieces = answer?.status === "sent" ? answer.pieces : [];
+  const failed = pieces.flatMap((p) => (p.state === "failed" ? [p.quota ? t("mock.quotaShort") : p.error] : []));
+  const links = pieces.flatMap((p, k) => (p.state === "done" ? [{ id: p.attempt.id, k }] : []));
+  const stale = pieces.some((p) => p.state === "done" && p.stale);
+  // Scored, but without the AI criteria (FC, LR, GRA): the free AI was busy or its daily limit was used up.
+  const noAi =
+    !stale &&
+    pieces.some((p) => {
+      if (p.state !== "done" || p.attempt.gradingStatus === "pending") return false;
+      const b = criterionBands(p.attempt.rubric);
+      return b.fluency_coherence == null && b.lexical_resource == null && b.grammatical_range_accuracy == null;
+    });
   return (
     <li style={{ display: "flex", flexDirection: "column", gap: 4, padding: "10px 0", borderTop: "1px solid var(--ds-border-subtle)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
@@ -683,6 +826,8 @@ function AnswerRow({ step, answer, n }: { step: MockStep; answer: Answer | undef
         <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", whiteSpace: "nowrap" }}>{status}</span>
       </div>
       {failed.length > 0 && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-danger)" }}>{failed[0]}</div>}
+      {stale && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("mock.notScoredYetHint")}</div>}
+      {noAi && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-warning)" }}>{t("mock.noAiScore")}</div>}
       {links.length > 0 && (
         <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
           {links.map((l) => (
@@ -702,6 +847,7 @@ function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: (Answer |
   const report = mockReport(plan.map((s, i) => ({ part: s.part, bands: answerBands(answers[i]) })));
   const { overall } = report;
   const grading = answers.filter((a) => isBusy(a, "grading")).length;
+  const quota = quotaMessage(answers);
   const criterion = (id: string) => t(`rubric.criterion.${id}` as MessageKey);
   return (
     <div className="fade" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -729,6 +875,11 @@ function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: (Answer |
               <div role="status" style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
                 <Icon name="loading" spin />
                 {t("mock.report.grading", { n: grading })}
+              </div>
+            )}
+            {quota && (
+              <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
+                {quota} {t("mock.quotaRest")}
               </div>
             )}
           </div>

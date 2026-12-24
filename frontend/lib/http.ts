@@ -40,8 +40,9 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   return res;
 }
 
-/** Throws an Error with the backend's message for a non-2xx response. */
-export async function errorFrom(res: Response, fallback: string): Promise<Error> {
+/** Throws an Error with the backend's message for a non-2xx response (and its HTTP status,
+ * e.g. 429 when the daily AI limit is used up). */
+export async function errorFrom(res: Response, fallback: string): Promise<Error & { status: number }> {
   const body = await res.json().catch(() => ({ message: res.statusText }));
-  return new Error(body.message ?? fallback);
+  return Object.assign(new Error(body.message ?? fallback), { status: res.status });
 }
