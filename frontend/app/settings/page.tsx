@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { BandGoalForm } from "@/components/band-goal-form";
+import { DailyGoalPicker } from "@/components/daily-goal-picker";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { useI18n } from "@/lib/i18n";
@@ -38,6 +39,10 @@ export default function SettingsPage() {
 
         <Section title={t("settings.language.title")}>
           <LanguageSwitcher sync showHint hideLabel />
+        </Section>
+
+        <Section title={t("settings.dailyGoal.title")}>
+          <DailyGoalPicker />
         </Section>
 
         <Section title={t("settings.goal.title")}>
