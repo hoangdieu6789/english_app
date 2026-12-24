@@ -19,6 +19,10 @@ const TRIM_MIN_SAVE_SECS = 0.3; // do not cut for less than this
 const NOISE_FLOOR_PERCENTILE = 0.1; // the quietest 10% of frames = room noise
 const SPEECH_OVER_FLOOR = 3; // a frame is speech if its RMS >= 3x the noise floor ...
 const SPEECH_PEAK_SHARE = 0.06; // ... and >= 6% of the loudest frame
+// ... but the noise rule never asks for more than the backend's fixed floor, so this trim
+// never cuts a quiet word the backend trim alone would keep.
+const BACKEND_FLOOR = 300 / 32768;
+const MIN_SPEECH_FRAMES = 3; // speech must last 60 ms: a click (e.g. the record tap) is not speech
 
 /** RMS of the loudest block of `blockSize` samples (0 for empty input). A short tail block
  * (under a quarter block) only counts when it is the whole input. */
@@ -33,22 +37,27 @@ export function loudestBlockRms(samples: Float32Array, blockSize: number): numbe
 }
 
 /** Removes leading and trailing room noise. Returns the input unchanged when no clear speech
- * stands out from the noise, or when there is little to cut. */
+ * stands out from the noise (then the boost also lifts the noise and the whole clip goes to
+ * Azure; accepted as the fallback), or when there is little to cut. */
 export function trimSilence(samples: Float32Array, sampleRate: number): Float32Array {
   const frame = Math.max(1, Math.round(sampleRate * TRIM_FRAME_SECS));
   const frames = Math.floor(samples.length / frame);
-  if (frames < 3) return samples;
+  if (frames < MIN_SPEECH_FRAMES) return samples;
   const levels = new Float64Array(frames);
   for (let f = 0; f < frames; f++) levels[f] = rms(samples, f * frame, (f + 1) * frame);
   const sorted = Float64Array.from(levels).sort();
   const floor = sorted[Math.floor((frames - 1) * NOISE_FLOOR_PERCENTILE)];
-  const peak = sorted[frames - 1];
-  const threshold = Math.max(floor * SPEECH_OVER_FLOOR, peak * SPEECH_PEAK_SHARE);
+  // 3rd-loudest frame, so a short click does not set the "loudest speech" level
+  const peak = sorted[frames - MIN_SPEECH_FRAMES];
+  const threshold = Math.max(peak * SPEECH_PEAK_SHARE, Math.min(floor * SPEECH_OVER_FLOOR, BACKEND_FLOOR));
+  const isSpeech = (f: number) => levels[f] > 0 && levels[f] >= threshold;
+  // first/last frame of a run of at least MIN_SPEECH_FRAMES speech frames
   let first = -1;
   let last = -1;
-  for (let f = 0; f < frames; f++) {
-    if (levels[f] > 0 && levels[f] >= threshold) {
-      if (first < 0) first = f;
+  for (let f = 0, run = 0; f < frames; f++) {
+    run = isSpeech(f) ? run + 1 : 0;
+    if (run >= MIN_SPEECH_FRAMES) {
+      if (first < 0) first = f - MIN_SPEECH_FRAMES + 1;
       last = f;
     }
   }

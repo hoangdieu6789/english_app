@@ -7,11 +7,24 @@ const RATE = 16000;
 const tone = (amp, secs = 1) => Float32Array.from({ length: Math.round(RATE * secs) }, (_, i) => amp * Math.sin((2 * Math.PI * 300 * i) / RATE));
 const peak = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 let seed = 7;
-const noise = (amp, secs) =>
-  Float32Array.from({ length: Math.round(RATE * secs) }, () => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return amp * 1.732 * (2 * (seed / 2147483648) - 1); // uniform, RMS ~= amp
-  });
+const rand = () => {
+  // mulberry32: a proper 32-bit PRNG (a plain LCG in JS doubles loses precision)
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const noise = (amp, secs) => Float32Array.from({ length: Math.round(RATE * secs) }, () => amp * 1.732 * (2 * rand() - 1)); // uniform, RMS ~= amp
+const join = (...parts) => {
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
+const plus = (a, b) => a.map((v, i) => v + b[i]);
 // 1.5 s room noise, `speechSecs` of speech (tone + noise), 1.5 s room noise
 function answer(speechAmp, noiseAmp, speechSecs = 1) {
   const lead = noise(noiseAmp, 1.5);
@@ -62,6 +75,22 @@ test("room noise before and after quiet speech is cut before the boost", () => {
     // 1 s of speech + up to 0.25 s pad on each side (one 20 ms frame of slack)
     assert.ok(secs >= 0.99 && secs <= 1.55, `speech ${speechAmp} / noise ${noiseAmp}: kept ${secs.toFixed(2)} s of 4 s`);
   }
+});
+
+test("a quiet first word in a noisy room is kept (never stricter than the backend trim)", () => {
+  // noise RMS 0.004; first word RMS 0.01 at 1.0-1.3 s; loud speech RMS 0.1 at 2.0-4.0 s; 5 s
+  const word = plus(noise(0.004, 0.3), tone(0.01 * Math.SQRT2, 0.3));
+  const loud = plus(noise(0.004, 2), tone(0.1 * Math.SQRT2, 2));
+  const clip = join(noise(0.004, 1), word, noise(0.004, 0.7), loud, noise(0.004, 1));
+  const secs = trimSilence(clip, RATE).length / RATE;
+  assert.ok(secs >= 3.4, `kept ${secs.toFixed(2)} s: must start at the first word (about 0.75 s)`);
+});
+
+test("a click in the lead-in is not taken for speech", () => {
+  const click = new Float32Array(RATE * 0.01).fill(0.3);
+  const clip = join(noise(0.0015, 0.2), plus(noise(0.0015, 0.01), click), noise(0.0015, 1.29), plus(noise(0.0015, 2), tone(0.01, 2)), noise(0.0015, 1.5));
+  const secs = trimSilence(clip, RATE).length / RATE;
+  assert.ok(secs <= 2.6, `kept ${secs.toFixed(2)} s: only the 2 s of speech plus padding`);
 });
 
 test("trim leaves alone: steady sound, pure noise, very short clips, little to cut", () => {
