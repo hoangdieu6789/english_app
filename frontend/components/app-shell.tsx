@@ -315,10 +315,12 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
           {PHONE_TABS.map((item) => {
             const active = item.key === page;
             return (
-              <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined} aria-label={t(`nav.${item.key}`)}>
+              // The accessible name is the visible short label (WCAG 2.5.3, voice control: "click Stats");
+              // the full name is the tooltip / description.
+              <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined} title={t(`nav.${item.key}`)}>
                 <Icon name={item.icon} size="md" />
                 {/* Short labels (at most SHORT_LABEL_MAX letters, lib/nav.ts): six tabs share a phone's width. */}
-                <span aria-hidden>{t(`nav.short.${item.key}`)}</span>
+                <span className="app-tab-label">{t(`nav.short.${item.key}`)}</span>
                 {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} small />}
               </Link>
             );
@@ -328,12 +330,12 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
             type="button"
             aria-expanded={menu === "more"}
             aria-controls="more-menu"
-            aria-label={t("nav.more")}
+            title={t("nav.more")}
             data-active={PHONE_MORE.some((i) => i.key === page) || undefined}
             onClick={() => setMenu(menu === "more" ? "" : "more")}
           >
             <Icon name={menu === "more" ? "close" : "more"} size="md" />
-            <span aria-hidden>{t("nav.short.more")}</span>
+            <span className="app-tab-label">{t("nav.short.more")}</span>
           </button>
         </nav>
         {menu === "more" && (

@@ -775,8 +775,7 @@ a:hover {
   /* Labels are at most SHORT_LABEL_MAX (7) letters (lib/nav.ts, scripts/nav.test.mjs): they fit
      a 51px tab at 320px, and at 360px with a 112.5% root font (measured). A much wider system font
      is cut with an ellipsis, not spilled over. */
-  .app-bottomnav a > span[aria-hidden],
-  .app-bottomnav > button > span {
+  .app-bottomnav .app-tab-label {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
