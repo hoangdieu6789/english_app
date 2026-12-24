@@ -1,4 +1,4 @@
-import { boostQuiet } from "@/lib/audio-gain";
+import { boostQuiet, trimSilence } from "@/lib/audio-gain";
 import { resample } from "@/lib/audio-resample";
 import { getLang, translate } from "@/lib/i18n";
 
@@ -103,8 +103,9 @@ export class WavRecorder {
     }
 
     const merged = mergeFloat32(this.chunks);
-    const resampled = resample(merged, originalRate, TARGET_SAMPLE_RATE);
-    return encodeWav(boostQuiet(resampled, TARGET_SAMPLE_RATE), TARGET_SAMPLE_RATE);
+    // Trim before boosting: see trimSilence (audio-gain.ts).
+    const speech = trimSilence(resample(merged, originalRate, TARGET_SAMPLE_RATE), TARGET_SAMPLE_RATE);
+    return encodeWav(boostQuiet(speech, TARGET_SAMPLE_RATE), TARGET_SAMPLE_RATE);
   }
 }
 

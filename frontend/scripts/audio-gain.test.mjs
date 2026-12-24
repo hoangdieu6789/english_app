@@ -1,36 +1,76 @@
-// Quiet-speech boost (lib/audio-gain.ts). Run: npm run test:audio
+// Quiet-speech boost and silence trim (lib/audio-gain.ts). Run: npm run test:audio
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boostQuiet, loudestBlockRms } from "../lib/audio-gain.ts";
+import { boostQuiet, loudestBlockRms, trimSilence } from "../lib/audio-gain.ts";
 
 const RATE = 16000;
-const tone = (amp, secs = 1) => Float32Array.from({ length: RATE * secs }, (_, i) => amp * Math.sin((2 * Math.PI * 300 * i) / RATE));
+const tone = (amp, secs = 1) => Float32Array.from({ length: Math.round(RATE * secs) }, (_, i) => amp * Math.sin((2 * Math.PI * 300 * i) / RATE));
 const peak = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+let seed = 7;
+const noise = (amp, secs) =>
+  Float32Array.from({ length: Math.round(RATE * secs) }, () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return amp * 1.732 * (2 * (seed / 2147483648) - 1); // uniform, RMS ~= amp
+  });
+// 1.5 s room noise, `speechSecs` of speech (tone + noise), 1.5 s room noise
+function answer(speechAmp, noiseAmp, speechSecs = 1) {
+  const lead = noise(noiseAmp, 1.5);
+  const body = noise(noiseAmp, speechSecs).map((v, i) => v + speechAmp * Math.sin((2 * Math.PI * 300 * i) / RATE));
+  const tail = noise(noiseAmp, 1.5);
+  const out = new Float32Array(lead.length + body.length + tail.length);
+  out.set(lead);
+  out.set(body, lead.length);
+  out.set(tail, lead.length + body.length);
+  return out;
+}
 
 test("soft speech is raised to a normal level", () => {
   const soft = tone(0.0071); // block RMS ~0.005: quiet, but above the silence limit (0.004)
   const out = boostQuiet(soft, RATE);
   assert.ok(Math.abs(loudestBlockRms(out, 1600) / loudestBlockRms(soft, 1600) - 16) < 0.01, "capped at +24 dB");
+  assert.ok(peak(out) <= 0.95);
   const mid = boostQuiet(tone(0.05), RATE);
   assert.ok(Math.abs(loudestBlockRms(mid, 1600) - 0.125) < 0.002, "raised to the target level");
 });
 
-test("loud audio and silence are left alone, nothing clips", () => {
+test("one click does not stop the boost, and nothing goes past the limit", () => {
+  const clicky = tone(0.02);
+  clicky[100] = 0.5;
+  const out = boostQuiet(clicky, RATE);
+  assert.ok(Math.abs(out[4000] / clicky[4000]) > 5, "quiet speech is still boosted");
+  assert.ok(peak(out) <= 0.95 + 1e-6, "the click is clamped");
+});
+
+test("loud audio, silence, empty and NaN input are left alone", () => {
   const loud = tone(0.3);
-  assert.equal(boostQuiet(loud, RATE), loud, "already loud: same array back");
+  assert.equal(boostQuiet(loud, RATE), loud);
   const zeros = new Float32Array(RATE);
   assert.equal(boostQuiet(zeros, RATE), zeros);
   assert.equal(boostQuiet(new Float32Array(0), RATE).length, 0);
-
-  // quiet speech with one loud click: the click must not clip after the boost
-  const clicky = tone(0.02);
-  clicky[100] = 0.5;
-  assert.ok(peak(boostQuiet(clicky, RATE)) <= 0.95 + 1e-6);
-});
-
-test("does not change the input array", () => {
+  const nan = new Float32Array(10).fill(NaN);
+  assert.equal(boostQuiet(nan, RATE), nan);
   const x = tone(0.02);
   const before = x[123];
   boostQuiet(x, RATE);
-  assert.equal(x[123], before);
+  assert.equal(x[123], before, "input array is not changed");
+});
+
+test("room noise before and after quiet speech is cut before the boost", () => {
+  for (const [speechAmp, noiseAmp] of [[0.03, 0.0015], [0.0071, 0.0015], [0.04, 0.002]]) {
+    const trimmed = trimSilence(answer(speechAmp, noiseAmp), RATE);
+    const secs = trimmed.length / RATE;
+    // 1 s of speech + up to 0.25 s pad on each side (one 20 ms frame of slack)
+    assert.ok(secs >= 0.99 && secs <= 1.55, `speech ${speechAmp} / noise ${noiseAmp}: kept ${secs.toFixed(2)} s of 4 s`);
+  }
+});
+
+test("trim leaves alone: steady sound, pure noise, very short clips, little to cut", () => {
+  const steady = tone(0.05, 2);
+  assert.equal(trimSilence(steady, RATE), steady, "nothing stands out from a steady signal");
+  const room = noise(0.002, 3);
+  assert.equal(trimSilence(room, RATE), room, "room noise only: left for the backend / Azure");
+  const short = tone(0.05, 0.03);
+  assert.equal(trimSilence(short, RATE), short);
+  const littleToCut = answer(0.05, 0.001, 1).subarray(RATE * 1.4, RATE * 2.6);
+  assert.equal(trimSilence(littleToCut, RATE), littleToCut, "under 0.3 s to save: unchanged");
 });
