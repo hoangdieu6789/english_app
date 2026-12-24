@@ -297,7 +297,7 @@ func main() {
 	// ones stay pending in the database and are resumed at the next start (ResumePending).
 	waitCtx, cancelWait := context.WithDeadline(context.Background(), deadline)
 	defer cancelWait()
-	if !waitFor(waitCtx, pronunciationService.Wait, lessonService.Wait) {
+	if !waitFor(waitCtx, pronunciationService.Wait, lessonService.Wait, vocabService.Wait) {
 		log.Printf("shutdown: background grading still running; it is resumed at the next start")
 		return // a goroutine may still hold a DB connection, and pool.Close would wait for it
 	}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log"
 	"os"
 	"strconv"
 	"time"
@@ -93,7 +94,8 @@ func Load() *Config {
 		AzureSpeechConcurrency: getEnvInt("AZURE_SPEECH_CONCURRENCY", 1),
 		AudioStorageDir:        getEnv("AUDIO_STORAGE_DIR", "./data/audio"),
 		AudioPublicURLPrefix:   getEnv("AUDIO_PUBLIC_URL_PREFIX", "/uploads"),
-		AudioRetentionDays:     getEnvInt("AUDIO_RETENTION_DAYS", 60),
+		// Off unless set: deleting recordings cannot be undone, so the owner turns it on.
+		AudioRetentionDays: getEnvInt("AUDIO_RETENTION_DAYS", 0),
 
 		OpenRouterAPIKey: getEnv("OPENROUTER_API_KEY", ""),
 		// Free defaults; see service.DefaultOpenRouterModel for why these models.
@@ -134,10 +136,16 @@ func getEnv(key, fallback string) string {
 }
 
 func getEnvInt(key string, fallback int) int {
-	if n, err := strconv.Atoi(os.Getenv(key)); err == nil {
-		return n
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
 	}
-	return fallback
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		log.Printf("config: %s=%q is not a whole number; using %d", key, v, fallback)
+		return fallback
+	}
+	return n
 }
 
 func mustGetEnv(key string) string {

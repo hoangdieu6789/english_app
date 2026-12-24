@@ -41,7 +41,7 @@ func immutableCache(next echo.HandlerFunc) echo.HandlerFunc {
 		res := c.Response()
 		res.Before(func() {
 			if res.Status == http.StatusOK || res.Status == http.StatusPartialContent || res.Status == http.StatusNotModified {
-				res.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				res.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 			}
 		})
 		return next(c)
