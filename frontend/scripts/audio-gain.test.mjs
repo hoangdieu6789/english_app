@@ -120,6 +120,20 @@ test("a quiet first word in a noisy room is kept (never stricter than the backen
   assert.ok(secs >= 3.4, `kept ${secs.toFixed(2)} s: must start at the first word (about 0.75 s)`);
 });
 
+test("loud room: quieter syllables next to louder ones are kept", () => {
+  // 12 short syllables (150 ms, sharp envelope) ~9 dB over room noise (RMS 0.004); only the
+  // 3 loud ones in the middle make a 60 ms run, the others cross the limit for 1-2 frames.
+  const levels = [1, 1, 1, 1, 1, 1, 3, 3, 3, 1, 1, 1];
+  const syl = Math.round(RATE * 0.15);
+  const speech = Float32Array.from({ length: syl * levels.length }, (_, i) => {
+    const env = Math.sin((Math.PI * (i % syl)) / syl) ** 4;
+    return 0.017 * levels[Math.floor(i / syl)] * env * Math.sin((2 * Math.PI * 160 * i) / RATE);
+  });
+  const clip = join(noise(0.004, 1.5), plus(noise(0.004, 1.8), speech), noise(0.004, 1.5));
+  const secs = trimSilence(clip, RATE).length / RATE;
+  assert.ok(secs >= 1.8 && secs < 2.5, `kept ${secs.toFixed(2)} s: the whole 1.8 s answer plus padding`);
+});
+
 test("a click in the lead-in is not taken for speech", () => {
   const click = new Float32Array(RATE * 0.01).fill(0.3);
   const clip = join(noise(0.0015, 0.2), plus(noise(0.0015, 0.01), click), noise(0.0015, 1.29), plus(noise(0.0015, 2), tone(0.01, 2)), noise(0.0015, 1.5));

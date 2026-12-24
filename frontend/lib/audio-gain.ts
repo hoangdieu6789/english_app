@@ -26,6 +26,7 @@ const SPEECH_PEAK_SHARE = 0.06; // ... and >= 6% of the loudest frame
 // than MIN_SPEECH_FRAMES can still be cut).
 const BACKEND_FLOOR = 300 / 32768;
 const MIN_SPEECH_FRAMES = 3; // speech must last 60 ms: a click (e.g. the record tap) is not speech
+const JOIN_GAP_SECS = 0.3; // single speech frames this close to found speech join it
 
 /** RMS of the loudest block of `blockSize` samples (0 for empty input). A short tail block
  * (under a quarter block) only counts when it is the whole input. */
@@ -65,6 +66,12 @@ export function trimSilence(samples: Float32Array, sampleRate: number): Float32A
     }
   }
   if (first < 0) return samples; // nothing stands out: let the backend / Azure decide
+  // Grow outwards over single speech frames that sit close to the speech already found: in a
+  // loud room only some syllables make a 3-frame run, and the quieter ones next to them are
+  // still part of the answer. A click further than JOIN_GAP away stays out.
+  const gap = Math.round(JOIN_GAP_SECS / TRIM_FRAME_SECS);
+  for (let f = first - 1; f >= 0 && first - f <= gap; f--) if (isSpeech(f)) first = f;
+  for (let f = last + 1; f < frames && f - last <= gap; f++) if (isSpeech(f)) last = f;
   const pad = Math.round(sampleRate * TRIM_PAD_SECS);
   const start = Math.max(0, first * frame - pad);
   const end = Math.min(samples.length, (last + 1) * frame + pad);
