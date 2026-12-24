@@ -150,6 +150,7 @@ func attemptJSON(attempt *domain.PronunciationAttempt) map[string]any {
 		"gradingStatus":     attempt.GradingStatus,
 		"transcriptSource":  attempt.TranscriptSource,
 		"improvedAnswer":    improvedJSON(attempt.ImprovedAnswer),
+		"fluency":           attempt.Fluency,
 		"createdAt":         attempt.CreatedAt,
 	}
 }

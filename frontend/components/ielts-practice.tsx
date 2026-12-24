@@ -479,7 +479,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
           </div>
 
           <PhrasingMarks words={shown.wordScores} />
-          {shown.rubric && <RubricPanel rubric={shown.rubric} grader={shown.grader} pendingSecs={pendingSecs} />}
+          {shown.rubric && <RubricPanel rubric={shown.rubric} grader={shown.grader} pendingSecs={pendingSecs} fluency={shown.fluency} />}
           <WordTips words={shown.wordScores} />
           {(shown.recognizedText ?? "").split(/\s+/).length >= 3 && <ImprovedAnswerBox key={shown.id} attemptId={shown.id} initial={shown.improvedAnswer} />}
 

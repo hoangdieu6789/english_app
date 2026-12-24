@@ -7,6 +7,14 @@
 const MAX_SAVE_WORDS = 6;
 const MAX_SAVE_CHARS = 60;
 
+/** The sentence of `text` that contains `phrase` (the context saved with it), else "". */
+export function sentenceWith(text: string, phrase: string): string {
+  const norm = (s: string) => s.toLowerCase().replace(/’/g, "'");
+  const p = norm(phrase).replace(/[.…,;:!?]+$/, "").trim();
+  if (!p) return "";
+  return text.split(/(?<=[.!?])\s+/).find((s) => norm(s).includes(p)) ?? "";
+}
+
 export function canSavePhrase(phrase: string): boolean {
   // Go unicode.IsDigit = decimal digits only (\p{Nd}), not "½" or "²".
   const s = phrase.split(/\s+/).filter(Boolean).join(" ").replace(/^[^\p{L}\p{Nd}]+|[^\p{L}\p{Nd}]+$/gu, "");

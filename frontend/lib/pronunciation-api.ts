@@ -1,4 +1,5 @@
 import { getLang, translate } from "@/lib/i18n";
+import type { FluencyStats } from "@/lib/fluency";
 import { API_BASE_URL, apiFetch, errorFrom } from "./http";
 
 const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
@@ -113,6 +114,8 @@ export type PronunciationAttempt = {
   // whisper: written down by Whisper, then scored by Azure against it; azure: Azure's own recognition.
   transcriptSource: "azure" | "whisper" | null;
   improvedAnswer: ImprovedAnswer | null;
+  // Speech rate and pauses from Azure's word timing (lib/fluency.ts); null without Azure data.
+  fluency: FluencyStats | null;
   createdAt: string;
 };
 
