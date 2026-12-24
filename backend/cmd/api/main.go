@@ -4,6 +4,8 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"os"
+	"runtime/debug"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,9 +22,19 @@ import (
 )
 
 func main() {
+	// The k8s pod memory limit is 512Mi. A soft Go memory limit below it makes the GC work
+	// harder before the kernel kills the pod. The GOMEMLIMIT env, when set, wins.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(defaultMemoryLimit)
+	}
 	cfg := config.Load()
 
-	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
+	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("parse DATABASE_URL: %v", err)
+	}
+	setPoolDefaults(poolCfg, cfg.DatabaseURL)
+	pool, err := pgxpool.NewWithConfig(context.Background(), poolCfg)
 	if err != nil {
 		log.Fatalf("connect db: %v", err)
 	}
