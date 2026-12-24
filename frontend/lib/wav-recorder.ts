@@ -1,6 +1,17 @@
+import { resample } from "@/lib/audio-resample";
 import { getLang, translate } from "@/lib/i18n";
 
 const TARGET_SAMPLE_RATE = 16000;
+
+// Ask the browser for its voice processing by name: defaults differ between browsers (and
+// Safari/iOS), and noise suppression is what keeps a noisy room recognisable. These are
+// "ideal" values, so a mic that cannot do one of them still opens.
+const MIC_CONSTRAINTS: MediaTrackConstraints = {
+  channelCount: 1,
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+};
 
 // Loudest block RMS (0–1) under which a recording counts as silent. The backend uses
 // ~300/32768 ≈ 0.009 as its speech floor; a silent mic measured ~0.0015. Sending a silent
@@ -46,7 +57,7 @@ export class WavRecorder {
     this.audioContext = new AudioContext();
     const resumed = this.audioContext.state === "suspended" ? this.audioContext.resume() : Promise.resolve();
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
     } catch (err) {
       this.audioContext.close();
       this.audioContext = null;
@@ -102,21 +113,6 @@ function mergeFloat32(chunks: Float32Array[]): Float32Array {
   for (const chunk of chunks) {
     result.set(chunk, offset);
     offset += chunk.length;
-  }
-  return result;
-}
-
-function resample(data: Float32Array, fromRate: number, toRate: number): Float32Array {
-  if (fromRate === toRate) return data;
-  const ratio = fromRate / toRate;
-  const newLength = Math.round(data.length / ratio);
-  const result = new Float32Array(newLength);
-  for (let i = 0; i < newLength; i++) {
-    const srcIndex = i * ratio;
-    const lower = Math.floor(srcIndex);
-    const upper = Math.min(lower + 1, data.length - 1);
-    const frac = srcIndex - lower;
-    result[i] = data[lower] * (1 - frac) + data[upper] * frac;
   }
   return result;
 }
