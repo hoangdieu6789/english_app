@@ -25,6 +25,7 @@ const almendra = Almendra({
   variable: "--font-almendra",
   weight: ["700"],
   subsets: ["latin"],
+  preload: false, // logo word only: don't make every page download it before the text fonts
 });
 
 const META: Record<Lang, Metadata> = {
