@@ -1,7 +1,7 @@
 // Examiner follow-up helpers (lib/examiner.ts). Run: npm run test:examiner
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_ANSWER_CHARS, MAX_FOLLOWUP_TURNS, answerSummary, canAskFollowup, followupTurns } from "../lib/examiner.ts";
+import { MAX_ANSWER_CHARS, MAX_FOLLOWUP_TURNS, answerSummary, canAskFollowup, createRequestGuard, followupTurns } from "../lib/examiner.ts";
 
 const turn = (n) => ({ question: `Question ${n}?`, answer: `Answer number ${n}.` });
 
@@ -35,4 +35,24 @@ test("turns: thread plus the question on screen, trimmed and capped", () => {
 test("answer summary keeps the first words", () => {
   assert.equal(answerSummary("  I   like  tea "), "I like tea");
   assert.equal(answerSummary("one two three four", 2), "one two…");
+});
+
+test("request guard drops a reply after the learner moved on", () => {
+  const guard = createRequestGuard();
+  const first = guard.begin();
+  assert.equal(guard.isCurrent(first), true);
+  // "Another topic" / redo / next question while the examiner is thinking.
+  guard.cancel();
+  assert.equal(guard.isCurrent(first), false);
+  // Still the latest request: it may clear the spinner, but not apply its reply.
+  assert.equal(guard.isLatest(first), true);
+  // A newer request makes an older one stale too.
+  const a = guard.begin();
+  const b = guard.begin();
+  assert.equal(guard.isCurrent(a), false);
+  assert.equal(guard.isLatest(a), false);
+  assert.equal(guard.isLatest(first), false);
+  assert.equal(guard.isCurrent(b), true);
+  // Guards are independent (one per component).
+  assert.equal(createRequestGuard().isCurrent(b), false);
 });

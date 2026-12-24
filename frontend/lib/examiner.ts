@@ -32,3 +32,26 @@ export function answerSummary(transcript: string, maxWords = 18): string {
   const w = words(transcript);
   return w.length <= maxWords ? w.join(" ") : `${w.slice(0, maxWords).join(" ")}…`;
 }
+
+// Drops a follow-up reply that comes back after the learner moved on (new set, redo, next
+// question, end of the conversation, part change). begin() before the request; after the
+// await, apply the reply only if isCurrent(id). cancel() makes every request in flight stale.
+// isLatest(id): no request began after this one (cancel does not count), so this request
+// still owns the "asking" spinner and may clear it.
+export type RequestGuard = { begin(): number; cancel(): void; isCurrent(id: number): boolean; isLatest(id: number): boolean };
+
+export function createRequestGuard(): RequestGuard {
+  let current = 0;
+  let latest = 0;
+  return {
+    begin: () => {
+      latest = ++current;
+      return current;
+    },
+    cancel: () => {
+      current++;
+    },
+    isCurrent: (id) => id === current,
+    isLatest: (id) => id === latest,
+  };
+}

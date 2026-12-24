@@ -50,6 +50,7 @@ export const ielts = {
   "ielts.followup.thread": "Cuộc hội thoại",
   "ielts.followup.examiner": "Giám khảo",
   "ielts.followup.you": "Bạn",
-  "ielts.followup.limit": "Đã đủ {n} câu cho chủ đề này. Quay lại danh sách câu hỏi để luyện tiếp.",
-  "ielts.followup.back": "Quay lại danh sách câu hỏi",
+  "ielts.followup.limit": "Đã đủ {n} câu cho chủ đề này. Chuyển sang câu hỏi tiếp theo để luyện tiếp.",
+  "ielts.followup.continueQuestion": "Tiếp tục với câu hỏi tiếp theo",
+  "ielts.followup.continueSet": "Tiếp tục với bộ đề mới",
 };

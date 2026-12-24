@@ -17,7 +17,7 @@ import {
   type IeltsPart,
   type QuestionSet,
 } from "@/lib/ielts-api";
-import { MAX_FOLLOWUP_TURNS, answerSummary, canAskFollowup, followupTurns, type FollowupTurn } from "@/lib/examiner";
+import { MAX_FOLLOWUP_TURNS, answerSummary, canAskFollowup, createRequestGuard, followupTurns, type FollowupTurn } from "@/lib/examiner";
 import {
   fetchPronunciationAttempt,
   submitPronunciationAttempt,
@@ -69,7 +69,8 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   const [followup, setFollowup] = useState<Followup | null>(null);
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
-
+  // A follow-up reply that comes back after the learner moved on is dropped (see askFollowup).
+  const [askGuard] = useState(createRequestGuard);
   const setQuestion = !set ? "" : part === "part2" ? set.prompt : (set.questions[qIndex] ?? "");
   const question = followup?.question ?? setQuestion;
   const taskPrompt = set && part === "part2" ? cueCardText(set) : question;
@@ -91,6 +92,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   useEffect(() => () => clearTimers(), []);
 
   function reset() {
+    askGuard.cancel();
     clearTimers();
     recorder.cancel();
     setPhase("ready");
@@ -183,26 +185,38 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   }
 
   function exitFollowup() {
+    askGuard.cancel();
+    setAsking(false);
     setThread([]);
     setFollowup(null);
     setAskError(null);
   }
 
+  // A new set (from the query or a redo) or another part: a reply in flight is for the old one.
+  const setId = set?.id;
+  useEffect(() => {
+    askGuard.cancel();
+  }, [askGuard, part, setId]);
+
   // Ask the AI examiner for a question that builds on the answer on screen.
   async function askFollowup() {
     if (!set || (part !== "part1" && part !== "part3") || !shown?.recognizedText) return;
     const turns = followupTurns(thread, question, shown.recognizedText);
+    const id = askGuard.begin();
     setAsking(true);
     setAskError(null);
     try {
       const next = await fetchFollowup(part, set.topic, turns);
+      // The learner moved on while the examiner was thinking: this question is for an old set.
+      if (!askGuard.isCurrent(id)) return;
       reset();
       setThread(turns);
       setFollowup(next);
     } catch (err) {
+      if (!askGuard.isCurrent(id)) return;
       setAskError(err instanceof Error ? err.message : t("ielts.followup.failed"));
     } finally {
-      setAsking(false);
+      if (askGuard.isLatest(id)) setAsking(false);
     }
   }
 
@@ -299,11 +313,11 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
             )}
           </div>
           <div style={{ display: "flex", gap: 4 }}>
-            <button onClick={() => setShowDone((v) => !v)} disabled={busy} className="ds-btn ds-btn-text ds-btn-sm" aria-expanded={showDone}>
+            <button onClick={() => setShowDone((v) => !v)} disabled={busy || asking} className="ds-btn ds-btn-text ds-btn-sm" aria-expanded={showDone}>
               <Icon name="history" />
               <span>{t("ielts.doneSets")}</span>
             </button>
-            <button onClick={newSet} disabled={busy} className="ds-btn ds-btn-text ds-btn-sm">
+            <button onClick={newSet} disabled={busy || asking} className="ds-btn ds-btn-text ds-btn-sm">
               <span>{t("ielts.otherTopic")}</span>
               <Icon name="refresh" />
             </button>
@@ -340,6 +354,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
                   <button
                     key={s.id}
                     onClick={() => redo(s)}
+                    disabled={busy || asking}
                     className="ds-btn ds-btn-text ds-btn-sm"
                     style={{ justifyContent: "space-between", width: "100%", textAlign: "left" }}
                   >
@@ -358,6 +373,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
 
         {thread.length > 0 && (
           <div
+            role="region"
             aria-label={t("ielts.followup.thread")}
             style={{
               marginBottom: 18,
@@ -387,13 +403,16 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
 
         <div style={{ textAlign: "center", padding: "4px 0" }}>
           <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 8 }}>{t(info.hint)}</div>
-          <div style={{ font: "600 var(--text-2xl)/1.4 var(--font-display)", color: "var(--ds-text)" }}>{question}</div>
-          {followup?.why && (
-            <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginTop: 8 }}>
-              <Icon name="ai" style={{ marginRight: 6 }} />
-              {followup.why}
-            </div>
-          )}
+          {/* Screen readers announce the new examiner question (and why) when it comes in. */}
+          <div aria-live="polite" aria-atomic="true">
+            <div style={{ font: "600 var(--text-2xl)/1.4 var(--font-display)", color: "var(--ds-text)" }}>{question}</div>
+            {followup?.why && (
+              <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginTop: 8 }}>
+                <Icon name="ai" style={{ marginRight: 6 }} />
+                {followup.why}
+              </div>
+            )}
+          </div>
           {part === "part2" && (
             <div style={{ display: "inline-block", textAlign: "left", marginTop: 12, fontSize: "var(--text-base)", color: "var(--ds-text-secondary)" }}>
               <div style={{ fontWeight: 600, marginBottom: 4 }}>You should say:</div>
@@ -597,9 +616,13 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
                     <span>{t("ielts.answerAgain")}</span>
                   </button>
                   {inConversation ? (
+                    // Ends the conversation and goes on with the set: the next set question
+                    // after the one that started it, or a new set after the last one.
                     <button onClick={nextQuestion} disabled={asking} className="ds-btn">
-                      <Icon name="back" />
-                      <span>{t("ielts.followup.back")}</span>
+                      <span>
+                        {qIndex + 1 >= set.questions.length ? t("ielts.followup.continueSet") : t("ielts.followup.continueQuestion")}
+                      </span>
+                      <Icon name="next" />
                     </button>
                   ) : (
                     <button onClick={nextQuestion} disabled={asking} className="ds-btn">

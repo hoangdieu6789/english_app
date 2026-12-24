@@ -51,6 +51,7 @@ export const ielts: Record<keyof typeof source, string> = {
   "ielts.followup.thread": "Conversation",
   "ielts.followup.examiner": "Examiner",
   "ielts.followup.you": "You",
-  "ielts.followup.limit": "That is {n} questions on this topic. Go back to the question list to keep practising.",
-  "ielts.followup.back": "Back to the question list",
+  "ielts.followup.limit": "That is {n} questions on this topic. Continue with the next question to keep practising.",
+  "ielts.followup.continueQuestion": "Continue with the next question",
+  "ielts.followup.continueSet": "Continue with a new set",
 };
