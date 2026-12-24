@@ -15,15 +15,60 @@ import (
 const defaultProgressTZ = "Asia/Ho_Chi_Minh"
 
 type ProgressHandler struct {
-	svc *service.ProgressService
+	svc   *service.ProgressService
+	weeks *service.WeekCompareService
 }
 
-func NewProgressHandler(svc *service.ProgressService) *ProgressHandler {
-	return &ProgressHandler{svc: svc}
+func NewProgressHandler(svc *service.ProgressService, weeks *service.WeekCompareService) *ProgressHandler {
+	return &ProgressHandler{svc: svc, weeks: weeks}
 }
 
 func RegisterProgressRoutes(api *echo.Group, h *ProgressHandler, jwtAuth *middleware.JWTAuth) {
 	api.GET("/progress/summary", h.Summary, jwtAuth.RequireAuth)
+	api.GET("/progress/week", h.Week, jwtAuth.RequireAuth)
+}
+
+// progressTZ reads ?tz= (an IANA time zone, default Asia/Ho_Chi_Minh).
+func progressTZ(c echo.Context) (string, *time.Location, error) {
+	tz := c.QueryParam("tz")
+	if tz == "" {
+		tz = defaultProgressTZ
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil || tz == "Local" {
+		return "", nil, echo.NewHTTPError(http.StatusBadRequest, "invalid tz")
+	}
+	return tz, loc, nil
+}
+
+// Week compares this week so far with the same span of last week (dashboard card).
+// ?tz= as for Summary.
+func (h *ProgressHandler) Week(c echo.Context) error {
+	userID, err := requireUserID(c)
+	if err != nil {
+		return err
+	}
+	tz, loc, err := progressTZ(c)
+	if err != nil {
+		return err
+	}
+	w, err := h.weeks.Compare(c.Request().Context(), userID, loc)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load progress")
+	}
+	totals := func(t domain.WeekTotals) map[string]any {
+		return map[string]any{
+			"attempts": t.Attempts, "speakingSeconds": t.SpeakingSeconds,
+			"accuracy": t.Accuracy, "band": t.Band, "banded": t.Banded,
+		}
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"tz":        tz,
+		"thisStart": w.ThisStart.Format("2006-01-02"),
+		"lastStart": w.LastStart.Format("2006-01-02"),
+		"this":      totals(w.This),
+		"last":      totals(w.Last),
+	})
 }
 
 // Summary returns the learner's progress. ?tz= is an IANA time zone (default Asia/Ho_Chi_Minh)
@@ -33,13 +78,9 @@ func (h *ProgressHandler) Summary(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	tz := c.QueryParam("tz")
-	if tz == "" {
-		tz = defaultProgressTZ
-	}
-	loc, err := time.LoadLocation(tz)
-	if err != nil || tz == "Local" {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid tz")
+	tz, loc, err := progressTZ(c)
+	if err != nil {
+		return err
 	}
 	sum, err := h.svc.Summary(c.Request().Context(), userID, loc)
 	if err != nil {

@@ -165,7 +165,10 @@ func main() {
 	}
 	cancelSeed()
 	ieltsHandler := handler.NewIeltsHandler(ieltsQuestionService, service.NewExaminerService(graderLLM))
-	progressHandler := handler.NewProgressHandler(service.NewProgressService(repository.NewProgressRepository(pool)))
+	progressHandler := handler.NewProgressHandler(
+		service.NewProgressService(repository.NewProgressRepository(pool)),
+		service.NewWeekCompareService(repository.NewWeekCompareRepository(pool)),
+	)
 	pronunciationHandler := handler.NewPronunciationHandler(pronunciationService, ieltsQuestionService)
 	// Finish the background LLM step of attempts left pending by a restart.
 	if n, err := pronunciationService.ResumePending(context.Background()); err != nil {

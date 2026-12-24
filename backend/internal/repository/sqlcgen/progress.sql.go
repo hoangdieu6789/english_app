@@ -384,6 +384,80 @@ func (q *Queries) ProgressWeakWords(ctx context.Context, arg ProgressWeakWordsPa
 	return items, nil
 }
 
+const progressWeekCompare = `-- name: ProgressWeekCompare :one
+SELECT
+  count(*) FILTER (WHERE a.created_at >= $1::timestamptz)::int AS this_attempts,
+  count(*) FILTER (WHERE a.created_at < $1::timestamptz)::int AS last_attempts,
+  (COALESCE(sum(s.ms) FILTER (WHERE a.created_at >= $1::timestamptz), 0) / 1000)::int AS this_seconds,
+  (COALESCE(sum(s.ms) FILTER (WHERE a.created_at < $1::timestamptz), 0) / 1000)::int AS last_seconds,
+  COALESCE(avg(a.overall_score) FILTER (WHERE a.created_at >= $1::timestamptz), 0)::real AS this_accuracy,
+  COALESCE(avg(a.overall_score) FILTER (WHERE a.created_at < $1::timestamptz), 0)::real AS last_accuracy,
+  COALESCE(avg(a.rubric_score) FILTER (WHERE a.created_at >= $1::timestamptz AND b.banded), 0)::real AS this_band,
+  COALESCE(avg(a.rubric_score) FILTER (WHERE a.created_at < $1::timestamptz AND b.banded), 0)::real AS last_band,
+  count(*) FILTER (WHERE a.created_at >= $1::timestamptz AND b.banded)::int AS this_banded,
+  count(*) FILTER (WHERE a.created_at < $1::timestamptz AND b.banded)::int AS last_banded
+FROM pronunciation_attempts a
+CROSS JOIN LATERAL (
+  SELECT (a.task_type <> 'shadowing' AND a.rubric_version LIKE '2.%' AND a.rubric_score > 0) IS TRUE AS banded
+) b
+LEFT JOIN LATERAL (
+  SELECT max((w->>'offsetMs')::bigint + (w->>'durationMs')::bigint) AS ms
+  FROM jsonb_array_elements(a.word_scores) w
+  WHERE w ? 'offsetMs' AND w ? 'durationMs'
+) s ON true
+WHERE a.user_id = $2
+  AND a.created_at >= $3::timestamptz
+  AND (a.created_at >= $1::timestamptz OR a.created_at < $4::timestamptz)
+`
+
+type ProgressWeekCompareParams struct {
+	ThisStart pgtype.Timestamptz `json:"this_start"`
+	UserID    uuid.UUID          `json:"user_id"`
+	LastStart pgtype.Timestamptz `json:"last_start"`
+	LastEnd   pgtype.Timestamptz `json:"last_end"`
+}
+
+type ProgressWeekCompareRow struct {
+	ThisAttempts int32   `json:"this_attempts"`
+	LastAttempts int32   `json:"last_attempts"`
+	ThisSeconds  int32   `json:"this_seconds"`
+	LastSeconds  int32   `json:"last_seconds"`
+	ThisAccuracy float32 `json:"this_accuracy"`
+	LastAccuracy float32 `json:"last_accuracy"`
+	ThisBand     float32 `json:"this_band"`
+	LastBand     float32 `json:"last_band"`
+	ThisBanded   int32   `json:"this_banded"`
+	LastBanded   int32   `json:"last_banded"`
+}
+
+// This week so far against the same span of last week, in one pass over both spans
+// (index idx_pronunciation_attempts_user_created on user_id, created_at). The service sets
+// the bounds in the learner's time zone: last_start = last Monday 00:00, this_start = this
+// Monday 00:00, last_end = the same moment one week ago. Speaking time is the estimate of
+// ProgressSpeakingSecondsToday (end of the last word Azure heard in each attempt).
+func (q *Queries) ProgressWeekCompare(ctx context.Context, arg ProgressWeekCompareParams) (ProgressWeekCompareRow, error) {
+	row := q.db.QueryRow(ctx, progressWeekCompare,
+		arg.ThisStart,
+		arg.UserID,
+		arg.LastStart,
+		arg.LastEnd,
+	)
+	var i ProgressWeekCompareRow
+	err := row.Scan(
+		&i.ThisAttempts,
+		&i.LastAttempts,
+		&i.ThisSeconds,
+		&i.LastSeconds,
+		&i.ThisAccuracy,
+		&i.LastAccuracy,
+		&i.ThisBand,
+		&i.LastBand,
+		&i.ThisBanded,
+		&i.LastBanded,
+	)
+	return i, err
+}
+
 const progressWeekly = `-- name: ProgressWeekly :many
 SELECT
   date_trunc('week', a.created_at AT TIME ZONE $1::text)::date AS week,
