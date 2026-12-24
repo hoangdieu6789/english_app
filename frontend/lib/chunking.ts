@@ -20,7 +20,7 @@ const PREPOSITIONS = new Set([
 ]);
 // Never break right after these: they belong to the word that follows.
 const NO_BREAK_AFTER = new Set([
-  ...PREPOSITIONS, "by", "like", "all", "such",
+  ...PREPOSITIONS, "by", "like", "all", "such", "mr", "mrs", "ms", "dr", "st", "prof",
   "a", "an", "the", "my", "your", "his", "her", "its", "our", "their", "this", "that", "these", "those",
   "of", "to", "and", "but", "or", "very", "really",
   "so", "too", "quite", "more", "most", "some", "any", "no", "every", "each", "lots", "lot", "kind", "sort",

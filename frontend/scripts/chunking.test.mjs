@@ -42,6 +42,7 @@ test("a sentence that ends with an abbreviation or initials still ends its group
   assert.equal(groups("I visited the U.S. It was amazing."), "I visited the U.S. / It was amazing.");
   assert.equal(groups("We had dinner at 7 p.m. Then we went home."), "We had dinner at 7 p.m. / Then we went home.");
   assert.ok(!thoughtGroups("I talked to Dr. Brown about it.").some((g) => g.endsWith("Dr.")));
+  assert.ok(!thoughtGroups("Last week my sister and I went to see Dr. Manning at the clinic.").some((g) => g.endsWith("Dr.")));
 });
 
 test("save button only for phrases the backend notebook accepts", () => {
