@@ -33,4 +33,5 @@ export const practice = {
   "practice.silentRecording":
     "Micro gần như không thu được tiếng nên bản ghi chưa được gửi đi chấm. Kiểm tra micro đang chọn (System Settings → Sound → Input), quyền micro của trình duyệt, rồi nói to hơn và thử lại.",
   "practice.noMicAudio": "Không thu được âm thanh từ microphone — kiểm tra quyền truy cập mic.",
+  "practice.audioBlocked": "Trình duyệt không cho micro tự bật nên micro đã tắt lại. Bấm nút ghi âm để bắt đầu.",
 };

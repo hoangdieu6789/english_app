@@ -34,4 +34,5 @@ export const practice: Record<keyof typeof source, string> = {
   "practice.silentRecording":
     "The mic picked up almost no sound, so the recording was not sent for scoring. Check the selected mic (System Settings → Sound → Input) and the browser's mic permission, then speak louder and try again.",
   "practice.noMicAudio": "No audio from the microphone — check mic access.",
+  "practice.audioBlocked": "The browser did not let the microphone start by itself, so it is off again. Tap the record button to start.",
 };
