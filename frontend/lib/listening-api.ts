@@ -157,9 +157,10 @@ const ttsClips = createClipSlot<Pausable>(() => {
 });
 
 /** Stops the clip and the browser voice now, and drops any clip still loading. Returns a new
- * turn: check turn.current() before playing a clip that loaded later, and turn.attach() it. */
-export function takeTtsTurn(): ClipTurn<Pausable> {
-  return ttsClips.take();
+ * turn: check turn.current() before playing a clip that loaded later, and turn.attach() it.
+ * keepOwner: as in playTts (the chunk player's own next piece does not stop the player). */
+export function takeTtsTurn(opts: { keepOwner?: boolean } = {}): ClipTurn<Pausable> {
+  return ttsClips.take(opts);
 }
 
 /** Stops the clip and the browser voice; clips still loading will not play. */
@@ -179,21 +180,29 @@ function sharedAudio(): HTMLAudioElement {
 const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 let unlocked = false;
 
-/** Call inside a click/tap handler, before anything async: lets later clips play on iOS. */
-export function unlockAudio(): void {
-  if (unlocked || typeof window === "undefined" || typeof Audio === "undefined") return;
-  unlocked = true;
-  const el = sharedAudio();
+/** Call inside a tap, before anything async: starts el with a silent clip (not muted: a muted
+ * play is allowed without a tap, so iOS may not count it as unlocking sound), so el may play
+ * later, outside the tap. onLocked runs when the browser refused (no tap): try again next tap.
+ * An AbortError just means a real clip took el first, which unlocks it as well. */
+export function primeAudio(el: HTMLAudioElement, onLocked?: () => void): void {
+  el.muted = false;
   el.src = SILENT_WAV;
   el.play()
     .then(() => {
       if (el.src === SILENT_WAV) el.pause();
     })
     .catch((e: unknown) => {
-      // Only "not allowed" (no tap) means it is still locked; an AbortError just means a real
-      // clip took the element first, which unlocks it as well.
-      if (e instanceof DOMException && e.name === "NotAllowedError") unlocked = false;
+      if (e instanceof DOMException && e.name === "NotAllowedError") onLocked?.();
     });
+}
+
+/** Call inside a click/tap handler, before anything async: lets later clips play on iOS. */
+export function unlockAudio(): void {
+  if (unlocked || typeof window === "undefined" || typeof Audio === "undefined") return;
+  unlocked = true;
+  primeAudio(sharedAudio(), () => {
+    unlocked = false;
+  });
   // The browser voice (fallback) has the same rule on iOS: an empty utterance in the tap unlocks it.
   if ("speechSynthesis" in window) {
     try {

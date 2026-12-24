@@ -1,5 +1,5 @@
 import { interruptSpeech } from "@/lib/chunk-player";
-import { markTtsDown, playTts, prefetchTts, stopTts, ttsIsDown, unlockAudio } from "@/lib/listening-api";
+import { markTtsDown, playTts, prefetchTts, stopTts, takeTtsTurn, ttsIsDown, unlockAudio } from "@/lib/listening-api";
 import { pickEnglishVoice, splitForTts } from "@/lib/voice-pick";
 
 // Two voices:
@@ -82,19 +82,19 @@ export async function speakNatural(text: string, opts: { slow?: boolean; own?: b
   await speakNaturalDone(text, opts);
 }
 
-/** speakNatural that tells how it ended: true when the text was said to the end (or by the
- * browser voice, which can't tell), false when it was stopped or another clip took over.
+/** speakNatural that tells how it ended: true when the text was said to the end, false when it
+ * was stopped or another clip / voice took over (also for the browser voice: it takes a turn in
+ * the app's one clip slot, and any newer clip, voice or stopTts ends that turn).
  * For players that go on with something else afterwards ("sample, then your recording"). */
 export async function speakNaturalDone(text: string, opts: { slow?: boolean; own?: boolean } = {}): Promise<boolean> {
   unlockAudio();
   const pieces = splitForTts(text);
   const browserVoice = async (rest: string[]) => {
-    if (!opts.own) {
-      interruptSpeech();
-      stopTts();
-    }
+    // Without own this stops the clip, the browser voice and a chunk player (as before); with
+    // own it only ends the owner's previous turn. Either way the turn tells if we were superseded.
+    const turn = takeTtsTurn({ keepOwner: opts.own });
     await speakEnglishAsync(rest.join(" "), opts.slow ? 0.7 : 0.9).catch(() => {});
-    return true;
+    return turn.current();
   };
   if (ttsIsDown()) return browserVoice(pieces);
   for (let i = 0; i < pieces.length; i++) {

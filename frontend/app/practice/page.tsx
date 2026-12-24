@@ -44,16 +44,29 @@ export default function PracticePage() {
   const [layout, setLayout] = useState<"A" | "B">("A");
   const [result, setResult] = useState<PronunciationAttempt | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The WAV that was graded, for "Compare with the sample" (played and measured in the browser).
-  const [recording, setRecording] = useState<{ blob: Blob; url: string } | null>(null);
+  // The WAV that was graded and the sentence it was graded against, for "Compare with the
+  // sample" (played and measured in the browser). The text is the one sent for grading, not the
+  // sentence on screen, so the sample always matches the recording.
+  const [recording, setRecording] = useState<{ blob: Blob; url: string; text: string } | null>(null);
+  // The object URL also lives in a ref, so it is revoked when a new one replaces it and when the
+  // page unmounts (leaving Practice with a result on screen).
+  const recordingUrlRef = useRef<string | null>(null);
 
   const recorderRef = useRef<WavRecorder | null>(null);
 
-  // Called from handlers only; a cleared result has already dropped the old one (retry / next).
-  function keepRecording(blob: Blob | null) {
-    if (recording) URL.revokeObjectURL(recording.url);
-    setRecording(blob ? { blob, url: URL.createObjectURL(blob) } : null);
+  function keepRecording(next: { blob: Blob; text: string } | null) {
+    if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
+    const url = next ? URL.createObjectURL(next.blob) : null;
+    recordingUrlRef.current = url;
+    setRecording(next && url ? { ...next, url } : null);
   }
+  useEffect(
+    () => () => {
+      if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
+      recordingUrlRef.current = null;
+    },
+    [],
+  );
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
@@ -116,10 +129,11 @@ export default function PracticePage() {
     if (!recorder || !sentence) return;
 
     setRec("processing");
+    const gradedText = sentence.text;
     try {
       const wavBlob = recorder.stop();
-      const attempt = await submitPronunciationAttempt(wavBlob, sentence.text);
-      keepRecording(wavBlob);
+      const attempt = await submitPronunciationAttempt(wavBlob, gradedText);
+      keepRecording({ blob: wavBlob, text: gradedText });
       setResult(attempt);
       setRec("result");
       queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
@@ -234,7 +248,7 @@ export default function PracticePage() {
                   </span>
                   <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.topicDaily")}</span>
                 </div>
-                <button onClick={nextSentence} disabled={sentenceLoading} className="ds-btn ds-btn-text ds-btn-sm">
+                <button onClick={nextSentence} disabled={sentenceLoading || rec === "processing"} className="ds-btn ds-btn-text ds-btn-sm">
                   <span>{t("practice.otherSentence")}</span>
                   <Icon name="refresh" />
                 </button>
@@ -400,8 +414,8 @@ export default function PracticePage() {
                   <audio controls src={resolveAudioUrl(result.audioUrl)} style={{ height: 32 }} />
                 </div>
 
-                {recording && sentence && (
-                  <ShadowCompare key={result.id} text={sentence.text} recordingBlob={recording.blob} recordingUrl={recording.url} />
+                {recording && (
+                  <ShadowCompare key={result.id} text={recording.text} recordingBlob={recording.blob} recordingUrl={recording.url} />
                 )}
 
                 {layout === "A" ? (

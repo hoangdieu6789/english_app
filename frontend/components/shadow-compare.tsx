@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { PitchChart, PitchLegendLine } from "@/components/charts/pitch-chart";
 import { Icon, type IconName } from "@/components/icon";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import { stopTts, takeTtsTurn, ttsSrc } from "@/lib/listening-api";
+import { primeAudio, stopTts, takeTtsTurn, ttsSrc } from "@/lib/listening-api";
 import { MIN_VOICED, isFlatter, toContour, trackPitch, type Contour } from "@/lib/pitch";
 import { speakNaturalDone } from "@/lib/text-to-speech";
 import { splitForTts } from "@/lib/voice-pick";
@@ -67,6 +67,7 @@ function playOwn(el: HTMLAudioElement, src: string): Promise<boolean> {
       done = true;
       el.onended = null;
       el.onerror = null;
+      el.onpause = null;
       resolve(v);
     };
     turn.attach({
@@ -76,6 +77,11 @@ function playOwn(el: HTMLAudioElement, src: string): Promise<boolean> {
       },
     });
     el.onended = () => settle(true);
+    // A pause from outside the app (media key, phone call, browser media controls) ends this
+    // play as "stopped", as in playTts. At a natural end "pause" comes with el.ended already true.
+    el.onpause = () => {
+      if (!el.ended) settle(false);
+    };
     el.onerror = () => settle(false);
     el.muted = false;
     el.src = src;
@@ -129,19 +135,14 @@ export function ShadowCompare({ text, recordingBlob, recordingUrl }: { text: str
     const id = ++run.current;
     const el = ownAudio();
     // iOS only lets an element play after a tap started it once; the recording plays after the
-    // sample (outside the tap), so start it muted now and pause it at once.
+    // sample (outside the tap), so start this element in the tap with the same silent, unmuted
+    // clip unlockAudio() uses for the sample's element (a muted play needs no tap, so iOS may not
+    // count it). The silent clip is also never heard, unlike a muted start of the recording.
     if (which === "both" && !primed.current) {
       primed.current = true;
-      el.muted = true;
-      el.src = recordingUrl;
-      el.play()
-        .then(() => {
-          if (el.muted) el.pause();
-        })
-        .catch(() => {})
-        .finally(() => {
-          el.muted = false;
-        });
+      primeAudio(el, () => {
+        primed.current = false;
+      });
     }
     setMode(which);
     playingRef.current = true;
@@ -192,7 +193,7 @@ export function ShadowCompare({ text, recordingBlob, recordingUrl }: { text: str
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
         {buttons.map((b) =>
           mode === b.id ? (
-            <button key={b.id} onClick={stop} className={b.cls} aria-pressed="true">
+            <button key={b.id} onClick={stop} className={b.cls}>
               <Icon name="stop" />
               <span>{t("practice.compare.stop")}</span>
             </button>

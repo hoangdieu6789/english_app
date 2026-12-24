@@ -102,7 +102,9 @@ export function trackPitch(samples: Float32Array, sampleRate: number, options: P
   const hop = Math.max(1, Math.round(o.hopSec * rate));
   const tauMin = Math.max(2, Math.floor(rate / o.maxHz));
   const tauMax = Math.ceil(rate / o.minHz);
-  const n = x.length >= W + tauMax ? Math.floor((x.length - W - tauMax) / hop) + 1 : 0;
+  // d(tau) is computed up to tauMax + 1 (for the parabolic step), so a frame reads samples
+  // s .. s + W - 1 + tauMax + 1: the last frame needs W + tauMax + 1 samples from its start.
+  const n = x.length >= W + tauMax + 1 ? Math.floor((x.length - W - tauMax - 1) / hop) + 1 : 0;
   const f0 = new Float32Array(n);
   if (!n) return { f0, hopSec: hop / rate };
 
@@ -220,18 +222,57 @@ export type Contour = {
   rangeSt: number;
 };
 
+export type ContourOptions = {
+  /** An unvoiced gap inside the contour longer than this (seconds) is shortened to it, so a
+   * pause between words does not stretch the time axis (the two speakers pause differently). */
+  maxGapSec?: number;
+  /** The contour starts and ends at a voiced run at least this long (seconds): a short hum,
+   * click or breath before or after the sentence is left out. When no run is that long, the
+   * first and last voiced frames are used. */
+  minEdgeSec?: number;
+};
+
+/** First and last frame (inclusive) of the contour: the first and last voiced run of at least
+ * minRun frames, or the first and last voiced frame when no run is that long. */
+function contourEdges(hz: number[], minRun: number): [number, number] {
+  const runs: [number, number][] = [];
+  for (let i = 0; i < hz.length; ) {
+    if (!(hz[i] > 0)) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < hz.length && hz[j] > 0) j++;
+    runs.push([i, j - 1]);
+    i = j;
+  }
+  const long = runs.filter(([a, b]) => b - a + 1 >= minRun);
+  const use = long.length ? long : runs;
+  return [use[0][0], use[use.length - 1][1]];
+}
+
 /** The track as a contour that two speakers can share one chart with: voiced part only (silence
- * before and after dropped) and semitones relative to the speaker's own median, so a low and a
- * high voice line up. */
-export function toContour(track: PitchTrack): Contour {
+ * and short hums before and after dropped, long pauses inside shortened) and semitones relative
+ * to the speaker's own median, so a low and a high voice line up. */
+export function toContour(track: PitchTrack, options: ContourOptions = {}): Contour {
+  const { maxGapSec = 0.15, minEdgeSec = 0.06 } = options;
   const hz = Array.from(track.f0);
-  const first = hz.findIndex((v) => v > 0);
-  if (first < 0) return { st: [], voiced: 0, medianHz: 0, rangeSt: 0 };
-  let last = hz.length - 1;
-  while (!hz[last]) last--;
-  const voicedHz = hz.filter((v) => v > 0);
+  if (!hz.some((v) => v > 0)) return { st: [], voiced: 0, medianHz: 0, rangeSt: 0 };
+  const hop = track.hopSec > 0 ? track.hopSec : 0.01;
+  const [first, last] = contourEdges(hz, Math.max(1, Math.round(minEdgeSec / hop)));
+  const maxGap = Math.max(1, Math.round(maxGapSec / hop));
+  // Keep the frames between the edges, but at most maxGap frames of each unvoiced gap.
+  const kept: number[] = [];
+  let gap = 0;
+  for (let i = first; i <= last; i++) {
+    if (hz[i] > 0) {
+      gap = 0;
+      kept.push(hz[i]);
+    } else if (++gap <= maxGap) kept.push(0);
+  }
+  const voicedHz = kept.filter((v) => v > 0);
   const med = median(voicedHz);
-  const st = hz.slice(first, last + 1).map((v) => (v > 0 ? 12 * Math.log2(v / med) : null));
+  const st = kept.map((v) => (v > 0 ? 12 * Math.log2(v / med) : null));
   const sts = voicedHz.map((v) => 12 * Math.log2(v / med));
   return { st, voiced: voicedHz.length, medianHz: med, rangeSt: quantile(sts, 0.9) - quantile(sts, 0.1) };
 }

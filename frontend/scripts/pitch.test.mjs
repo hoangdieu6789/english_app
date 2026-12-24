@@ -119,6 +119,57 @@ test("contour: semitones from the median, trimmed to the voiced part", () => {
   assert.equal(toContour({ f0: new Float32Array(5), hopSec: 0.01 }).voiced, 0);
 });
 
+// Frames of `hz` (n frames), then `gap` unvoiced, ... as a 10 ms track.
+const track = (...parts) => ({ f0: Float32Array.from(parts.flatMap(([hz, n]) => new Array(n).fill(hz))), hopSec: 0.01 });
+
+test("contour: a long pause inside is shortened to 150 ms, a short one is kept", () => {
+  const c = toContour(track([200, 20], [0, 80], [200, 20], [0, 10], [200, 20]));
+  assert.equal(c.st.length, 20 + 15 + 20 + 10 + 20);
+  assert.equal(c.st.filter((v) => v == null).length, 25);
+  assert.equal(c.voiced, 60);
+  // A different pause length gives the same time axis: two speakers line up.
+  const other = toContour(track([200, 20], [0, 300], [200, 20], [0, 10], [200, 20]));
+  assert.equal(other.st.length, c.st.length);
+});
+
+test("contour: a short hum (under 60 ms) before and after the sentence is left out", () => {
+  // 40 ms hum at 300 Hz, pause, sentence at 150-160 Hz, pause, 50 ms hum.
+  const c = toContour(track([300, 4], [0, 30], [150, 30], [160, 30], [0, 30], [300, 5]));
+  assert.equal(c.st.length, 60, "starts and ends at the sentence");
+  assert.equal(c.voiced, 60);
+  assert.ok(c.medianHz >= 150 && c.medianHz <= 160, `median ${c.medianHz}`);
+  assert.ok(c.rangeSt < 1.2, `the hum does not widen the range (${c.rangeSt})`);
+  // A 60 ms run is long enough to count as speech.
+  assert.equal(toContour(track([300, 6], [0, 5], [150, 30])).st.length, 6 + 5 + 30);
+  // Short voiced bits between the edges stay (a short word is still speech).
+  assert.equal(toContour(track([150, 30], [0, 5], [170, 3], [0, 5], [150, 30])).voiced, 63);
+});
+
+test("contour from audio: hum blip and a long pause", () => {
+  const silence = (s) => new Float32Array(Math.round(RATE * s));
+  const audio = join(synth(steady(300), 0.04, "saw"), silence(0.4), synth(steady(150), 0.5, "saw"), silence(0.8), synth(steady(170), 0.5, "saw"));
+  const c = toContour(trackPitch(audio, RATE));
+  // About 1 s of voice and at most 150 ms of gap (the 0.8 s pause is shortened).
+  assert.ok(c.st.length <= 100 + 15 + 10, `contour of ${c.st.length} frames`);
+  assert.ok(c.medianHz > 145 && c.medianHz < 175, `median ${c.medianHz}`);
+  assert.ok(Math.max(...c.st.filter((v) => v != null)) < 6, "the 300 Hz hum (+11 st) is not in the contour");
+});
+
+test("trackPitch never reads past the end: the last frame needs W + tauMax + 1 samples", () => {
+  // At 8 kHz (no decimation): W = 320, tauMax = ceil(8000 / 75) = 107.
+  const x = (len) => synth(steady(200), len / 8000, "sine", 8000).subarray(0, len);
+  assert.equal(trackPitch(x(320 + 107), 8000).f0.length, 0);
+  assert.equal(trackPitch(x(320 + 107 + 1), 8000).f0.length, 1);
+  assert.equal(trackPitch(x(320 + 107 + 80), 8000).f0.length, 1); // hop is 80 samples
+  assert.equal(trackPitch(x(320 + 107 + 1 + 80), 8000).f0.length, 2);
+  // A 1-frame track is dropped by smoothTrack (a run under 3 frames); with 11 frames the last
+  // one, at the very end of the data, is a clean 200 Hz (no NaN from samples past the end).
+  const t = trackPitch(x(320 + 107 + 1 + 800), 8000);
+  assert.equal(t.f0.length, 11);
+  const lastF = t.f0[t.f0.length - 1];
+  assert.ok(Number.isFinite(lastF) && Math.abs(lastF - 200) < 4, `${lastF}`);
+});
+
 test("a male and a female voice with the same tune give the same contour", () => {
   const tune = (base) => (s) => base * 2 ** ((4 * Math.sin(2 * Math.PI * s)) / 12); // ±4 semitones
   const male = toContour(trackPitch(synth(tune(100), 1, "saw"), RATE));
