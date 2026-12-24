@@ -731,7 +731,8 @@ a:hover {
     border-top: 1px solid var(--ds-border);
     padding: 6px 2px calc(6px + env(safe-area-inset-bottom));
   }
-  .app-bottomnav a {
+  .app-bottomnav a,
+  .app-bottomnav > button {
     min-width: 0;
     white-space: nowrap;
     letter-spacing: -0.01em;
@@ -747,12 +748,35 @@ a:hover {
     color: var(--ds-text-muted);
     position: relative;
   }
-  .app-bottomnav a[aria-current="page"] {
+  /* "More" (pages that do not get their own tab on phones). */
+  .app-bottomnav > button {
+    border: none;
+    background: none;
+    padding: 0;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .app-bottomnav a[aria-current="page"],
+  .app-bottomnav > button[data-active="true"],
+  .app-bottomnav > button[aria-expanded="true"] {
     color: var(--ds-text);
     background: var(--ds-surface-muted);
   }
-  .app-bottomnav a[aria-current="page"] .ds-icon {
+  .app-bottomnav a[aria-current="page"] .ds-icon,
+  .app-bottomnav > button[data-active="true"] .ds-icon {
     color: var(--ds-primary);
+  }
+  /* Every label fits at 360px (measured); a much wider system font is cut, not spilled over. */
+  .app-bottomnav a > span[aria-hidden],
+  .app-bottomnav > button > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-menu-more {
+    position: fixed;
+    right: 8px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
   }
   .app-bottomnav i {
     font-size: 20px;

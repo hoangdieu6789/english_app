@@ -17,16 +17,20 @@ import { isLang, useI18n } from "@/lib/i18n";
 
 type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking" | "pairs";
 
-const NAV_ITEMS: { key: PageKey; href: string; icon: IconName }[] = [
-  { key: "dashboard", href: "/dashboard", icon: "home" },
-  { key: "practice", href: "/practice", icon: "practice" },
-  { key: "listen", href: "/listen", icon: "headphones" },
-  { key: "pairs", href: "/pairs", icon: "pairs" },
-  { key: "history", href: "/history", icon: "history" },
-  { key: "review", href: "/review", icon: "review" },
-  { key: "games", href: "/games", icon: "games" },
-  { key: "progress", href: "/progress", icon: "progress" },
+// phone: false = on phones the page sits in the "More" menu of the bottom bar, not in a tab
+// (a phone fits five tabs plus "More" with every label readable, also at 360px).
+const NAV_ITEMS: { key: PageKey; href: string; icon: IconName; phone: boolean }[] = [
+  { key: "dashboard", href: "/dashboard", icon: "home", phone: true },
+  { key: "practice", href: "/practice", icon: "practice", phone: true },
+  { key: "listen", href: "/listen", icon: "headphones", phone: true },
+  { key: "pairs", href: "/pairs", icon: "pairs", phone: false },
+  { key: "history", href: "/history", icon: "history", phone: false },
+  { key: "review", href: "/review", icon: "review", phone: true },
+  { key: "games", href: "/games", icon: "games", phone: false },
+  { key: "progress", href: "/progress", icon: "progress", phone: true },
 ];
+const PHONE_TABS = NAV_ITEMS.filter((i) => i.phone);
+const PHONE_MORE = NAV_ITEMS.filter((i) => !i.phone);
 // Pages not in the main nav: the account menu (settings) and links inside pages (chunking guide).
 const OTHER_PAGES: { key: PageKey; href: string }[] = [
   { key: "settings", href: "/settings" },
@@ -144,12 +148,14 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const user = useSessionStore((s) => s.user);
   const setUser = useSessionStore((s) => s.setUser);
   const { t, lang, setLang } = useI18n();
-  const [menu, setMenu] = useState<"" | "up" | "down">("");
+  const [menu, setMenu] = useState<"" | "up" | "down" | "more">("");
   const sideRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
   const closeMenu = () => setMenu("");
   useDismiss(menu === "up", closeMenu, sideRef);
   useDismiss(menu === "down", closeMenu, topRef);
+  useDismiss(menu === "more", closeMenu, moreRef);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["me"],
@@ -308,19 +314,43 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
         </main>
       </div>
 
-      <nav className="app-bottomnav" aria-label={t("nav.menu")}>
-        {NAV_ITEMS.map((item) => {
-          const active = item.key === page;
-          return (
-            <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined} aria-label={t(`nav.${item.key}`)}>
-              <Icon name={item.icon} size="md" />
-              {/* Short labels: eight tabs share a phone's width. */}
-              <span aria-hidden>{t(`nav.short.${item.key}`)}</span>
-              {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} small />}
-            </Link>
-          );
-        })}
-      </nav>
+      <div ref={moreRef}>
+        <nav className="app-bottomnav" aria-label={t("nav.menu")}>
+          {PHONE_TABS.map((item) => {
+            const active = item.key === page;
+            return (
+              <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined} aria-label={t(`nav.${item.key}`)}>
+                <Icon name={item.icon} size="md" />
+                {/* Short labels: six tabs share a phone's width. */}
+                <span aria-hidden>{t(`nav.short.${item.key}`)}</span>
+                {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} small />}
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={menu === "more"}
+            aria-controls="more-menu"
+            aria-label={t("nav.more")}
+            data-active={PHONE_MORE.some((i) => i.key === page) || undefined}
+            onClick={() => setMenu(menu === "more" ? "" : "more")}
+          >
+            <Icon name={menu === "more" ? "close" : "more"} size="md" />
+            <span aria-hidden>{t("nav.short.more")}</span>
+          </button>
+        </nav>
+        {menu === "more" && (
+          <div id="more-menu" role="menu" className="app-menu app-menu-more">
+            {PHONE_MORE.map((item) => (
+              <Link key={item.key} href={item.href} role="menuitem" className="navitem" aria-current={item.key === page ? "page" : undefined} onClick={closeMenu}>
+                <Icon name={item.icon} size="md" />
+                <span>{t(`nav.${item.key}`)}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

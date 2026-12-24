@@ -17,6 +17,8 @@ export const nav: Record<keyof typeof source, string> = {
   "nav.short.progress": "Progress",
   "nav.short.settings": "Settings",
   "nav.short.chunking": "Chunking",
+  "nav.more": "More pages",
+  "nav.short.more": "More",
   "nav.title.dashboard": "Home",
   "nav.sub.dashboard": "Your learning today at a glance",
   "nav.title.practice": "Practice",

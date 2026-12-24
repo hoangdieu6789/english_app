@@ -13,6 +13,7 @@ import {
   ChevronUp,
   CircleCheck,
   CircleStop,
+  Ellipsis,
   ExternalLink,
   Eye,
   EyeOff,
@@ -90,6 +91,7 @@ export const ICONS = {
   progress: ChartLine,
   games: Gamepad2,
   pairs: AudioLines,
+  more: Ellipsis,
   settings: Settings,
   // account and theme
   user: User,
