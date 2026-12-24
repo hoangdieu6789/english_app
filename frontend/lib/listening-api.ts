@@ -166,26 +166,33 @@ export function stopTts(): void {
   ttsClips.stop();
 }
 
-/** Plays a clip (stops the one playing at once). Resolves when it ends or is stopped, and
- * also when a newer request takes over before it plays (the newest request wins). */
-export async function playTts(text: string, opts: { slow?: boolean; voice?: string } = {}): Promise<void> {
-  const turn = takeTtsTurn();
+/** Plays a clip (stops the one playing at once). Resolves true when it played to the end, false
+ * when it was stopped or a newer request took over before it played (the newest request wins).
+ * keepOwner: a player that owns the speech queue (chunk practice) plays its own next clip without
+ * stopping itself (lib/clip-slot.ts). */
+export async function playTts(text: string, opts: { slow?: boolean; voice?: string; keepOwner?: boolean } = {}): Promise<boolean> {
+  const turn = ttsClips.take({ keepOwner: opts.keepOwner });
   let src: string;
   try {
     src = await ttsSrc(text, opts);
   } catch (e) {
-    if (!turn.current()) return;
+    if (!turn.current()) return false;
     throw e;
   }
-  if (!turn.current()) return;
+  if (!turn.current()) return false;
   const a = new Audio(src);
   turn.attach(a);
-  await new Promise<void>((resolve, reject) => {
-    a.onended = () => resolve();
-    a.onpause = () => resolve();
-    a.onerror = () => (turn.current() ? reject(new Error(t("listen.err.tts"))) : resolve());
-    a.play().catch((e) => (turn.current() ? reject(e) : resolve()));
+  return new Promise<boolean>((resolve, reject) => {
+    a.onended = () => resolve(true);
+    a.onpause = () => resolve(false);
+    a.onerror = () => (turn.current() ? reject(new Error(t("listen.err.tts"))) : resolve(false));
+    a.play().catch((e) => (turn.current() ? reject(e) : resolve(false)));
   });
+}
+
+/** Loads clips in the background (the backend caches them), so playing them later has no wait. */
+export function prefetchTts(texts: string[], opts: { slow?: boolean } = {}): void {
+  for (const text of texts) if (text.trim()) ttsSrc(text, opts).catch(() => {});
 }
 
 // ---------- notebook ----------

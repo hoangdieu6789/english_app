@@ -55,3 +55,19 @@ test("every stop and new turn runs onStop (the browser voice is cancelled too)",
   slot.stop();
   assert.equal(cancels, 3);
 });
+
+test("keepOwner: the next clip of the same player stops the last clip but not the owner", () => {
+  let stops = 0;
+  const slot = createClipSlot(() => stops++);
+  const t1 = slot.take({ keepOwner: true });
+  const a = fakeClip("a");
+  t1.attach(a);
+  const t2 = slot.take({ keepOwner: true });
+  assert.equal(a.paused, 1, "the previous clip stops");
+  assert.equal(t1.current(), false);
+  assert.equal(t2.current(), true);
+  assert.equal(stops, 0, "onStop (which would stop the owning player) did not run");
+  slot.take(); // someone else speaks: the owner must stop now
+  assert.equal(stops, 1);
+  assert.equal(t2.current(), false);
+});

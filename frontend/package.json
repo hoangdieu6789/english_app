@@ -18,6 +18,7 @@
     "test:examiner": "node --experimental-strip-types --no-warnings --test scripts/examiner.test.mjs",
     "test:pairs": "node --experimental-strip-types --no-warnings --test scripts/minimal-pairs.test.mjs",
     "test:nav": "node --experimental-strip-types --no-warnings --test scripts/nav.test.mjs",
+    "test:voice": "node --experimental-strip-types --no-warnings --test scripts/voice.test.mjs",
     "test:week": "node --experimental-strip-types --no-warnings --test scripts/week.test.mjs"
   },
   "dependencies": {

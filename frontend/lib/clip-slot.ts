@@ -13,8 +13,10 @@ export type ClipTurn<C extends Pausable> = {
 };
 
 export type ClipSlot<C extends Pausable> = {
-  /** Stops what is playing (and any clip still loading) and starts a new turn. */
-  take(): ClipTurn<C>;
+  /** Stops what is playing (and any clip still loading) and starts a new turn. With keepOwner the
+   * onStop hook is skipped: a player that owns the speech queue plays its own next clip without
+   * stopping itself. */
+  take(opts?: { keepOwner?: boolean }): ClipTurn<C>;
   /** Stops what is playing; requests still loading will not play. */
   stop(): void;
 };
@@ -23,17 +25,21 @@ export type ClipSlot<C extends Pausable> = {
 export function createClipSlot<C extends Pausable>(onStop?: () => void): ClipSlot<C> {
   let token = 0;
   let clip: C | null = null;
-  function stop() {
+  function halt() {
     token++;
     const c = clip;
     clip = null;
     c?.pause();
+  }
+  function stop() {
+    halt();
     onStop?.();
   }
   return {
     stop,
-    take() {
-      stop();
+    take(opts) {
+      if (opts?.keepOwner) halt();
+      else stop();
       const mine = token;
       return {
         current: () => mine === token,

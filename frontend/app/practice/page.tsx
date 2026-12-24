@@ -15,7 +15,8 @@ import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
 import { submitPronunciationAttempt, resolveAudioUrl, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { WavRecorder } from "@/lib/wav-recorder";
 import { scoreColor, scoreColorSoft } from "@/lib/score-color";
-import { speakEnglish } from "@/lib/text-to-speech";
+import { speakNatural } from "@/lib/text-to-speech";
+import { prefetchTts } from "@/lib/listening-api";
 import { getLang, translate, useI18n, type MessageKey } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
 
@@ -44,6 +45,13 @@ export default function PracticePage() {
 
   const recorderRef = useRef<WavRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
+  // (the backend makes it once with Azure and caches it).
+  const sentenceText = sentence?.text;
+  useEffect(() => {
+    if (sentenceText) prefetchTts([sentenceText]);
+  }, [sentenceText]);
 
   async function loadNextSentence() {
     setSentenceLoading(true);
@@ -238,10 +246,16 @@ export default function PracticePage() {
                       size="display"
                       guideLink
                       extra={
-                        <button onClick={() => speakEnglish(sentence.text)} className="ds-btn ds-btn-outline ds-btn-sm">
-                          <Icon name="listen" />
-                          <span>{t("common.listenSample")}</span>
-                        </button>
+                        <>
+                          <button onClick={() => void speakNatural(sentence.text)} className="ds-btn ds-btn-outline ds-btn-sm">
+                            <Icon name="listen" />
+                            <span>{t("common.listenSample")}</span>
+                          </button>
+                          <button onClick={() => void speakNatural(sentence.text, { slow: true })} className="ds-btn ds-btn-text ds-btn-sm">
+                            <Icon name="listen" />
+                            <span>{t("common.listenSlow")}</span>
+                          </button>
+                        </>
                       }
                     >
                       <div>

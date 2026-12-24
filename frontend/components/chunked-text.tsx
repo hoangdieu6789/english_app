@@ -5,7 +5,9 @@ import Link from "next/link";
 import { claimSpeech, playChunks, releaseSpeech, type ChunkStep } from "@/lib/chunk-player";
 import { repeatGapMs, thoughtGroups } from "@/lib/chunking";
 import { useI18n } from "@/lib/i18n";
-import { speakEnglishAsync, stopSpeaking } from "@/lib/text-to-speech";
+import { prefetchTts, stopTts } from "@/lib/listening-api";
+import { speakNatural, stopSpeaking } from "@/lib/text-to-speech";
+import { splitForTts } from "@/lib/voice-pick";
 import { Icon } from "@/components/icon";
 
 // Show the / marks between thought groups: one setting per device, on by default.
@@ -78,6 +80,7 @@ export function ChunkedText({
       if (stopRef.current) {
         stopRef.current();
         stopSpeaking();
+        stopTts();
       }
     },
     [groupsKey],
@@ -85,13 +88,16 @@ export function ChunkedText({
 
   function start() {
     stopRef.current?.();
-    // Own the page's one speech queue: another player or a "Listen" button stops this one
-    // (and starting this one stops them).
+    // Stop any other voice first (an Azure clip from "Listen"), THEN own the page's one speech
+    // queue: another player or a "Listen" button stops this one (and starting this one stops them).
+    stopTts();
+    stopSpeaking();
     const mine = () => stopRef.current?.();
     claimSpeech(mine);
-    stopSpeaking();
+    // Load every clip now, in parallel: no wait between chunks (the backend caches them).
+    prefetchTts([...groups, ...splitForTts(groups.join(" "))]);
     stopRef.current = playChunks(groups, {
-      speak: (g) => speakEnglishAsync(g),
+      speak: (g) => speakNatural(g, { own: true }),
       wait,
       gapMs: repeatGapMs,
       onStep: (s) => {
@@ -107,6 +113,7 @@ export function ChunkedText({
   function stop() {
     stopRef.current?.();
     stopSpeaking();
+    stopTts();
   }
 
   const playing = step !== null;
