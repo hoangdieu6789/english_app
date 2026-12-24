@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/rubric"
 )
 
@@ -187,6 +188,33 @@ func (g *SpeakingGrader) gradeTranscript(ctx context.Context, in GradeInput, hin
 		return nil, err
 	}
 	return g.cfg.ParseEvaluation(reply, in.Task.Type)
+}
+
+// FillFluency sets a.Fluency from the stored Azure result (works for old attempts too). Fillers
+// are only counted when Azure recognised the speech by itself: whisper drops "um" / "uh" and
+// Azure is then aligned to the whisper transcript only, so the count would always be 0.
+func (g *SpeakingGrader) FillFluency(a *domain.PronunciationAttempt) {
+	if a == nil || len(a.AzureResult) == 0 {
+		return
+	}
+	segs, err := rubric.ParseAzureSegments([][]byte{a.AzureResult}, g.cfg.Pronunciation.Thresholds.BreakConfidence)
+	if err != nil {
+		return
+	}
+	reliable := a.TranscriptSource == nil || *a.TranscriptSource != TranscriptWhisper
+	f := rubric.ComputeFluency(segs, deref(a.RecognizedText), reliable)
+	if f == nil {
+		return
+	}
+	a.Fluency = &domain.FluencyStats{
+		Words:             f.Words,
+		SpeakingSeconds:   f.SpeakingSeconds,
+		WordsPerMinute:    f.WordsPerMinute,
+		FillerCount:       f.FillerCount,
+		Repetitions:       f.Repetitions,
+		LongPauses:        f.LongPauses,
+		MidSentencePauses: f.MidSentencePauses,
+	}
 }
 
 // ScriptPitchAnalyzer runs internal/rubric/pitch/pitch_direction.py (needs Python with

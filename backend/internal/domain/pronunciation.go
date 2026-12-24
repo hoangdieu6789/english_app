@@ -53,6 +53,22 @@ type PronunciationAttempt struct {
 	FeedbackLang      *string         // internal/i18n code; nil = the rubric default (vi)
 	ImprovedAnswer    json.RawMessage // the learner's answer rewritten by the LLM (on request); see migration 000014
 	CreatedAt         time.Time
+
+	// Fluency is computed from AzureResult when the attempt is read (not stored); nil when
+	// there is no Azure word timing.
+	Fluency *FluencyStats
+}
+
+// FluencyStats are the speech-rate and pause numbers shown to the learner (see
+// rubric.ComputeFluency).
+type FluencyStats struct {
+	Words             int     `json:"words"`
+	SpeakingSeconds   float64 `json:"speakingSeconds"`
+	WordsPerMinute    float64 `json:"wordsPerMinute"`
+	FillerCount       *int    `json:"fillerCount"` // null = not measured (whisper transcripts drop um / uh)
+	Repetitions       int     `json:"repetitions"`
+	LongPauses        int     `json:"longPauses"`        // pauses over 1.5 s
+	MidSentencePauses int     `json:"midSentencePauses"` // pauses over 0.5 s inside a sentence
 }
 
 type WordScore struct {
