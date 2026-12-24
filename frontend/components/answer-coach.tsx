@@ -178,7 +178,7 @@ export function ImprovedAnswerBox({ attemptId, initial }: { attemptId: string; i
           {improved.changes.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {improved.changes.map((c, i) => (
-                <div key={i} style={{ fontSize: "var(--text-sm)", lineHeight: 1.6 }}>
+                <div key={`${i}:${c.improved}`} style={{ fontSize: "var(--text-sm)", lineHeight: 1.6 }}>
                   {c.original && (
                     <>
                       <span style={{ textDecoration: "line-through", color: "var(--ds-danger)" }}>{c.original}</span>
