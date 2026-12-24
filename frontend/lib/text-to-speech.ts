@@ -79,6 +79,13 @@ export function stopSpeaking() {
  * Call it straight from a click handler (it unlocks audio for iOS before anything async).
  */
 export async function speakNatural(text: string, opts: { slow?: boolean; own?: boolean } = {}): Promise<void> {
+  await speakNaturalDone(text, opts);
+}
+
+/** speakNatural that tells how it ended: true when the text was said to the end (or by the
+ * browser voice, which can't tell), false when it was stopped or another clip took over.
+ * For players that go on with something else afterwards ("sample, then your recording"). */
+export async function speakNaturalDone(text: string, opts: { slow?: boolean; own?: boolean } = {}): Promise<boolean> {
   unlockAudio();
   const pieces = splitForTts(text);
   const browserVoice = async (rest: string[]) => {
@@ -87,6 +94,7 @@ export async function speakNatural(text: string, opts: { slow?: boolean; own?: b
       stopTts();
     }
     await speakEnglishAsync(rest.join(" "), opts.slow ? 0.7 : 0.9).catch(() => {});
+    return true;
   };
   if (ttsIsDown()) return browserVoice(pieces);
   for (let i = 0; i < pieces.length; i++) {
@@ -100,6 +108,7 @@ export async function speakNatural(text: string, opts: { slow?: boolean; own?: b
       if (!(e instanceof DOMException && e.name === "NotAllowedError")) markTtsDown();
       return browserVoice(pieces.slice(i));
     }
-    if (!finished) return; // stopped, or someone else started speaking
+    if (!finished) return false; // stopped, or someone else started speaking
   }
+  return true;
 }

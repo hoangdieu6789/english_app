@@ -9,6 +9,7 @@ import { Waveform } from "@/components/charts/waveform";
 import { IeltsPractice } from "@/components/ielts-practice";
 import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
+import { ShadowCompare } from "@/components/shadow-compare";
 import { WordTips } from "@/components/word-tips";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
@@ -43,8 +44,16 @@ export default function PracticePage() {
   const [layout, setLayout] = useState<"A" | "B">("A");
   const [result, setResult] = useState<PronunciationAttempt | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The WAV that was graded, for "Compare with the sample" (played and measured in the browser).
+  const [recording, setRecording] = useState<{ blob: Blob; url: string } | null>(null);
 
   const recorderRef = useRef<WavRecorder | null>(null);
+
+  // Called from handlers only; a cleared result has already dropped the old one (retry / next).
+  function keepRecording(blob: Blob | null) {
+    if (recording) URL.revokeObjectURL(recording.url);
+    setRecording(blob ? { blob, url: URL.createObjectURL(blob) } : null);
+  }
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
@@ -110,6 +119,7 @@ export default function PracticePage() {
     try {
       const wavBlob = recorder.stop();
       const attempt = await submitPronunciationAttempt(wavBlob, sentence.text);
+      keepRecording(wavBlob);
       setResult(attempt);
       setRec("result");
       queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
@@ -130,6 +140,7 @@ export default function PracticePage() {
     setRec("idle");
     setRecSecs(0);
     setResult(null);
+    keepRecording(null);
     setError(null);
   }
 
@@ -138,6 +149,7 @@ export default function PracticePage() {
     setRec("idle");
     setRecSecs(0);
     setResult(null);
+    keepRecording(null);
     setError(null);
     loadNextSentence();
   }
@@ -387,6 +399,10 @@ export default function PracticePage() {
                   </span>
                   <audio controls src={resolveAudioUrl(result.audioUrl)} style={{ height: 32 }} />
                 </div>
+
+                {recording && sentence && (
+                  <ShadowCompare key={result.id} text={sentence.text} recordingBlob={recording.blob} recordingUrl={recording.url} />
+                )}
 
                 {layout === "A" ? (
                   <div className="fade" style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 16 }}>
