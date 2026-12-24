@@ -1,14 +1,16 @@
 // Loudness boost for quiet recordings (pure functions, no browser APIs, so tests run in Node).
 
-// Level the speech is raised to: a loud 100 ms block of speech ends up at about this RMS
-// (-18 dBFS), which is a normal speaking level for speech recognition.
+// Level the speech is raised to: the 3rd-loudest 20 ms frame of speech ends up at about this
+// RMS (-18 dBFS), a normal speaking level for speech recognition.
 const TARGET_RMS = 0.125;
 // Most the audio is ever raised (+24 dB). More would mostly raise room noise.
 const MAX_GAIN = 16;
 // Samples stay inside this after the boost (the few above it, e.g. a click, are clamped).
 const MAX_PEAK = 0.95;
-// The 2 loudest 100 ms blocks are ignored when measuring level and peak (a click fills <= 2).
-const IGNORE_LOUDEST_BLOCKS = 2;
+// Level and peak are measured on 20 ms frames, ignoring the 2 loudest: a click or knock
+// (a few ms) fills at most 2 frames, while even a one-word answer (~0.15 s) fills ~7.
+const LEVEL_FRAME_SECS = 0.02;
+const IGNORE_LOUDEST_FRAMES = 2;
 
 // Silence trim (same idea as the backend's wav_trim.go, but relative to the room's own noise
 // floor). It runs BEFORE the boost: the backend's fixed floor (300 of 32768) would count
@@ -77,13 +79,12 @@ export function trimSilence(samples: Float32Array, sampleRate: number): Float32A
  * (trimSilence), so the boost does not turn the lead-in noise into "speech".
  */
 export function boostQuiet(samples: Float32Array, sampleRate: number): Float32Array {
-  const blocks = blockLevels(samples, Math.max(1, Math.round(sampleRate / 10)));
-  if (blocks.rms.length === 0) return samples;
-  // 3rd-loudest 100 ms block (or the quietest one in a shorter clip): a click or knock fills
-  // one or two blocks, so it cannot set the speech level or the peak and cancel the boost.
-  const k = Math.max(0, blocks.rms.length - IGNORE_LOUDEST_BLOCKS - 1);
-  const speech = blocks.rms.sort()[k];
-  const nearPeak = blocks.peak.sort()[k];
+  const frames = blockLevels(samples, Math.max(1, Math.round(sampleRate * LEVEL_FRAME_SECS)));
+  if (frames.rms.length === 0) return samples;
+  // 3rd-loudest frame (or the quietest one in a clip under 3 frames): see IGNORE_LOUDEST_FRAMES.
+  const k = Math.max(0, frames.rms.length - IGNORE_LOUDEST_FRAMES - 1);
+  const speech = frames.rms.sort()[k];
+  const nearPeak = frames.peak.sort()[k];
   if (!(speech > 0)) return samples; // silent or NaN
   const gain = Math.min(MAX_GAIN, TARGET_RMS / speech, MAX_PEAK / nearPeak);
   if (!(gain > 1.05)) return samples; // already loud enough

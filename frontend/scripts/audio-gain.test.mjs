@@ -64,6 +64,30 @@ test("a real click or knock (several ms) inside quiet speech does not cancel the
   assert.ok(peak(out) <= 0.95 + 1e-6);
 });
 
+test("one-word answers: a normal word is not boosted into clipping, a quiet one is raised cleanly", () => {
+  // speech-like word: 140 Hz voice with harmonics under a syllable envelope, scaled to `level` RMS
+  const word = (level, secs) => {
+    const n = Math.round(RATE * secs);
+    const x = Float32Array.from({ length: n }, (_, i) => {
+      const t = i / RATE;
+      const env = Math.sin((Math.PI * i) / n) ** 0.7;
+      return env * (Math.sin(2 * Math.PI * 140 * t) + 0.6 * Math.sin(2 * Math.PI * 280 * t) + 0.4 * Math.sin(2 * Math.PI * 420 * t));
+    });
+    const now = Math.sqrt(x.reduce((s, v) => s + v * v, 0) / n);
+    return x.map((v) => (v * level) / now);
+  };
+  for (const [level, secs] of [[0.1, 0.2], [0.05, 0.2], [0.1, 0.3], [0.02, 0.3], [0.006, 0.2]]) {
+    const w = word(level, secs);
+    const clip = join(noise(0.0015, 1.2), plus(noise(0.0015, secs), w), noise(0.0015, 1.2));
+    const out = boostQuiet(trimSilence(clip, RATE), RATE);
+    const clamped = out.filter((v) => Math.abs(v) >= 0.95 - 1e-6).length;
+    assert.ok(clamped / w.length < 0.01, `word ${level} RMS, ${secs} s: ${((100 * clamped) / w.length).toFixed(1)}% clamped`);
+    const gain = peak(out) / peak(clip);
+    if (level >= 0.1) assert.ok(gain < 1.5, `normal word ${level} RMS, ${secs} s: gain ${gain.toFixed(1)}, should be about 1`);
+    if (level <= 0.02) assert.ok(gain > 3, `quiet word ${level} RMS, ${secs} s: gain ${gain.toFixed(1)} should be a real boost`);
+  }
+});
+
 test("loud audio, silence, empty and NaN input are left alone", () => {
   const loud = tone(0.3);
   assert.equal(boostQuiet(loud, RATE), loud);
