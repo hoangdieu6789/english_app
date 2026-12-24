@@ -2,6 +2,7 @@ import {
   ArrowBigUp,
   ArrowLeft,
   ArrowRight,
+  AudioLines,
   BookmarkPlus,
   Broom,
   Castle,
@@ -88,6 +89,7 @@ export const ICONS = {
   pen: PenLine,
   progress: ChartLine,
   games: Gamepad2,
+  pairs: AudioLines,
   settings: Settings,
   // account and theme
   user: User,
