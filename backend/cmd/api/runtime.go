@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -19,6 +20,31 @@ const (
 	poolMinConns        = 1
 	poolMaxConnIdleTime = 5 * time.Minute
 )
+
+// Shutdown: in-flight requests get httpShutdownTimeout; background grading may use the rest
+// of shutdownBudget, which stays under the 30 s Kubernetes grace period.
+const (
+	httpShutdownTimeout = 20 * time.Second
+	shutdownBudget      = 27 * time.Second
+)
+
+// waitFor calls each wait (a WaitGroup's Wait) in turn and reports whether they all returned
+// before ctx ended.
+func waitFor(ctx context.Context, waits ...func()) bool {
+	done := make(chan struct{})
+	go func() {
+		for _, wait := range waits {
+			wait()
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
 
 // setPoolDefaults sets the pool size and idle time unless the connection string already
 // gives them (pool_max_conns, pool_min_conns, pool_max_conn_idle_time).

@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"runtime/debug"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,7 +41,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("connect db: %v", err)
 	}
-	defer pool.Close()
+	// The pool is closed at the end of the shutdown (see below).
 
 	userRepo := repository.NewUserRepository(pool)
 	refreshTokenRepo := repository.NewRefreshTokenRepository(pool)
@@ -202,7 +205,7 @@ func main() {
 	gameService := service.NewGameService(repository.NewGameRepository(pool), vocabService)
 	gameHandler := handler.NewGameHandler(gameService)
 	if cfg.VocabBackfill && vocabEnricher != nil {
-		go gameService.Backfill(context.Background(), time.Duration(cfg.VocabBackfillPause)*time.Second)
+		go gameService.Backfill(bgCtx, time.Duration(cfg.VocabBackfillPause)*time.Second)
 	}
 	// Listening lessons, dictation and the word notebook (LISTEN-001). AI lessons need the LLM
 	// and Azure text to speech (the same key as pronunciation scoring).
@@ -234,6 +237,7 @@ func main() {
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 	e.Use(echomw.Logger())
 	e.Use(echomw.Recover())
+	e.Use(requestBodyLimit())
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
 		AllowOrigins:     []string{cfg.FrontendOrigin},
 		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete},
@@ -262,5 +266,41 @@ func main() {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	log.Fatal(e.Start(":" + cfg.Port))
+	// No WriteTimeout: some handlers wait for the LLM chain (coach 2 min, vocab meanings up to
+	// 120 s per provider); they are bounded by their own contexts. ReadTimeout allows slow
+	// uploads (lesson import up to 32 MB).
+	e.Server = &http.Server{
+		Addr:              ":" + cfg.Port,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	// Graceful shutdown. Kubernetes sends SIGTERM and kills the pod 30 s later
+	// (terminationGracePeriodSeconds), so everything below ends within shutdownBudget.
+	sig, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		if err := e.StartServer(e.Server); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("http server: %v", err)
+		}
+	}()
+	<-sig.Done()
+	stopSignals()
+	deadline := time.Now().Add(shutdownBudget)
+	log.Printf("shutdown: stopping the HTTP server (in-flight requests get %s)", httpShutdownTimeout)
+	httpCtx, cancelHTTP := context.WithTimeout(context.Background(), httpShutdownTimeout)
+	if err := e.Shutdown(httpCtx); err != nil {
+		log.Printf("shutdown: http: %v", err)
+	}
+	cancelHTTP()
+	stopBackground()
+	// Background LLM grading and AI lessons: wait for them until the budget ends. Unfinished
+	// ones stay pending in the database and are resumed at the next start (ResumePending).
+	waitCtx, cancelWait := context.WithDeadline(context.Background(), deadline)
+	defer cancelWait()
+	if !waitFor(waitCtx, pronunciationService.Wait, lessonService.Wait) {
+		log.Printf("shutdown: background grading still running; it is resumed at the next start")
+		return // a goroutine may still hold a DB connection, and pool.Close would wait for it
+	}
+	pool.Close()
+	log.Printf("shutdown: done")
 }
