@@ -15,7 +15,8 @@
     "test:audio": "node --experimental-strip-types --no-warnings --test scripts/audio-resample.test.mjs scripts/audio-gain.test.mjs",
     "test:chunking": "node --experimental-strip-types --no-warnings --test scripts/chunking.test.mjs",
     "test:fluency": "node --experimental-strip-types --no-warnings --test scripts/fluency.test.mjs",
-    "test:pairs": "node --experimental-strip-types --no-warnings --test scripts/minimal-pairs.test.mjs"
+    "test:pairs": "node --experimental-strip-types --no-warnings --test scripts/minimal-pairs.test.mjs",
+    "test:nav": "node --experimental-strip-types --no-warnings --test scripts/nav.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",

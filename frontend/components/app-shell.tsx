@@ -12,30 +12,9 @@ import { useSessionStore } from "@/lib/session-store";
 import { useLogout } from "@/lib/use-logout";
 import { setThemeMode, useResolvedDark } from "@/lib/theme";
 import { Brand } from "@/components/brand";
-import { Icon, type IconName } from "@/components/icon";
+import { Icon } from "@/components/icon";
 import { isLang, useI18n } from "@/lib/i18n";
-
-type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking" | "pairs";
-
-// phone: false = on phones the page sits in the "More" menu of the bottom bar, not in a tab
-// (a phone fits five tabs plus "More" with every label readable, also at 360px).
-const NAV_ITEMS: { key: PageKey; href: string; icon: IconName; phone: boolean }[] = [
-  { key: "dashboard", href: "/dashboard", icon: "home", phone: true },
-  { key: "practice", href: "/practice", icon: "practice", phone: true },
-  { key: "listen", href: "/listen", icon: "headphones", phone: true },
-  { key: "pairs", href: "/pairs", icon: "pairs", phone: false },
-  { key: "history", href: "/history", icon: "history", phone: false },
-  { key: "review", href: "/review", icon: "review", phone: true },
-  { key: "games", href: "/games", icon: "games", phone: false },
-  { key: "progress", href: "/progress", icon: "progress", phone: true },
-];
-const PHONE_TABS = NAV_ITEMS.filter((i) => i.phone);
-const PHONE_MORE = NAV_ITEMS.filter((i) => !i.phone);
-// Pages not in the main nav: the account menu (settings) and links inside pages (chunking guide).
-const OTHER_PAGES: { key: PageKey; href: string }[] = [
-  { key: "settings", href: "/settings" },
-  { key: "chunking", href: "/chunking" },
-];
+import { NAV_ITEMS, OTHER_PAGES, PHONE_MORE, PHONE_QUERY, PHONE_TABS } from "@/lib/nav";
 
 function initials(email: string) {
   return email.split("@")[0].slice(0, 2).toUpperCase();
@@ -89,23 +68,28 @@ function Avatar({ email }: { email: string }) {
   );
 }
 
-/** Closes a pop-up on a click outside `ref` or on Escape. */
-function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>) {
+/**
+ * Closes a pop-up on a tap/click outside `ref` or on Escape. pointerdown, not mousedown: iOS Safari
+ * sends no mousedown for a tap on a non-clickable area. onEscape: e.g. focus back on the opener.
+ */
+function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>, onEscape?: () => void) {
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key !== "Escape") return;
+      close();
+      onEscape?.();
     };
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, close, ref]);
+  }, [open, close, ref, onEscape]);
 }
 
 function AccountMenu({ placement, onClose }: { placement: "up" | "down"; onClose: () => void }) {
@@ -152,10 +136,22 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const sideRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
   const closeMenu = () => setMenu("");
   useDismiss(menu === "up", closeMenu, sideRef);
   useDismiss(menu === "down", closeMenu, topRef);
-  useDismiss(menu === "more", closeMenu, moreRef);
+  useDismiss(menu === "more", closeMenu, moreRef, () => moreBtnRef.current?.focus());
+  // The More menu belongs to the phone tab bar: close it when the window grows past phone width
+  // (globals.css also hides it there, so it never floats over the desktop layout).
+  useEffect(() => {
+    if (menu !== "more") return;
+    const mq = window.matchMedia(PHONE_QUERY);
+    const onChange = () => {
+      if (!mq.matches) setMenu("");
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [menu]);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["me"],
@@ -321,15 +317,15 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
             return (
               <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined} aria-label={t(`nav.${item.key}`)}>
                 <Icon name={item.icon} size="md" />
-                {/* Short labels: six tabs share a phone's width. */}
+                {/* Short labels (at most SHORT_LABEL_MAX letters, lib/nav.ts): six tabs share a phone's width. */}
                 <span aria-hidden>{t(`nav.short.${item.key}`)}</span>
                 {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} small />}
               </Link>
             );
           })}
           <button
+            ref={moreBtnRef}
             type="button"
-            aria-haspopup="menu"
             aria-expanded={menu === "more"}
             aria-controls="more-menu"
             aria-label={t("nav.more")}
@@ -341,14 +337,18 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
           </button>
         </nav>
         {menu === "more" && (
-          <div id="more-menu" role="menu" className="app-menu app-menu-more">
+          // A plain disclosure (button with aria-expanded + a list of links), not role="menu":
+          // Tab moves through the links, so no arrow-key handling is needed.
+          <ul id="more-menu" className="app-menu app-menu-more" aria-label={t("nav.more")}>
             {PHONE_MORE.map((item) => (
-              <Link key={item.key} href={item.href} role="menuitem" className="navitem" aria-current={item.key === page ? "page" : undefined} onClick={closeMenu}>
-                <Icon name={item.icon} size="md" />
-                <span>{t(`nav.${item.key}`)}</span>
-              </Link>
+              <li key={item.key}>
+                <Link href={item.href} className="navitem" aria-current={item.key === page ? "page" : undefined} onClick={closeMenu}>
+                  <Icon name={item.icon} size="md" />
+                  <span>{t(`nav.${item.key}`)}</span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </div>
