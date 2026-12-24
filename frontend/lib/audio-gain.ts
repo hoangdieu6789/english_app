@@ -1,14 +1,14 @@
 // Loudness boost for quiet recordings (pure functions, no browser APIs, so tests run in Node).
 
-// Level the speech is raised to: the loudest 100 ms block ends up at about this RMS
+// Level the speech is raised to: a loud 100 ms block of speech ends up at about this RMS
 // (-18 dBFS), which is a normal speaking level for speech recognition.
 const TARGET_RMS = 0.125;
 // Most the audio is ever raised (+24 dB). More would mostly raise room noise.
 const MAX_GAIN = 16;
-// Samples stay inside this after the boost. The gain is set from a near-peak (99.9th
-// percentile), so one click cannot stop the boost; the few samples above it are clamped.
+// Samples stay inside this after the boost (the few above it, e.g. a click, are clamped).
 const MAX_PEAK = 0.95;
-const PEAK_PERCENTILE = 0.999;
+// The 2 loudest 100 ms blocks are ignored when measuring level and peak (a click fills <= 2).
+const IGNORE_LOUDEST_BLOCKS = 2;
 
 // Silence trim (same idea as the backend's wav_trim.go, but relative to the room's own noise
 // floor). It runs BEFORE the boost: the backend's fixed floor (300 of 32768) would count
@@ -19,8 +19,9 @@ const TRIM_MIN_SAVE_SECS = 0.3; // do not cut for less than this
 const NOISE_FLOOR_PERCENTILE = 0.1; // the quietest 10% of frames = room noise
 const SPEECH_OVER_FLOOR = 3; // a frame is speech if its RMS >= 3x the noise floor ...
 const SPEECH_PEAK_SHARE = 0.06; // ... and >= 6% of the loudest frame
-// ... but the noise rule never asks for more than the backend's fixed floor, so this trim
-// never cuts a quiet word the backend trim alone would keep.
+// ... but the noise rule never asks for more than the backend's fixed floor, so the level
+// limit is never stricter than the backend trim's (a word near the limit that is shorter
+// than MIN_SPEECH_FRAMES can still be cut).
 const BACKEND_FLOOR = 300 / 32768;
 const MIN_SPEECH_FRAMES = 3; // speech must last 60 ms: a click (e.g. the record tap) is not speech
 
@@ -76,10 +77,15 @@ export function trimSilence(samples: Float32Array, sampleRate: number): Float32A
  * (trimSilence), so the boost does not turn the lead-in noise into "speech".
  */
 export function boostQuiet(samples: Float32Array, sampleRate: number): Float32Array {
-  const speech = loudestBlockRms(samples, Math.max(1, Math.round(sampleRate / 10)));
-  if (!(speech > 0)) return samples; // empty, silent or NaN
-  const nearPeak = percentileAbs(samples, PEAK_PERCENTILE);
-  const gain = Math.min(MAX_GAIN, TARGET_RMS / speech, nearPeak > 0 ? MAX_PEAK / nearPeak : MAX_GAIN);
+  const blocks = blockLevels(samples, Math.max(1, Math.round(sampleRate / 10)));
+  if (blocks.rms.length === 0) return samples;
+  // 3rd-loudest 100 ms block (or the quietest one in a shorter clip): a click or knock fills
+  // one or two blocks, so it cannot set the speech level or the peak and cancel the boost.
+  const k = Math.max(0, blocks.rms.length - IGNORE_LOUDEST_BLOCKS - 1);
+  const speech = blocks.rms.sort()[k];
+  const nearPeak = blocks.peak.sort()[k];
+  if (!(speech > 0)) return samples; // silent or NaN
+  const gain = Math.min(MAX_GAIN, TARGET_RMS / speech, MAX_PEAK / nearPeak);
   if (!(gain > 1.05)) return samples; // already loud enough
   return samples.map((v) => Math.max(-MAX_PEAK, Math.min(MAX_PEAK, v * gain)));
 }
@@ -90,7 +96,16 @@ function rms(samples: Float32Array, start: number, end: number): number {
   return Math.sqrt(sum / (end - start));
 }
 
-function percentileAbs(samples: Float32Array, p: number): number {
-  const abs = Float32Array.from(samples, Math.abs).sort();
-  return abs[Math.min(abs.length - 1, Math.floor(abs.length * p))];
+/** RMS and peak |sample| of each block (a short tail block only when it is the whole input). */
+function blockLevels(samples: Float32Array, blockSize: number): { rms: Float64Array; peak: Float64Array } {
+  const out = { rms: [] as number[], peak: [] as number[] };
+  for (let start = 0; start < samples.length; start += blockSize) {
+    const end = Math.min(samples.length, start + blockSize);
+    if (start > 0 && end - start < blockSize / 4) break;
+    let peak = 0;
+    for (let i = start; i < end; i++) peak = Math.max(peak, Math.abs(samples[i]));
+    out.rms.push(rms(samples, start, end));
+    out.peak.push(peak);
+  }
+  return { rms: Float64Array.from(out.rms), peak: Float64Array.from(out.peak) };
 }

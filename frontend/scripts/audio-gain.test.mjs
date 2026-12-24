@@ -54,6 +54,16 @@ test("one click does not stop the boost, and nothing goes past the limit", () =>
   assert.ok(peak(out) <= 0.95 + 1e-6, "the click is clamped");
 });
 
+test("a real click or knock (several ms) inside quiet speech does not cancel the boost", () => {
+  const speech = plus(noise(0.0015, 1), tone(0.0075, 1)); // block RMS ~0.0055
+  const knock = Float32Array.from({ length: 96 }, (_, k) => 0.5 * Math.exp(-k / 25));
+  speech.set(plus(speech.subarray(15000, 15096), knock), 15000); // 6 ms knock near the end
+  const out = boostQuiet(speech, RATE);
+  const gain = loudestBlockRms(out.subarray(0, 8000), 1600) / loudestBlockRms(speech.subarray(0, 8000), 1600);
+  assert.ok(gain > 15, `gain ${gain.toFixed(1)}: quiet speech still raised about 16x`);
+  assert.ok(peak(out) <= 0.95 + 1e-6);
+});
+
 test("loud audio, silence, empty and NaN input are left alone", () => {
   const loud = tone(0.3);
   assert.equal(boostQuiet(loud, RATE), loud);
