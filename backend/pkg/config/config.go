@@ -24,8 +24,11 @@ type Config struct {
 	AzureSpeechConcurrency int
 	AudioStorageDir        string
 	AudioPublicURLPrefix   string
-	OpenRouterAPIKey       string
-	OpenRouterModel        string
+	// Attempt recordings (<uuid>.wav) older than this are deleted once a day; 0 = keep
+	// forever. TTS clips and lesson audio are never deleted by it.
+	AudioRetentionDays int
+	OpenRouterAPIKey   string
+	OpenRouterModel    string
 	// Comma-separated OpenRouter fallback models, tried in order when the first is busy.
 	OpenRouterFallbackModels string
 	// false (default): refuse any OpenRouter model without the ":free" suffix.
@@ -90,6 +93,7 @@ func Load() *Config {
 		AzureSpeechConcurrency: getEnvInt("AZURE_SPEECH_CONCURRENCY", 1),
 		AudioStorageDir:        getEnv("AUDIO_STORAGE_DIR", "./data/audio"),
 		AudioPublicURLPrefix:   getEnv("AUDIO_PUBLIC_URL_PREFIX", "/uploads"),
+		AudioRetentionDays:     getEnvInt("AUDIO_RETENTION_DAYS", 60),
 
 		OpenRouterAPIKey: getEnv("OPENROUTER_API_KEY", ""),
 		// Free defaults; see service.DefaultOpenRouterModel for why these models.

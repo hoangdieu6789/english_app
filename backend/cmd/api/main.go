@@ -57,6 +57,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("init audio storage: %v", err)
 	}
+	// Background jobs stop when bgCtx is cancelled (shutdown).
+	bgCtx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+	// Attempt recordings older than AUDIO_RETENTION_DAYS are deleted once a day (0 = keep).
+	if cfg.AudioRetentionDays > 0 {
+		go audioStorage.RunAudioRetention(bgCtx, time.Duration(cfg.AudioRetentionDays)*24*time.Hour)
+		log.Printf("audio retention: attempt recordings kept %d days", cfg.AudioRetentionDays)
+	}
 	pronunciationScorer := service.NewAzurePronunciationScorer(cfg.AzureSpeechKey, cfg.AzureSpeechRegion, cfg.AzureSpeechConcurrency)
 	rubricCfg, err := rubric.Load()
 	if err != nil {
