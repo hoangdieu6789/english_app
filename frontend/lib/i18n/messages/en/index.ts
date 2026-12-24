@@ -15,5 +15,6 @@ import { games } from "./games";
 import { listen } from "./listen";
 import { notebook } from "./notebook";
 import { chunking } from "./chunking";
+import { pairs } from "./pairs";
 
-export const en = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking };
+export const en = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs };

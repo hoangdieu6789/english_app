@@ -16,6 +16,8 @@ export const nav = {
   "nav.short.progress": "Tiến độ",
   "nav.short.settings": "Cài đặt",
   "nav.short.chunking": "Ngắt cụm",
+  "nav.more": "Các trang khác",
+  "nav.short.more": "Thêm",
   "nav.title.dashboard": "Trang chủ",
   "nav.sub.dashboard": "Tổng quan việc học của bạn hôm nay",
   "nav.title.practice": "Luyện nói · Practice",

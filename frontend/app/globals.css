@@ -592,6 +592,12 @@ a:hover {
   right: 0;
   top: calc(100% + 6px);
 }
+/* The bottom bar's "More" list: phones only (shown in the max-width: 899px block below). */
+.app-menu-more {
+  display: none;
+  margin: 0;
+  list-style: none;
+}
 .app-menu .navitem {
   width: 100%;
   border: none;
@@ -731,7 +737,8 @@ a:hover {
     border-top: 1px solid var(--ds-border);
     padding: 6px 2px calc(6px + env(safe-area-inset-bottom));
   }
-  .app-bottomnav a {
+  .app-bottomnav a,
+  .app-bottomnav > button {
     min-width: 0;
     white-space: nowrap;
     letter-spacing: -0.01em;
@@ -747,12 +754,37 @@ a:hover {
     color: var(--ds-text-muted);
     position: relative;
   }
-  .app-bottomnav a[aria-current="page"] {
+  /* "More" (pages that do not get their own tab on phones). */
+  .app-bottomnav > button {
+    border: none;
+    background: none;
+    padding: 0;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .app-bottomnav a[aria-current="page"],
+  .app-bottomnav > button[data-active="true"],
+  .app-bottomnav > button[aria-expanded="true"] {
     color: var(--ds-text);
     background: var(--ds-surface-muted);
   }
-  .app-bottomnav a[aria-current="page"] .ds-icon {
+  .app-bottomnav a[aria-current="page"] .ds-icon,
+  .app-bottomnav > button[data-active="true"] .ds-icon {
     color: var(--ds-primary);
+  }
+  /* Labels are at most SHORT_LABEL_MAX (7) letters (lib/nav.ts, scripts/nav.test.mjs): they fit
+     a 51px tab at 320px, and at 360px with a 112.5% root font (measured). A much wider system font
+     is cut with an ellipsis, not spilled over. */
+  .app-bottomnav .app-tab-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-menu-more {
+    display: flex;
+    position: fixed;
+    right: 8px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
   }
   .app-bottomnav i {
     font-size: 20px;
