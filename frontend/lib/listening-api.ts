@@ -1,6 +1,6 @@
 import { apiFetch, errorFrom } from "./http";
 import { getLang, translate, type MessageKey } from "@/lib/i18n";
-import { createClipSlot, type ClipTurn } from "./clip-slot";
+import { createClipSlot, type ClipTurn, type Pausable } from "./clip-slot";
 import { interruptSpeech } from "./chunk-player";
 import { resolveAudioUrl, type WordScore } from "./pronunciation-api";
 
@@ -125,7 +125,8 @@ export async function saveDictation(
 
 /** Path of an Azure TTS clip (cached by the backend). */
 function ttsPath(text: string, opts: { slow?: boolean; voice?: string } = {}): string {
-  const q = new URLSearchParams({ text: text.slice(0, 300) });
+  // The backend counts characters (code points), not UTF-16 units.
+  const q = new URLSearchParams({ text: Array.from(text).slice(0, 300).join("") });
   if (opts.slow) q.set("slow", "1");
   if (opts.voice) q.set("voice", opts.voice);
   return `/tts?${q}`;
@@ -150,14 +151,14 @@ export function ttsSrc(text: string, opts: { slow?: boolean; voice?: string } = 
 
 // One voice at a time in the whole app (lib/clip-slot.ts): a stop also cancels the browser voice
 // and stops a chunk-by-chunk player (so it stops instead of skipping to its next chunk).
-const ttsClips = createClipSlot<HTMLAudioElement>(() => {
+const ttsClips = createClipSlot<Pausable>(() => {
   interruptSpeech();
   if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
 });
 
 /** Stops the clip and the browser voice now, and drops any clip still loading. Returns a new
  * turn: check turn.current() before playing a clip that loaded later, and turn.attach() it. */
-export function takeTtsTurn(): ClipTurn<HTMLAudioElement> {
+export function takeTtsTurn(): ClipTurn<Pausable> {
   return ttsClips.take();
 }
 
@@ -166,8 +167,44 @@ export function stopTts(): void {
   ttsClips.stop();
 }
 
+// playTts plays every clip in ONE audio element. iOS Safari only lets an element play sound
+// after a tap has started it once; a clip that starts after a network wait or a pause (the next
+// chunk) is outside the tap. unlockAudio(), called inside the tap, starts this element with a
+// silent clip once, so later clips may play.
+let sharedEl: HTMLAudioElement | null = null;
+function sharedAudio(): HTMLAudioElement {
+  sharedEl ??= new Audio();
+  return sharedEl;
+}
+const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+let unlocked = false;
+
+/** Call inside a click/tap handler, before anything async: lets later clips play on iOS. */
+export function unlockAudio(): void {
+  if (unlocked || typeof window === "undefined" || typeof Audio === "undefined") return;
+  unlocked = true;
+  const el = sharedAudio();
+  el.src = SILENT_WAV;
+  el.play()
+    .then(() => {
+      if (el.src === SILENT_WAV) el.pause();
+    })
+    .catch(() => {
+      unlocked = false; // not allowed now (no tap): try again on the next one
+    });
+  // The browser voice (fallback) has the same rule on iOS: an empty utterance in the tap unlocks it.
+  if ("speechSynthesis" in window) {
+    try {
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    } catch {
+      // ignore
+    }
+  }
+}
+
 /** Plays a clip (stops the one playing at once). Resolves true when it played to the end, false
- * when it was stopped or a newer request took over before it played (the newest request wins).
+ * when it was stopped or a newer request took over (the newest request wins). Rejects when the
+ * clip could not be made or played.
  * keepOwner: a player that owns the speech queue (chunk practice) plays its own next clip without
  * stopping itself (lib/clip-slot.ts). */
 export async function playTts(text: string, opts: { slow?: boolean; voice?: string; keepOwner?: boolean } = {}): Promise<boolean> {
@@ -180,13 +217,29 @@ export async function playTts(text: string, opts: { slow?: boolean; voice?: stri
     throw e;
   }
   if (!turn.current()) return false;
-  const a = new Audio(src);
-  turn.attach(a);
+  const el = sharedAudio();
   return new Promise<boolean>((resolve, reject) => {
-    a.onended = () => resolve(true);
-    a.onpause = () => resolve(false);
-    a.onerror = () => (turn.current() ? reject(new Error(t("listen.err.tts"))) : resolve(false));
-    a.play().catch((e) => (turn.current() ? reject(e) : resolve(false)));
+    let done = false;
+    const settle = (fn: () => void) => {
+      if (done) return;
+      done = true;
+      el.onended = null;
+      el.onerror = null;
+      fn();
+    };
+    // A stop (new turn, stopTts) ends THIS play. Not the element's "pause" event: browsers fire
+    // "pause" just before "ended" at a natural end, and a late "pause" from the previous clip
+    // must not end the next one.
+    turn.attach({
+      pause() {
+        settle(() => resolve(false));
+        el.pause();
+      },
+    });
+    el.onended = () => settle(() => resolve(true));
+    el.onerror = () => settle(() => (turn.current() ? reject(new Error(t("listen.err.tts"))) : resolve(false)));
+    el.src = src;
+    el.play().catch((e) => settle(() => (turn.current() ? reject(e) : resolve(false))));
   });
 }
 

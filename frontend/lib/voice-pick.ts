@@ -75,7 +75,10 @@ export function splitForTts(text: string, max = 300): string[] {
         cur = next;
       } else {
         push(cur);
-        cur = [...part].slice(0, max).join(""); // one "word" longer than max: cut it
+        // One "word" longer than max: cut it into max-sized slices (keep all the text).
+        const chars = [...part];
+        while (chars.length > max) push(chars.splice(0, max).join(""));
+        cur = chars.join("");
       }
     }
     push(cur);

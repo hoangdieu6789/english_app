@@ -17,6 +17,7 @@ import { WavRecorder } from "@/lib/wav-recorder";
 import { scoreColor, scoreColorSoft } from "@/lib/score-color";
 import { speakNatural } from "@/lib/text-to-speech";
 import { prefetchTts } from "@/lib/listening-api";
+import { splitForTts } from "@/lib/voice-pick";
 import { getLang, translate, useI18n, type MessageKey } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
 
@@ -50,7 +51,7 @@ export default function PracticePage() {
   // (the backend makes it once with Azure and caches it).
   const sentenceText = sentence?.text;
   useEffect(() => {
-    if (sentenceText) prefetchTts([sentenceText]);
+    if (sentenceText) prefetchTts(splitForTts(sentenceText)); // the same pieces speakNatural plays
   }, [sentenceText]);
 
   async function loadNextSentence() {

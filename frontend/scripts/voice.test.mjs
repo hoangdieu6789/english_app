@@ -49,5 +49,6 @@ test("splitForTts: one very long sentence is cut at commas or spaces; a huge wor
   assert.equal(parts.join(" "), sentence);
   const huge = "x".repeat(120);
   const hp = splitForTts(huge, 50);
-  assert.ok(hp.every((p) => p.length <= 50) && hp.length >= 1);
+  assert.ok(hp.every((p) => p.length <= 50));
+  assert.equal(hp.join(""), huge, "no text is lost");
 });

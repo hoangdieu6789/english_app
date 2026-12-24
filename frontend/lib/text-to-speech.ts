@@ -1,5 +1,5 @@
 import { interruptSpeech } from "@/lib/chunk-player";
-import { playTts, stopTts } from "@/lib/listening-api";
+import { playTts, stopTts, unlockAudio } from "@/lib/listening-api";
 import { pickEnglishVoice, splitForTts } from "@/lib/voice-pick";
 
 // Two voices:
@@ -71,27 +71,37 @@ export function stopSpeaking() {
   if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
 }
 
+// When the backend can't make clips (Azure down, quota used, TTS off), use the browser voice for
+// a minute instead of asking again for every chunk.
+let ttsDownUntil = 0;
+
 /**
  * Says the text in the natural Azure voice; resolves when it has been said or was stopped.
  * Long text is played in pieces of at most 300 characters (the backend's limit), at sentence ends.
  * If the backend can't make the clip (offline, TTS turned off), the browser voice says it instead.
  * own: called by a player that owns the speech queue (chunk practice): its clips don't stop it.
+ * Call it straight from a click handler (it unlocks audio for iOS before anything async).
  */
 export async function speakNatural(text: string, opts: { slow?: boolean; own?: boolean } = {}): Promise<void> {
+  unlockAudio();
   const pieces = splitForTts(text);
+  const browserVoice = async (rest: string) => {
+    if (!opts.own) {
+      interruptSpeech();
+      stopTts();
+    }
+    await speakEnglishAsync(rest, opts.slow ? 0.7 : 0.9).catch(() => {});
+  };
+  if (Date.now() < ttsDownUntil) return browserVoice(pieces.join(" "));
   for (let i = 0; i < pieces.length; i++) {
     let finished: boolean;
     try {
       finished = await playTts(pieces[i], { slow: opts.slow, keepOwner: opts.own || i > 0 });
-    } catch {
-      // No natural voice: say the rest with the browser voice.
-      const rest = pieces.slice(i).join(" ");
-      if (!opts.own) {
-        interruptSpeech();
-        window.speechSynthesis?.cancel();
-      }
-      await speakEnglishAsync(rest, opts.slow ? 0.7 : 0.9).catch(() => {});
-      return;
+    } catch (e) {
+      // The clip could not be made (remember it for a minute) or not played (e.g. the browser
+      // blocked sound): say the rest with the browser voice.
+      if (!(e instanceof DOMException && e.name === "NotAllowedError")) ttsDownUntil = Date.now() + 60_000;
+      return browserVoice(pieces.slice(i).join(" "));
     }
     if (!finished) return; // stopped, or someone else started speaking
   }
