@@ -197,6 +197,16 @@ func (f *fakeEnricher) Enrich(_ context.Context, words []string, examples map[st
 	return out, nil
 }
 
+// prefetchedCalls reads the calls under the lock: a background prefetch may be adding one.
+func (f *fakeEnricher) prefetchedCalls() (n int, prefetched int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) >= 2 {
+		prefetched = len(f.calls[1])
+	}
+	return len(f.calls), prefetched
+}
+
 func TestVocabGoalsAndNewWords(t *testing.T) {
 	users := &memUsers{}
 	u, _ := users.Create(context.Background(), "a@example.com", "x")
@@ -248,7 +258,7 @@ func TestVocabGoalsAndNewWords(t *testing.T) {
 	if _, err := svc.AddNewWords(ctx, u.ID, "vi", 10); err != nil {
 		t.Fatal(err)
 	}
-	if len(enricher.calls) < 2 || len(enricher.calls[2-1]) == 0 {
+	if n, prefetched := enricher.prefetchedCalls(); n < 2 || prefetched == 0 {
 		t.Fatal("prefetch missing")
 	}
 	svc.Wait()

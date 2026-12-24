@@ -180,7 +180,11 @@ func (s *LessonService) Generate(ctx context.Context, userID uuid.UUID, in Gener
 	return l, nil
 }
 
-func (s *LessonService) start(l *domain.Lesson, userID uuid.UUID) {
+// start makes the lesson in the background. The goroutine works on its own copy: the
+// caller (the HTTP handler) still reads and encodes the lesson after start returns.
+func (s *LessonService) start(pending *domain.Lesson, userID uuid.UUID) {
+	l := new(domain.Lesson)
+	*l = *pending
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
