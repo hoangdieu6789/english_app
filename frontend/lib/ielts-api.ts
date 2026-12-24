@@ -4,7 +4,8 @@
 // first, and can redo done sets.
 
 import { apiFetch, errorFrom } from "./http";
-import type { MessageKey } from "@/lib/i18n";
+import type { FollowupTurn } from "./examiner";
+import { getLang, translate, type MessageKey } from "@/lib/i18n";
 
 export type IeltsPart = "part1" | "part2" | "part3";
 
@@ -45,6 +46,24 @@ export function fetchNextQuestionSet(part: IeltsPart, excludeId?: string): Promi
 export async function listQuestionSets(part: IeltsPart): Promise<QuestionSetProgress[]> {
   const body = await getJSON<{ sets: QuestionSetProgress[] }>(`/ielts/sets?part=${part}`);
   return body.sets;
+}
+
+export type Followup = {
+  question: string; // the examiner's next question (English)
+  why: string; // short reason in the learner's language
+  lang: string;
+};
+
+/** The AI examiner's follow-up to the learner's last answer (Part 1 / Part 3). */
+export async function fetchFollowup(taskType: "part1" | "part3", topic: string, turns: FollowupTurn[]): Promise<Followup> {
+  const lang = getLang();
+  const res = await apiFetch("/ielts/followup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ taskType, topic, turns, lang }),
+  });
+  if (!res.ok) throw await errorFrom(res, translate(lang, "ielts.followup.failed"));
+  return res.json();
 }
 
 // Message keys of the learner-facing part title and hint (translate with t()).
