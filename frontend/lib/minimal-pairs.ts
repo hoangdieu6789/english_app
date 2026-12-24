@@ -104,7 +104,7 @@ export const CONTRASTS: Contrast[] = [
     b: { ipa: "iː", phoneme: "iy" },
     position: "start",
     tip: {
-      vi: "/ɪ/: ngắn, thả lỏng, gần \"ê\" nhanh; /iː/: dài, kéo môi cười như \"i\" kéo dài.",
+      vi: "/ɪ/: ngắn và thả lỏng, nằm giữa \"i\" và \"ê\"; /iː/: dài, kéo môi cười như \"i\" kéo dài.",
       en: "/ɪ/: short and relaxed; /iː/: long, with your lips spread in a smile.",
     },
     pairs: [["ship", "sheep"], ["sit", "seat"], ["fill", "feel"], ["hit", "heat"], ["bit", "beat"], ["still", "steal"], ["rich", "reach"], ["list", "least"], ["lip", "leap"]],
@@ -115,7 +115,7 @@ export const CONTRASTS: Contrast[] = [
     b: { ipa: "uː", phoneme: "uw" },
     position: "start",
     tip: {
-      vi: "/ʊ/: ngắn, môi tròn lỏng, gần \"ư-u\" nhanh; /uː/: dài, chu môi tròn và căng như \"u\" kéo dài.",
+      vi: "/ʊ/: ngắn, môi tròn nhẹ và thả lỏng; /uː/: dài, chu môi tròn và căng như \"u\" kéo dài.",
       en: "/ʊ/: short, lips loosely rounded; /uː/: long, lips tightly rounded.",
     },
     pairs: [["full", "fool"], ["pull", "pool"], ["look", "Luke"], ["soot", "suit"], ["stood", "stewed"], ["could", "cooed"], ["wood", "wooed"], ["should", "shooed"]],
