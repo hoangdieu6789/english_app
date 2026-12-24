@@ -239,7 +239,13 @@ func main() {
 		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete},
 		AllowCredentials: true,
 	}))
-	e.Static(cfg.AudioPublicURLPrefix, cfg.AudioStorageDir)
+	e.Use(gzipResponses(cfg.AudioPublicURLPrefix))
+	// Uploaded audio: a file is never rewritten under the same name once it is served
+	// (attempts and lessons are <uuid>.<ext>, TTS clips tts/<sha1 of voice+speed+text>.mp3),
+	// so browsers may keep it for good.
+	e.GET(cfg.AudioPublicURLPrefix+"*",
+		echo.StaticDirectoryHandler(echo.MustSubFS(e.Filesystem, cfg.AudioStorageDir), !e.EnablePathUnescapingStaticFiles),
+		immutableCache)
 
 	api := e.Group("/api")
 	handler.RegisterAuthRoutes(api, authHandler, jwtAuth, middleware.NewAuthRateLimit(cfg.AuthRateLimitPerMinute))
