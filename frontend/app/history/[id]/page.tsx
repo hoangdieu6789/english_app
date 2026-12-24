@@ -80,7 +80,7 @@ export default function AttemptPage() {
             </div>
 
             <PhrasingMarks words={a.wordScores} />
-            {a.rubric && <RubricPanel rubric={a.rubric} grader={a.grader} pendingSecs={a.gradingStatus === "pending" ? 0 : undefined} />}
+            {a.rubric && <RubricPanel rubric={a.rubric} grader={a.grader} pendingSecs={a.gradingStatus === "pending" ? 0 : undefined} fluency={a.fluency} />}
             <WordTips words={a.wordScores} />
             {ielts && (a.recognizedText ?? "").split(/\s+/).length >= 3 && <ImprovedAnswerBox attemptId={a.id} initial={a.improvedAnswer} />}
           </>

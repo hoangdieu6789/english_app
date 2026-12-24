@@ -515,7 +515,7 @@ export default function PracticePage() {
                 )}
 
                 <PhrasingMarks words={result.wordScores} />
-                {result.rubric && <RubricPanel rubric={result.rubric} grader={result.grader} />}
+                {result.rubric && <RubricPanel rubric={result.rubric} grader={result.grader} fluency={result.fluency} />}
                 <WordTips words={result.wordScores} />
 
                 <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
