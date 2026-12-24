@@ -15,5 +15,6 @@ import { settings } from "./settings";
 import { games } from "./games";
 import { listen } from "./listen";
 import { notebook } from "./notebook";
+import { chunking } from "./chunking";
 
-export const vi = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook };
+export const vi = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking };

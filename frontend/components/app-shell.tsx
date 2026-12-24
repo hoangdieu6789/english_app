@@ -15,7 +15,7 @@ import { Brand } from "@/components/brand";
 import { Icon, type IconName } from "@/components/icon";
 import { isLang, useI18n } from "@/lib/i18n";
 
-type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings";
+type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking";
 
 const NAV_ITEMS: { key: PageKey; href: string; icon: IconName }[] = [
   { key: "dashboard", href: "/dashboard", icon: "home" },
@@ -26,8 +26,11 @@ const NAV_ITEMS: { key: PageKey; href: string; icon: IconName }[] = [
   { key: "games", href: "/games", icon: "games" },
   { key: "progress", href: "/progress", icon: "progress" },
 ];
-// Pages reached from the account menu, not from the main nav.
-const OTHER_PAGES: { key: PageKey; href: string }[] = [{ key: "settings", href: "/settings" }];
+// Pages not in the main nav: the account menu (settings) and links inside pages (chunking guide).
+const OTHER_PAGES: { key: PageKey; href: string }[] = [
+  { key: "settings", href: "/settings" },
+  { key: "chunking", href: "/chunking" },
+];
 
 function initials(email: string) {
   return email.split("@")[0].slice(0, 2).toUpperCase();

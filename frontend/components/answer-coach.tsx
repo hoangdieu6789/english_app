@@ -1,7 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ChunkedText } from "@/components/chunked-text";
 import { useI18n } from "@/lib/i18n";
+import { saveToNotebook } from "@/lib/listening-api";
+import { canSavePhrase } from "@/lib/save-phrase";
 import { fetchSampleAnswer, improveAnswer, type ImprovedAnswer, type SampleAnswer } from "@/lib/pronunciation-api";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon } from "@/components/icon";
@@ -12,6 +16,46 @@ function Listen({ text }: { text: string }) {
     <button className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => speakEnglish(text)}>
       <Icon name="listen" />
       <span>{t("common.listen")}</span>
+    </button>
+  );
+}
+
+/** The sentence of `text` that contains `phrase` (the context saved with it), else "". */
+function sentenceWith(text: string, phrase: string): string {
+  const norm = (s: string) => s.toLowerCase().replace(/’/g, "'");
+  const p = norm(phrase).replace(/[.…]+$/, "").trim();
+  return text.split(/(?<=[.!?])\s+/).find((s) => norm(s).includes(p)) ?? "";
+}
+
+/** "Save to notebook" for a useful phrase of a model answer. */
+function SavePhrase({ phrase, context }: { phrase: string; context: string }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  if (!canSavePhrase(phrase)) return null;
+
+  async function save() {
+    setState("saving");
+    try {
+      await saveToNotebook(phrase, context);
+      setState("saved");
+      void qc.invalidateQueries({ queryKey: ["notebook"] });
+      void qc.invalidateQueries({ queryKey: ["review"] });
+    } catch {
+      setState("failed");
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="ds-btn ds-btn-text ds-btn-sm"
+      onClick={save}
+      disabled={state === "saving" || state === "saved"}
+      aria-label={`${t("chunk.save")}: ${phrase}`}
+    >
+      <Icon name={state === "saved" ? "check" : state === "saving" ? "loading" : "bookmark"} spin={state === "saving"} />
+      <span>{state === "saved" ? t("chunk.saved") : state === "failed" ? t("chunk.saveFailed") : t("chunk.save")}</span>
     </button>
   );
 }
@@ -67,14 +111,17 @@ export function SampleAnswerBox({ taskType, question }: { taskType: string; ques
       {error && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>}
       {sample && (
         <>
-          <div style={{ fontSize: "var(--text-base)", lineHeight: 1.7 }}>{sample.answer}</div>
+          <ChunkedText text={sample.answer} guideLink />
           {sample.phrases.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "var(--text-sm)" }}>
               <b style={{ fontSize: "var(--text-sm)" }}>{t("coach.phrases")}</b>
               {sample.phrases.map((p) => (
-                <div key={p.phrase}>
-                  <span style={{ fontWeight: 600, color: "var(--ds-primary)" }}>{p.phrase}</span>
-                  <span style={{ color: "var(--ds-text-muted)" }}> · {p.meaning}</span>
+                <div key={p.phrase} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span>
+                    <span style={{ fontWeight: 600, color: "var(--ds-primary)" }}>{p.phrase}</span>
+                    <span style={{ color: "var(--ds-text-muted)" }}> · {p.meaning}</span>
+                  </span>
+                  <SavePhrase phrase={p.phrase} context={sentenceWith(sample.answer, p.phrase)} />
                 </div>
               ))}
             </div>
@@ -131,12 +178,9 @@ export function ImprovedAnswerBox({ attemptId, initial }: { attemptId: string; i
       {error && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>}
       {improved && (
         <>
-          <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <div style={{ flex: 1, fontSize: "var(--text-base)", lineHeight: 1.7, background: "var(--ds-surface-subtle)", borderRadius: "var(--ds-radius-lg)", padding: "12px 14px" }}>
-              <div style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--ds-text-muted)", marginBottom: 4 }}>{t("coach.band", { band: improved.band.toFixed(1) })}</div>
-              {improved.improved}
-            </div>
-            <Listen text={improved.improved} />
+          <div style={{ background: "var(--ds-surface-subtle)", borderRadius: "var(--ds-radius-lg)", padding: "12px 14px" }}>
+            <div style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--ds-text-muted)", marginBottom: 4 }}>{t("coach.band", { band: improved.band.toFixed(1) })}</div>
+            <ChunkedText text={improved.improved} guideLink extra={<Listen text={improved.improved} />} />
           </div>
           {improved.changes.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
