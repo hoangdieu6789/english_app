@@ -95,6 +95,23 @@ func (r *userRepository) UpdateDailyGoal(ctx context.Context, id uuid.UUID, goal
 	return r.q.UpdateUserDailyGoal(ctx, sqlcgen.UpdateUserDailyGoalParams{ID: id, DailyGoal: int32(goal)})
 }
 
+// SampleVoiceRepository saves the learner's sample voice (apart from UserRepository, like
+// DailyGoalRepository).
+type SampleVoiceRepository interface {
+	UpdateSampleVoice(ctx context.Context, id uuid.UUID, voice string) error
+}
+
+// NewSampleVoiceRepository returns the users table as a SampleVoiceRepository.
+func NewSampleVoiceRepository(pool *pgxpool.Pool) SampleVoiceRepository {
+	return &userRepository{q: sqlcgen.New(pool)}
+}
+
+// UpdateSampleVoice sets users.sample_voice; "" stores NULL (the default voice). The column
+// has a CHECK for the allowed voices.
+func (r *userRepository) UpdateSampleVoice(ctx context.Context, id uuid.UUID, voice string) error {
+	return r.q.UpdateUserSampleVoice(ctx, sqlcgen.UpdateUserSampleVoiceParams{ID: id, SampleVoice: pgtype.Text{String: voice, Valid: voice != ""}})
+}
+
 func (r *userRepository) UpdateGoals(ctx context.Context, id uuid.UUID, selfBand, targetBand *float32) error {
 	return r.q.UpdateUserGoals(ctx, sqlcgen.UpdateUserGoalsParams{ID: id, SelfBand: float4(selfBand), TargetBand: float4(targetBand)})
 }
@@ -127,5 +144,8 @@ func toDomainUser(row sqlcgen.User) *domain.User {
 	}
 	u.Lang = row.Lang
 	u.DailyGoal = int(row.DailyGoal)
+	if row.SampleVoice.Valid {
+		u.SampleVoice = row.SampleVoice.String
+	}
 	return u
 }

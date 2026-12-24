@@ -261,7 +261,7 @@ func main() {
 	handler.RegisterIeltsRoutes(api, ieltsHandler, jwtAuth)
 	handler.RegisterProgressRoutes(api, progressHandler, jwtAuth)
 	handler.RegisterReviewRoutes(api, reviewHandler, jwtAuth)
-	handler.RegisterSettingsRoutes(api, handler.NewSettingsHandler(service.NewDailyGoalService(repository.NewDailyGoalRepository(pool))), jwtAuth)
+	handler.RegisterSettingsRoutes(api, handler.NewSettingsHandler(service.NewDailyGoalService(repository.NewDailyGoalRepository(pool)), service.NewSampleVoiceService(repository.NewSampleVoiceRepository(pool))), jwtAuth)
 	handler.RegisterCoachRoutes(api, coachHandler, jwtAuth)
 	handler.RegisterGameRoutes(api, gameHandler, jwtAuth)
 	handler.RegisterListeningRoutes(api, listeningHandler, jwtAuth)

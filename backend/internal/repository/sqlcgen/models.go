@@ -231,6 +231,7 @@ type User struct {
 	Lang         string             `json:"lang"`
 	VocabLevel   pgtype.Int2        `json:"vocab_level"`
 	DailyGoal    int32              `json:"daily_goal"`
+	SampleVoice  pgtype.Text        `json:"sample_voice"`
 }
 
 type VocabGap struct {
