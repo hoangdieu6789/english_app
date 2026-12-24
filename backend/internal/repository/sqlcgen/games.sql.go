@@ -139,7 +139,8 @@ const gameDeckMine = `-- name: GameDeckMine :many
 SELECT v.id, v.word, v.band, v.rank, v.pos, v.ipa, v.example_en, t.meaning, t.example_translation,
        (s.last_wrong_at IS NOT NULL AND s.last_wrong_at > COALESCE(r.last_reviewed_at, 'epoch'))::bool AS missed
 FROM review_words r
-JOIN vocab_words v ON v.id = r.vocab_word_id OR (r.vocab_word_id IS NULL AND v.word = r.word)
+LEFT JOIN vocab_words w ON r.vocab_word_id IS NULL AND w.word = r.word
+JOIN vocab_words v ON v.id = COALESCE(r.vocab_word_id, w.id)
 JOIN vocab_translations t ON t.vocab_word_id = v.id AND t.lang = $1::text
 LEFT JOIN game_word_stats s ON s.user_id = r.user_id AND s.vocab_word_id = v.id
 WHERE r.user_id = $2 AND v.enriched_at IS NOT NULL

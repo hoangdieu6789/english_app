@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_pronunciation_attempts_user_created;

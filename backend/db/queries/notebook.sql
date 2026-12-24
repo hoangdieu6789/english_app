@@ -34,7 +34,10 @@ SELECT r.id, r.word, r.kind, r.misses, r.last_score, r.interval_days, r.reps, r.
        COALESCE(NULLIF(n.band, 0), v.band, 0)::real AS band
 FROM review_words r
 LEFT JOIN notebook_entries n ON n.review_word_id = r.id
-LEFT JOIN vocab_words v ON v.id = r.vocab_word_id OR (r.vocab_word_id IS NULL AND v.word = r.word)
+-- The word list entry: by id when the card has one, else by headword (vocab_words.word is
+-- unique). Two joins instead of one OR condition, so each one can use an index.
+LEFT JOIN vocab_words w ON r.vocab_word_id IS NULL AND w.word = r.word
+LEFT JOIN vocab_words v ON v.id = COALESCE(r.vocab_word_id, w.id)
 LEFT JOIN vocab_translations t ON t.vocab_word_id = v.id AND t.lang = sqlc.arg(lang)::text
 LEFT JOIN lessons l ON l.id = n.lesson_id
 WHERE r.user_id = sqlc.arg(user_id)

@@ -2,8 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,13 +25,23 @@ import (
 )
 
 func main() {
+	// The k8s pod memory limit is 512Mi. A soft Go memory limit below it makes the GC work
+	// harder before the kernel kills the pod. The GOMEMLIMIT env, when set, wins.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(defaultMemoryLimit)
+	}
 	cfg := config.Load()
 
-	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
+	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("parse DATABASE_URL: %v", err)
+	}
+	setPoolDefaults(poolCfg, cfg.DatabaseURL)
+	pool, err := pgxpool.NewWithConfig(context.Background(), poolCfg)
 	if err != nil {
 		log.Fatalf("connect db: %v", err)
 	}
-	defer pool.Close()
+	// The pool is closed at the end of the shutdown (see below).
 
 	userRepo := repository.NewUserRepository(pool)
 	refreshTokenRepo := repository.NewRefreshTokenRepository(pool)
@@ -56,6 +71,14 @@ func main() {
 	audioStorage, err := storage.NewLocalDiskStorage(cfg.AudioStorageDir, cfg.AudioPublicURLPrefix)
 	if err != nil {
 		log.Fatalf("init audio storage: %v", err)
+	}
+	// Background jobs stop when bgCtx is cancelled (shutdown).
+	bgCtx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+	// Attempt recordings older than AUDIO_RETENTION_DAYS are deleted once a day (0 = keep).
+	if cfg.AudioRetentionDays > 0 {
+		go audioStorage.RunAudioRetention(bgCtx, time.Duration(cfg.AudioRetentionDays)*24*time.Hour)
+		log.Printf("audio retention: attempt recordings kept %d days", cfg.AudioRetentionDays)
 	}
 	pronunciationScorer := service.NewAzurePronunciationScorer(cfg.AzureSpeechKey, cfg.AzureSpeechRegion, cfg.AzureSpeechConcurrency)
 	rubricCfg, err := rubric.Load()
@@ -182,7 +205,7 @@ func main() {
 	gameService := service.NewGameService(repository.NewGameRepository(pool), vocabService)
 	gameHandler := handler.NewGameHandler(gameService)
 	if cfg.VocabBackfill && vocabEnricher != nil {
-		go gameService.Backfill(context.Background(), time.Duration(cfg.VocabBackfillPause)*time.Second)
+		go gameService.Backfill(bgCtx, time.Duration(cfg.VocabBackfillPause)*time.Second)
 	}
 	// Listening lessons, dictation and the word notebook (LISTEN-001). AI lessons need the LLM
 	// and Azure text to speech (the same key as pronunciation scoring).
@@ -214,12 +237,19 @@ func main() {
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 	e.Use(echomw.Logger())
 	e.Use(echomw.Recover())
+	e.Use(requestBodyLimit())
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
 		AllowOrigins:     []string{cfg.FrontendOrigin},
 		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete},
 		AllowCredentials: true,
 	}))
-	e.Static(cfg.AudioPublicURLPrefix, cfg.AudioStorageDir)
+	e.Use(gzipResponses(cfg.AudioPublicURLPrefix))
+	// Uploaded audio: a file is never rewritten under the same name once it is served
+	// (attempts and lessons are <uuid>.<ext>, TTS clips tts/<sha1 of voice+speed+text>.mp3),
+	// so browsers may keep it for good.
+	e.GET(cfg.AudioPublicURLPrefix+"*",
+		echo.StaticDirectoryHandler(echo.MustSubFS(e.Filesystem, cfg.AudioStorageDir), !e.EnablePathUnescapingStaticFiles),
+		immutableCache)
 
 	api := e.Group("/api")
 	handler.RegisterAuthRoutes(api, authHandler, jwtAuth, middleware.NewAuthRateLimit(cfg.AuthRateLimitPerMinute))
@@ -236,5 +266,41 @@ func main() {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	log.Fatal(e.Start(":" + cfg.Port))
+	// No WriteTimeout: some handlers wait for the LLM chain (coach 2 min, vocab meanings up to
+	// 120 s per provider); they are bounded by their own contexts. ReadTimeout allows slow
+	// uploads (lesson import up to 32 MB).
+	e.Server = &http.Server{
+		Addr:              ":" + cfg.Port,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       120 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	// Graceful shutdown. Kubernetes sends SIGTERM and kills the pod 30 s later
+	// (terminationGracePeriodSeconds), so everything below ends within shutdownBudget.
+	sig, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		if err := e.StartServer(e.Server); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("http server: %v", err)
+		}
+	}()
+	<-sig.Done()
+	stopSignals()
+	deadline := time.Now().Add(shutdownBudget)
+	log.Printf("shutdown: stopping the HTTP server (in-flight requests get %s)", httpShutdownTimeout)
+	httpCtx, cancelHTTP := context.WithTimeout(context.Background(), httpShutdownTimeout)
+	if err := e.Shutdown(httpCtx); err != nil {
+		log.Printf("shutdown: http: %v", err)
+	}
+	cancelHTTP()
+	stopBackground()
+	// Background LLM grading and AI lessons: wait for them until the budget ends. Unfinished
+	// ones stay pending in the database and are resumed at the next start (ResumePending).
+	waitCtx, cancelWait := context.WithDeadline(context.Background(), deadline)
+	defer cancelWait()
+	if !waitFor(waitCtx, pronunciationService.Wait, lessonService.Wait, vocabService.Wait) {
+		log.Printf("shutdown: background grading still running; it is resumed at the next start")
+		return // a goroutine may still hold a DB connection, and pool.Close would wait for it
+	}
+	pool.Close()
+	log.Printf("shutdown: done")
 }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log"
 	"os"
 	"strconv"
 	"time"
@@ -24,8 +25,11 @@ type Config struct {
 	AzureSpeechConcurrency int
 	AudioStorageDir        string
 	AudioPublicURLPrefix   string
-	OpenRouterAPIKey       string
-	OpenRouterModel        string
+	// Attempt recordings (<uuid>.wav) older than this are deleted once a day; 0 = keep
+	// forever. TTS clips and lesson audio are never deleted by it.
+	AudioRetentionDays int
+	OpenRouterAPIKey   string
+	OpenRouterModel    string
 	// Comma-separated OpenRouter fallback models, tried in order when the first is busy.
 	OpenRouterFallbackModels string
 	// false (default): refuse any OpenRouter model without the ":free" suffix.
@@ -90,6 +94,8 @@ func Load() *Config {
 		AzureSpeechConcurrency: getEnvInt("AZURE_SPEECH_CONCURRENCY", 1),
 		AudioStorageDir:        getEnv("AUDIO_STORAGE_DIR", "./data/audio"),
 		AudioPublicURLPrefix:   getEnv("AUDIO_PUBLIC_URL_PREFIX", "/uploads"),
+		// Off unless set: deleting recordings cannot be undone, so the owner turns it on.
+		AudioRetentionDays: getEnvInt("AUDIO_RETENTION_DAYS", 0),
 
 		OpenRouterAPIKey: getEnv("OPENROUTER_API_KEY", ""),
 		// Free defaults; see service.DefaultOpenRouterModel for why these models.
@@ -130,10 +136,16 @@ func getEnv(key, fallback string) string {
 }
 
 func getEnvInt(key string, fallback int) int {
-	if n, err := strconv.Atoi(os.Getenv(key)); err == nil {
-		return n
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
 	}
-	return fallback
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		log.Printf("config: %s=%q is not a whole number; using %d", key, v, fallback)
+		return fallback
+	}
+	return n
 }
 
 func mustGetEnv(key string) string {
