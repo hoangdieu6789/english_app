@@ -30,6 +30,7 @@ export const pairs = {
   "pairs.say.intro": "Đọc to từ bên dưới. Ứng dụng chấm riêng âm {sound}.",
   "pairs.say.word": "Từ {i}/{n}",
   "pairs.say.record": "Ghi âm",
+  "pairs.say.starting": "Đang mở mic...",
   "pairs.say.targetScore": "Âm {sound}: {score}/100",
   "pairs.say.wordScore": "Cả từ: {score}/100",
   "pairs.say.noPhoneme": "Không chấm được riêng âm này, đây là điểm cả từ.",

@@ -23,6 +23,7 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
   const recorderRef = useRef<WavRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const onAutoStopRef = useRef(onAutoStop);
+  const unmountedRef = useRef(false);
 
   useEffect(() => {
     onAutoStopRef.current = onAutoStop;
@@ -45,6 +46,15 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
   async function start() {
     const recorder = new WavRecorder();
     await recorder.start();
+    if (unmountedRef.current) {
+      // The page closed while the microphone was opening: release it at once.
+      try {
+        recorder.stop();
+      } catch {
+        // nothing recorded yet
+      }
+      return;
+    }
     recorderRef.current = recorder;
     setState("recording");
     setSecs(0);
@@ -81,8 +91,10 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
   }
 
   // Leaving the page (or switching part) while recording must release the microphone.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
       clearTimer();
       try {
         recorderRef.current?.stop();
@@ -90,9 +102,8 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
         // nothing recorded yet
       }
       recorderRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   return { state, secs, level, quiet, start, stop, cancel };
 }

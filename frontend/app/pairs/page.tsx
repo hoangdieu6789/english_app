@@ -223,7 +223,9 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
   const { t } = useI18n();
   const [items, setItems] = useState(() => sayItems(contrast));
   const [i, setI] = useState(0);
-  const [state, setState] = useState<"idle" | "recording" | "scoring">("idle");
+  const [state, setState] = useState<"idle" | "starting" | "recording" | "scoring">("idle");
+  // Set at once (state updates later): a second tap while the mic opens must not start a second recorder.
+  const startingRef = useRef(false);
   const [result, setResult] = useState<SayResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => stopAudio, []);
@@ -256,6 +258,7 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
   }
 
   async function toggleRecording() {
+    if (startingRef.current || state === "starting" || state === "scoring") return;
     setError(null);
     if (state === "recording") {
       try {
@@ -268,12 +271,17 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
       }
       return;
     }
+    startingRef.current = true;
+    setState("starting");
     try {
       stopAudio(); // the model clip must not play into the microphone
       await recorder.start();
       setState("recording");
     } catch {
       setError(t("tips.micDenied"));
+      setState("idle");
+    } finally {
+      startingRef.current = false;
     }
   }
 
@@ -304,7 +312,9 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
 
   const target = result ? targetSoundScore(result.phonemes, side.phoneme, contrast.occurrence) : null;
   const shown = target ?? result?.score ?? 0;
-  const busy = state === "scoring";
+  const busy = state === "scoring" || state === "starting";
+  // No model clip while the mic is open (or opening): it would be recorded with the learner.
+  const micOn = state === "recording" || state === "starting";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -318,17 +328,27 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
         {other && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("pairs.say.notThis", { word: other })}</div>}
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}>
-        <button type="button" className="ds-btn ds-btn-outline" onClick={() => say(item.word)}>
+        <button type="button" className="ds-btn ds-btn-outline" onClick={() => say(item.word)} disabled={micOn}>
           <Icon name="listen" />
           <span>{t("common.listenSample")}</span>
         </button>
-        <button type="button" className="ds-btn ds-btn-outline" onClick={() => say(item.word, true)}>
+        <button type="button" className="ds-btn ds-btn-outline" onClick={() => say(item.word, true)} disabled={micOn}>
           <Icon name="listenSlow" />
           <span>{t("common.listenSlow")}</span>
         </button>
-        <button type="button" className="ds-btn" onClick={toggleRecording} disabled={busy}>
+        <button type="button" className="ds-btn" onClick={toggleRecording} disabled={busy} aria-busy={busy || undefined}>
           <Icon name={state === "recording" ? "stop" : busy ? "loading" : "record"} spin={busy} />
-          <span>{state === "recording" ? t("tips.stop", { secs: MAX_WORD_SECONDS - recorder.secs }) : busy ? t("tips.scoring") : result ? t("tips.retry") : t("pairs.say.record")}</span>
+          <span>
+            {state === "recording"
+              ? t("tips.stop", { secs: MAX_WORD_SECONDS - recorder.secs })
+              : state === "starting"
+                ? t("pairs.say.starting")
+                : busy
+                  ? t("tips.scoring")
+                  : result
+                    ? t("tips.retry")
+                    : t("pairs.say.record")}
+          </span>
         </button>
       </div>
       {error && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>}

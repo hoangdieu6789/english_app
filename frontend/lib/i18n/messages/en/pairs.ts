@@ -30,6 +30,7 @@ export const pairs: Record<keyof typeof source, string> = {
   "pairs.say.intro": "Say the word below out loud. The app scores the {sound} sound.",
   "pairs.say.word": "Word {i}/{n}",
   "pairs.say.record": "Record",
+  "pairs.say.starting": "Opening the mic...",
   "pairs.say.targetScore": "Sound {sound}: {score}/100",
   "pairs.say.wordScore": "Whole word: {score}/100",
   "pairs.say.noPhoneme": "This sound could not be scored on its own: this is the word score.",
