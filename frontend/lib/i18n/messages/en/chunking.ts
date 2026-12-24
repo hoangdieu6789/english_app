@@ -1,0 +1,52 @@
+import type { chunking as source } from "../vi/chunking";
+
+export const chunking: Record<keyof typeof source, string> = {
+  "chunk.toggle": "Thought groups",
+  "chunk.toggleHint": "Show or hide the / between thought groups",
+  "chunk.listenByChunk": "Listen and repeat, chunk by chunk",
+  "chunk.stop": "Stop",
+  "chunk.stepListen": "Listen to chunk {n}/{total}...",
+  "chunk.stepRepeat": "Your turn: say this chunk",
+  "chunk.stepWhole": "Now the whole text",
+  "chunk.howTo": "How to chunk when you speak",
+  "chunk.suggested": "A / marks a good place to pause (suggested automatically, not the only right way).",
+
+  "chunk.marks.title": "Pauses to fix",
+  "chunk.marks.unexpected": "You paused inside a chunk: say the words around this mark together",
+  "chunk.marks.missing": "Pause briefly here (there is punctuation)",
+  "chunk.marks.wordUnexpected": "You paused just before \"{word}\"",
+  "chunk.marks.wordMissing": "Pause briefly before \"{word}\"",
+  "chunk.marks.count": "{n} to fix",
+
+  "chunk.save": "Save to notebook",
+  "chunk.saved": "Saved",
+  "chunk.saveFailed": "Could not save, try again",
+
+  "chunk.guide.whatTitle": "What is a thought group?",
+  "chunk.guide.what":
+    "Fluent speakers do not say one word at a time, and they do not say a whole sentence in one breath. They speak in thought groups: a few words said together, then a very short pause. Pausing in the right places helps the listener understand quickly, gives you time to breathe and think, and sounds natural.",
+  "chunk.guide.ielts":
+    "In IELTS Speaking, chunking is part of the Pronunciation criterion. Band 6 says \"chunking is generally appropriate\": your pauses are mostly in the right places.",
+  "chunk.guide.whereTitle": "Where to pause",
+  "chunk.guide.where1": "At commas and full stops. Pause a little longer at a full stop than at a comma.",
+  "chunk.guide.where2": "Before a new clause: because, when, if, although, which, who, \"but I...\", \"and it...\".",
+  "chunk.guide.where3": "Before a long prepositional phrase when the group is already long: \"/ in the park near my house\", \"/ for about five years\".",
+  "chunk.guide.where4": "After a long subject: \"The town where I grew up / is quite small.\"",
+  "chunk.guide.whereNotTitle": "Where not to pause",
+  "chunk.guide.whereNot1": "Between an article or determiner and its noun: not \"a / cup\", \"my / house\".",
+  "chunk.guide.whereNot2": "Inside a fixed phrase: \"a cup of tea\", \"as well as\", \"in front of\", \"to be honest\".",
+  "chunk.guide.whereNot3": "Between \"to\" and its verb, or a verb and a short object: \"I want to / go\" is wrong.",
+  "chunk.guide.whereNot4": "Before every hard word while you think: if you need time, start a group with a filler such as \"well,\" or \"let me think,\".",
+  "chunk.guide.stressTitle": "Inside each group",
+  "chunk.guide.stress1": "Say the words together and link them (I‿usually‿go).",
+  "chunk.guide.stress2": "Stress the main meaning word, often the last one in the group: \"by BUS\", \"because it's CHEAPER\".",
+  "chunk.guide.stress3": "The pause between groups is short (about half a second), not a long silence.",
+  "chunk.guide.practiceTitle": "How to practise",
+  "chunk.guide.practice1": "Press \"Listen and repeat, chunk by chunk\": hear one chunk, say it back in the gap, then hear the whole sentence.",
+  "chunk.guide.practice2": "Read the whole sentence aloud along the / marks, one breath per group.",
+  "chunk.guide.practice3": "Record yourself on the Practice page. The result marks ‖ where you paused inside a chunk and / where a pause was needed.",
+  "chunk.guide.examplesTitle": "Practise with examples",
+  "chunk.guide.wrong": "Wrong",
+  "chunk.guide.right": "Right",
+  "chunk.guide.toPractice": "Practise speaking now",
+};

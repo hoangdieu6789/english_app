@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
+import { ChunkedText } from "@/components/chunked-text";
 import { ProgressRing } from "@/components/charts/progress-ring";
 import { Waveform } from "@/components/charts/waveform";
 import { IeltsPractice } from "@/components/ielts-practice";
+import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
 import { WordTips } from "@/components/word-tips";
 import type { IeltsPart } from "@/lib/ielts-api";
@@ -230,17 +232,27 @@ export default function PracticePage() {
                 {sentence && !sentenceLoading && !sentenceError && (
                   <>
                     <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 8 }}>{t("practice.listenThenRead")}</div>
-                    <div style={{ font: "600 var(--text-3xl)/1.4 var(--font-display)", color: "var(--ds-text)" }}>{sentence.text}</div>
-                    <div style={{ fontSize: "var(--text-base)", color: "var(--ds-text-muted)", marginTop: 8 }}>{sentence.phonetic}</div>
-                    {sentence.gloss && (
-                      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", marginTop: 6, fontStyle: "italic" }}>
-                        {sentence.gloss}
+                    <ChunkedText
+                      key={sentence.text}
+                      text={sentence.text}
+                      size="display"
+                      guideLink
+                      extra={
+                        <button onClick={() => speakEnglish(sentence.text)} className="ds-btn ds-btn-outline ds-btn-sm">
+                          <Icon name="listen" />
+                          <span>{t("common.listenSample")}</span>
+                        </button>
+                      }
+                    >
+                      <div>
+                        <div style={{ fontSize: "var(--text-base)", color: "var(--ds-text-muted)" }}>{sentence.phonetic}</div>
+                        {sentence.gloss && (
+                          <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", marginTop: 6, fontStyle: "italic" }}>
+                            {sentence.gloss}
+                          </div>
+                        )}
                       </div>
-                    )}
-                    <button onClick={() => speakEnglish(sentence.text)} className="ds-btn ds-btn-outline ds-btn-sm" style={{ marginTop: 14 }}>
-                      <Icon name="listen" />
-                      <span>{t("common.listenSample")}</span>
-                    </button>
+                    </ChunkedText>
                   </>
                 )}
               </div>
@@ -502,6 +514,7 @@ export default function PracticePage() {
                   </div>
                 )}
 
+                <PhrasingMarks words={result.wordScores} />
                 {result.rubric && <RubricPanel rubric={result.rubric} grader={result.grader} />}
                 <WordTips words={result.wordScores} />
 

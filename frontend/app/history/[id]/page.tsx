@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { ImprovedAnswerBox, SampleAnswerBox } from "@/components/answer-coach";
+import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
 import { WordTips } from "@/components/word-tips";
 import { fetchPronunciationAttempt, resolveAudioUrl } from "@/lib/pronunciation-api";
@@ -78,6 +79,7 @@ export default function AttemptPage() {
               </div>
             </div>
 
+            <PhrasingMarks words={a.wordScores} />
             {a.rubric && <RubricPanel rubric={a.rubric} grader={a.grader} pendingSecs={a.gradingStatus === "pending" ? 0 : undefined} />}
             <WordTips words={a.wordScores} />
             {ielts && (a.recognizedText ?? "").split(/\s+/).length >= 3 && <ImprovedAnswerBox attemptId={a.id} initial={a.improvedAnswer} />}

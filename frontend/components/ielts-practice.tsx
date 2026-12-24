@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Waveform } from "@/components/charts/waveform";
 import { ImprovedAnswerBox, SampleAnswerBox } from "@/components/answer-coach";
+import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
 import { WordTips } from "@/components/word-tips";
 import {
@@ -477,6 +478,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
             </div>
           </div>
 
+          <PhrasingMarks words={shown.wordScores} />
           {shown.rubric && <RubricPanel rubric={shown.rubric} grader={shown.grader} pendingSecs={pendingSecs} />}
           <WordTips words={shown.wordScores} />
           {(shown.recognizedText ?? "").split(/\s+/).length >= 3 && <ImprovedAnswerBox key={shown.id} attemptId={shown.id} initial={shown.improvedAnswer} />}
