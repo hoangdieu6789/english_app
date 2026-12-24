@@ -54,19 +54,23 @@ export default function PracticePage() {
 
   const recorderRef = useRef<WavRecorder | null>(null);
 
+  // False after unmount: a take still being scored when the learner leaves must not make a new
+  // object URL (nothing would revoke it).
+  const mountedRef = useRef(true);
   function keepRecording(next: { blob: Blob; text: string } | null) {
     if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
-    const url = next ? URL.createObjectURL(next.blob) : null;
+    const url = next && mountedRef.current ? URL.createObjectURL(next.blob) : null;
     recordingUrlRef.current = url;
     setRecording(next && url ? { ...next, url } : null);
   }
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
       recordingUrlRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
