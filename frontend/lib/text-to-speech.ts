@@ -1,5 +1,5 @@
 import { interruptSpeech } from "@/lib/chunk-player";
-import { playTts, stopTts, unlockAudio } from "@/lib/listening-api";
+import { markTtsDown, playTts, stopTts, ttsIsDown, unlockAudio } from "@/lib/listening-api";
 import { pickEnglishVoice, splitForTts } from "@/lib/voice-pick";
 
 // Two voices:
@@ -71,10 +71,6 @@ export function stopSpeaking() {
   if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
 }
 
-// When the backend can't make clips (Azure down, quota used, TTS off), use the browser voice for
-// a minute instead of asking again for every chunk.
-let ttsDownUntil = 0;
-
 /**
  * Says the text in the natural Azure voice; resolves when it has been said or was stopped.
  * Long text is played in pieces of at most 300 characters (the backend's limit), at sentence ends.
@@ -92,7 +88,7 @@ export async function speakNatural(text: string, opts: { slow?: boolean; own?: b
     }
     await speakEnglishAsync(rest, opts.slow ? 0.7 : 0.9).catch(() => {});
   };
-  if (Date.now() < ttsDownUntil) return browserVoice(pieces.join(" "));
+  if (ttsIsDown()) return browserVoice(pieces.join(" "));
   for (let i = 0; i < pieces.length; i++) {
     let finished: boolean;
     try {
@@ -100,7 +96,7 @@ export async function speakNatural(text: string, opts: { slow?: boolean; own?: b
     } catch (e) {
       // The clip could not be made (remember it for a minute) or not played (e.g. the browser
       // blocked sound): say the rest with the browser voice.
-      if (!(e instanceof DOMException && e.name === "NotAllowedError")) ttsDownUntil = Date.now() + 60_000;
+      if (!(e instanceof DOMException && e.name === "NotAllowedError")) markTtsDown();
       return browserVoice(pieces.slice(i).join(" "));
     }
     if (!finished) return; // stopped, or someone else started speaking

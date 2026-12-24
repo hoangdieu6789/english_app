@@ -95,13 +95,15 @@ export function ChunkedText({
     const mine = () => stopRef.current?.();
     claimSpeech(mine);
     // Load clips a little ahead, not all at once (a long IELTS answer has 20-50 chunks; Azure's
-    // free tier takes 20 requests a minute): the first two now, then one ahead while playing.
+    // free tier takes 20 requests a minute): the first three by the time chunk 1 plays, then the
+    // chunk two ahead each time one starts; the whole text when the last chunk starts.
     const whole = splitForTts(groups.join(" "));
     prefetchTts(groups.slice(0, 2));
+    let n = 0; // index of each speak call (indexOf would find the first of two equal groups)
     stopRef.current = playChunks(groups, {
       speak: (g) => {
-        const i = groups.indexOf(g);
-        if (i >= 0) prefetchTts(i + 2 < groups.length ? [groups[i + 2]] : i === groups.length - 1 ? whole : []);
+        const i = n++;
+        if (i < groups.length) prefetchTts(i + 2 < groups.length ? [groups[i + 2]] : i === groups.length - 1 ? whole : []);
         return speakNatural(g, { own: true });
       },
       wait,

@@ -189,8 +189,10 @@ export function unlockAudio(): void {
     .then(() => {
       if (el.src === SILENT_WAV) el.pause();
     })
-    .catch(() => {
-      unlocked = false; // not allowed now (no tap): try again on the next one
+    .catch((e: unknown) => {
+      // Only "not allowed" (no tap) means it is still locked; an AbortError just means a real
+      // clip took the element first, which unlocks it as well.
+      if (e instanceof DOMException && e.name === "NotAllowedError") unlocked = false;
     });
   // The browser voice (fallback) has the same rule on iOS: an empty utterance in the tap unlocks it.
   if ("speechSynthesis" in window) {
@@ -225,6 +227,7 @@ export async function playTts(text: string, opts: { slow?: boolean; voice?: stri
       done = true;
       el.onended = null;
       el.onerror = null;
+      el.onpause = null;
       fn();
     };
     // A stop (new turn, stopTts) ends THIS play. Not the element's "pause" event: browsers fire
@@ -237,6 +240,12 @@ export async function playTts(text: string, opts: { slow?: boolean; voice?: stri
       },
     });
     el.onended = () => settle(() => resolve(true));
+    // A pause from outside the app (media key, phone call, browser media controls) ends this play
+    // as "stopped". At a natural end "pause" comes with el.ended already true: skip it. A late
+    // "pause" of the previous clip can't land here: setting src drops its queued events.
+    el.onpause = () => {
+      if (!el.ended) settle(() => resolve(false));
+    };
     el.onerror = () => settle(() => (turn.current() ? reject(new Error(t("listen.err.tts"))) : resolve(false)));
     el.src = src;
     el.play().catch((e) => settle(() => (turn.current() ? reject(e) : resolve(false))));
@@ -245,7 +254,18 @@ export async function playTts(text: string, opts: { slow?: boolean; voice?: stri
 
 /** Loads clips in the background (the backend caches them), so playing them later has no wait. */
 export function prefetchTts(texts: string[], opts: { slow?: boolean } = {}): void {
+  if (ttsIsDown()) return; // the browser voice is used for now: don't ask the backend
   for (const text of texts) if (text.trim()) ttsSrc(text, opts).catch(() => {});
+}
+
+// When the backend can't make clips (Azure down, quota used, TTS off), the app uses the browser
+// voice for a minute instead of asking again for every chunk.
+let ttsDownUntil = 0;
+export function markTtsDown(ms = 60_000): void {
+  ttsDownUntil = Date.now() + ms;
+}
+export function ttsIsDown(): boolean {
+  return Date.now() < ttsDownUntil;
 }
 
 // ---------- notebook ----------
