@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { APP_NAME } from "@/lib/brand";
 import { progressQuery } from "@/lib/progress-api";
 import { reviewQuery } from "@/lib/review-api";
-import { authApi } from "@/lib/auth-api";
+import { meQuery } from "@/lib/auth-api";
 import { useSessionStore } from "@/lib/session-store";
 import { useLogout } from "@/lib/use-logout";
 import { setThemeMode, useResolvedDark } from "@/lib/theme";
@@ -153,11 +153,7 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
     return () => mq.removeEventListener("change", onChange);
   }, [menu]);
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["me"],
-    queryFn: authApi.me,
-    retry: false,
-  });
+  const { data, isLoading, isError } = useQuery(meQuery);
   // Real streak from the learner's attempts (same request as the Progress page).
   const progress = useQuery({ ...progressQuery, enabled: !!data });
   const streak = progress.data?.streak ?? 0;

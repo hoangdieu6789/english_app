@@ -7,15 +7,17 @@ import { AppShell } from "@/components/app-shell";
 import { GoalRing } from "@/components/charts/progress-ring";
 import { Sparkline } from "@/components/charts/sparkline";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import { progressQuery, type ProgressSummary } from "@/lib/progress-api";
+import { progressQuery, weekCompareQuery, type ProgressSummary } from "@/lib/progress-api";
+import { meQuery } from "@/lib/auth-api";
+import { dailyGoalOf, goalProgress } from "@/lib/daily-goal";
+import { trendLabel, weekIsEmpty, weekRows, type WeekCompare, type WeekRow } from "@/lib/week-compare";
 import { reviewQuery } from "@/lib/review-api";
 import { scoreColor } from "@/lib/score-color";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon, IconTile, type IconName, type IconTone } from "@/components/icon";
 
-// Everything here comes from the learner's own attempts (GET /api/progress/summary).
-
-const DAILY_GOAL_ATTEMPTS = 10; // daily goal: answers recorded (shadowing or IELTS)
+// Everything here comes from the learner's own attempts (GET /api/progress/summary and
+// /api/progress/week); the daily goal comes from GET /api/auth/me (lib/daily-goal.ts).
 
 type T = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -119,11 +121,69 @@ function AccuracyTrend({ p, onDetails }: { p: ProgressSummary; onDetails: () => 
   );
 }
 
+const WEEK_LABEL: Record<WeekRow["metric"], MessageKey> = {
+  attempts: "dashboard.week.attempts",
+  speaking: "dashboard.week.speaking",
+  accuracy: "dashboard.week.accuracy",
+  band: "dashboard.week.band",
+};
+
+const TREND_ICON: Record<WeekRow["trend"], IconName | null> = { up: "trendUp", down: "trendDown", same: "trendSame", first: null, none: null };
+
+function weekValue(r: WeekRow, n: number | null, t: T): string {
+  if (n == null) return "—";
+  if (r.metric === "speaking") return formatDuration(n, t);
+  if (r.metric === "band") return formatBand(n);
+  return String(Math.round(n));
+}
+
+// This week so far vs the same span of last week. Neutral words and colors: fewer answers is
+// not "worse", the learner may have practised longer answers.
+function WeekCard({ w }: { w: WeekCompare }) {
+  const { t } = useI18n();
+  const rows = weekRows(w);
+  return (
+    <section className="ds-card" style={{ padding: 22 }} aria-labelledby="dash-week-title">
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+        <Icon name="week" size="md" style={{ color: "var(--ds-primary)" }} />
+        <h2 id="dash-week-title" style={{ margin: 0, font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("dashboard.week.title")}</h2>
+      </div>
+      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 12 }}>{t("dashboard.week.subtitle")}</div>
+      {weekIsEmpty(w) ? (
+        <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", padding: "4px 0" }}>{t("dashboard.week.empty")}</div>
+      ) : (
+        <div className="dash-week">
+          {rows.map((r) => {
+            const label = trendLabel(r);
+            const icon = TREND_ICON[r.trend];
+            return (
+              <div key={r.metric} style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t(WEEK_LABEL[r.metric])}</span>
+                <span style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{weekValue(r, r.value, t)}</span>
+                <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 4, fontSize: "var(--text-xs)", lineHeight: 1.5, color: "var(--ds-text-secondary)" }}>
+                  {icon && <Icon name={icon} style={{ color: r.trend === "up" ? "var(--ds-primary)" : "var(--ds-text-muted)", flex: "none", marginTop: 1 }} />}
+                  <span>{t(label.key as MessageKey, label.params)}</span>
+                </span>
+                {r.last != null && (
+                  <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("dashboard.week.lastValue", { value: weekValue(r, r.last, t) })}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { t } = useI18n();
   const { data: p, isError, error } = useQuery(progressQuery);
   const review = useQuery(reviewQuery);
+  const me = useQuery(meQuery);
+  const week = useQuery(weekCompareQuery);
+  const goal = dailyGoalOf(me.data?.dailyGoal);
 
   if (!p) {
     return (
@@ -136,8 +196,7 @@ export default function DashboardPage() {
   }
 
   const done = p.attemptsToday;
-  const goalPct = Math.min(100, Math.round((done / DAILY_GOAL_ATTEMPTS) * 100));
-  const left = Math.max(0, DAILY_GOAL_ATTEMPTS - done);
+  const { pct: goalPct, left } = goalProgress(done, goal);
 
   return (
     <AppShell>
@@ -159,7 +218,7 @@ export default function DashboardPage() {
                 <>
                   {t("dashboard.hero.leftBefore")}
                   <b style={{ color: "var(--ds-hero-text)" }}>{t("dashboard.hero.leftCount", { n: left })}</b>
-                  {t("dashboard.hero.leftAfter", { goal: DAILY_GOAL_ATTEMPTS })}
+                  {t("dashboard.hero.leftAfter", { goal })}
                 </>
               )}
             </p>
@@ -177,7 +236,7 @@ export default function DashboardPage() {
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center" }}>
               <div>
                 <div className="dash-ring-value">
-                  {done}/{DAILY_GOAL_ATTEMPTS}
+                  {done}/{goal}
                 </div>
                 <div className="dash-ring-label" style={{ fontSize: "var(--text-xs)", color: "var(--ds-hero-text-muted)" }}>
                   {t("dashboard.hero.today")}
@@ -211,6 +270,8 @@ export default function DashboardPage() {
             href="/review"
           />
         </div>
+
+        {week.data && <WeekCard w={week.data} />}
 
         <div className="dash-cards">
           <div className="ds-card" style={{ padding: 22 }}>

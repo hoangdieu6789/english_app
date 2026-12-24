@@ -3,6 +3,13 @@ export const settings = {
   "settings.appearance.hint": "Lưu trên thiết bị này. Nút mặt trăng / mặt trời trên thanh tiêu đề đổi nhanh giữa sáng và tối.",
   "settings.language.title": "Ngôn ngữ",
   "settings.goal.title": "Mục tiêu band",
+  "settings.dailyGoal.title": "Mục tiêu mỗi ngày",
+  "settings.dailyGoal.label": "Số bài mỗi ngày",
+  "settings.dailyGoal.choice": "{n} bài",
+  "settings.dailyGoal.what": "Một bài là một lần ghi âm được chấm điểm: một câu shadowing ở trang Luyện nói, hoặc một câu trả lời IELTS Part 1–3. Trò chơi, ôn từ trong Sổ từ, nghe chép, luyện nghe và cặp âm chưa được tính.",
+  "settings.dailyGoal.streak": "Streak chỉ cần một bài mỗi ngày, nên đổi mục tiêu không làm mất streak.",
+  "settings.dailyGoal.saved": "Đã lưu: {n} bài mỗi ngày.",
+  "settings.dailyGoal.failed": "Chưa lưu được mục tiêu. Bạn thử lại nhé.",
   "settings.account.title": "Tài khoản",
   "settings.account.email": "Email",
 };

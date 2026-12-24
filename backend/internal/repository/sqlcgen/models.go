@@ -230,6 +230,7 @@ type User struct {
 	TargetBand   pgtype.Float4      `json:"target_band"`
 	Lang         string             `json:"lang"`
 	VocabLevel   pgtype.Int2        `json:"vocab_level"`
+	DailyGoal    int32              `json:"daily_goal"`
 }
 
 type VocabGap struct {

@@ -138,6 +138,7 @@ func (h *AuthHandler) Me(c echo.Context) error {
 		"selfBand":   user.SelfBand,
 		"targetBand": user.TargetBand,
 		"lang":       i18n.Normalize(user.Lang),
+		"dailyGoal":  service.DailyGoalOrDefault(user.DailyGoal),
 	})
 }
 

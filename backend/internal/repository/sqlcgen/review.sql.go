@@ -612,6 +612,20 @@ func (q *Queries) UpdateReviewWordSchedule(ctx context.Context, arg UpdateReview
 	return err
 }
 
+const updateUserDailyGoal = `-- name: UpdateUserDailyGoal :exec
+UPDATE users SET daily_goal = $2 WHERE id = $1
+`
+
+type UpdateUserDailyGoalParams struct {
+	ID        uuid.UUID `json:"id"`
+	DailyGoal int32     `json:"daily_goal"`
+}
+
+func (q *Queries) UpdateUserDailyGoal(ctx context.Context, arg UpdateUserDailyGoalParams) error {
+	_, err := q.db.Exec(ctx, updateUserDailyGoal, arg.ID, arg.DailyGoal)
+	return err
+}
+
 const updateUserGoals = `-- name: UpdateUserGoals :exec
 UPDATE users SET self_band = $2, target_band = $3 WHERE id = $1
 `

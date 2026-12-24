@@ -663,6 +663,12 @@ a:hover {
   gap: 20px;
   align-items: stretch;
 }
+/* This week vs last week: one cell per metric, wraps to two columns on small screens. */
+.dash-week {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 14px 16px;
+}
 
 @media (max-width: 899px) {
   .app-sidebar {

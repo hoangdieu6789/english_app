@@ -165,7 +165,10 @@ func main() {
 	}
 	cancelSeed()
 	ieltsHandler := handler.NewIeltsHandler(ieltsQuestionService, service.NewExaminerService(graderLLM))
-	progressHandler := handler.NewProgressHandler(service.NewProgressService(repository.NewProgressRepository(pool)))
+	progressHandler := handler.NewProgressHandler(
+		service.NewProgressService(repository.NewProgressRepository(pool)),
+		service.NewWeekCompareService(repository.NewWeekCompareRepository(pool)),
+	)
 	pronunciationHandler := handler.NewPronunciationHandler(pronunciationService, ieltsQuestionService)
 	// Finish the background LLM step of attempts left pending by a restart.
 	if n, err := pronunciationService.ResumePending(context.Background()); err != nil {
@@ -258,6 +261,7 @@ func main() {
 	handler.RegisterIeltsRoutes(api, ieltsHandler, jwtAuth)
 	handler.RegisterProgressRoutes(api, progressHandler, jwtAuth)
 	handler.RegisterReviewRoutes(api, reviewHandler, jwtAuth)
+	handler.RegisterSettingsRoutes(api, handler.NewSettingsHandler(service.NewDailyGoalService(repository.NewDailyGoalRepository(pool))), jwtAuth)
 	handler.RegisterCoachRoutes(api, coachHandler, jwtAuth)
 	handler.RegisterGameRoutes(api, gameHandler, jwtAuth)
 	handler.RegisterListeningRoutes(api, listeningHandler, jwtAuth)

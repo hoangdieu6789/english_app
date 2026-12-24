@@ -16,6 +16,13 @@ export const authApi = {
   resetPassword: (token: string, password: string) => apiClient.post<void>("/auth/reset-password", { token, password }),
 };
 
+/** GET /auth/me as a shared query: the app shell, the dashboard (daily goal) and Settings read it. */
+export const meQuery = {
+  queryKey: ["me"],
+  queryFn: authApi.me,
+  retry: false,
+} as const;
+
 /** A learner-facing message for a failed login or registration. t: the translator from useI18n(). */
 export function authErrorMessage(err: unknown, action: "login" | "register" | "reset", t: (key: MessageKey) => string): string {
   if (err instanceof ApiError) {
