@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
-import { ttsSrc } from "@/lib/listening-api";
+import { stopTts, takeTtsTurn, ttsSrc } from "@/lib/listening-api";
 import { CONTRASTS, listenRounds, listenScore, orderByWeakness, sayItems, targetSoundScore, type Contrast, type ListenRound, type Sound } from "@/lib/minimal-pairs";
 import { progressQuery } from "@/lib/progress-api";
 import { scoreWord, type PhonemeScore } from "@/lib/pronunciation-api";
@@ -19,31 +19,26 @@ const MAX_WORD_SECONDS = 5;
 const GOOD = 85; // same bands as lib/score-color.ts
 const OK = 70;
 
-// One clip at a time on this page. Every new clip (or a stop) takes a new token, so a slow
-// earlier request that finishes later is dropped instead of cutting in over the newer clip.
-let clip: HTMLAudioElement | null = null;
-let clipToken = 0;
+// One clip at a time (shared with the rest of the app: lib/clip-slot.ts). Every new clip (or a
+// stop) takes a new turn, so a slow earlier request that finishes later is dropped instead of
+// cutting in over the newer clip.
 
 /** Stops the clip and the browser voice, and drops any clip still loading. */
 function stopAudio() {
-  clipToken++;
-  clip?.pause();
-  clip = null;
-  if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  stopTts();
 }
 
 /** The natural (Azure) voice; the browser voice when the backend cannot make the clip. */
 function say(word: string, slow = false) {
-  stopAudio();
-  const token = clipToken;
+  const turn = takeTtsTurn();
   const fallback = () => {
-    if (token === clipToken) speakEnglish(word, slow ? 0.55 : 0.9);
+    if (turn.current()) speakEnglish(word, slow ? 0.55 : 0.9);
   };
   ttsSrc(word, { slow })
     .then((src) => {
-      if (token !== clipToken) return;
+      if (!turn.current()) return;
       const a = new Audio(src);
-      clip = a;
+      turn.attach(a);
       a.onerror = fallback;
       return a.play();
     })
