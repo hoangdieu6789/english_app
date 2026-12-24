@@ -164,7 +164,7 @@ func main() {
 		log.Printf("ielts questions: seeded %d sets", added)
 	}
 	cancelSeed()
-	ieltsHandler := handler.NewIeltsHandler(ieltsQuestionService)
+	ieltsHandler := handler.NewIeltsHandler(ieltsQuestionService, service.NewExaminerService(graderLLM))
 	progressHandler := handler.NewProgressHandler(service.NewProgressService(repository.NewProgressRepository(pool)))
 	pronunciationHandler := handler.NewPronunciationHandler(pronunciationService, ieltsQuestionService)
 	// Finish the background LLM step of attempts left pending by a restart.
