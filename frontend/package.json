@@ -12,7 +12,7 @@
     "test:progress": "node --experimental-strip-types --no-warnings --test scripts/progress-range.test.mjs",
     "test:games": "node --experimental-strip-types --no-warnings --test scripts/games.test.mjs",
     "test:dictation": "node --experimental-strip-types --no-warnings --test scripts/dictation.test.mjs",
-    "test:audio": "node --experimental-strip-types --no-warnings --test scripts/audio-resample.test.mjs"
+    "test:audio": "node --experimental-strip-types --no-warnings --test scripts/audio-resample.test.mjs scripts/audio-gain.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",

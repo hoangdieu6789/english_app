@@ -1,3 +1,4 @@
+import { boostQuiet, trimSilence } from "@/lib/audio-gain";
 import { resample } from "@/lib/audio-resample";
 import { getLang, translate } from "@/lib/i18n";
 
@@ -13,10 +14,11 @@ const MIC_CONSTRAINTS: MediaTrackConstraints = {
   autoGainControl: true,
 };
 
-// Loudest block RMS (0–1) under which a recording counts as silent. The backend uses
-// ~300/32768 ≈ 0.009 as its speech floor; a silent mic measured ~0.0015. Sending a silent
-// recording to Azure only wastes free quota and returns "InitialSilenceTimeout".
-export const SILENT_RMS = 0.01;
+// Loudest block RMS (0–1) under which a recording counts as silent. A silent mic measured
+// ~0.0015; soft speech or a mic far away can stay under 0.01, so the limit sits just above
+// silence and quiet speech is boosted in stop() (audio-gain.ts) instead of rejected.
+// Sending a silent recording to Azure only wastes free quota and returns "InitialSilenceTimeout".
+export const SILENT_RMS = 0.004;
 
 export class SilentRecordingError extends Error {
   constructor() {
@@ -101,8 +103,9 @@ export class WavRecorder {
     }
 
     const merged = mergeFloat32(this.chunks);
-    const resampled = resample(merged, originalRate, TARGET_SAMPLE_RATE);
-    return encodeWav(resampled, TARGET_SAMPLE_RATE);
+    // Trim before boosting: see trimSilence (audio-gain.ts).
+    const speech = trimSilence(resample(merged, originalRate, TARGET_SAMPLE_RATE), TARGET_SAMPLE_RATE);
+    return encodeWav(boostQuiet(speech, TARGET_SAMPLE_RATE), TARGET_SAMPLE_RATE);
   }
 }
 
