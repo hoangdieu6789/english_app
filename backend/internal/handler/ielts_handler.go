@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"time"
 
@@ -9,22 +10,58 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/domain"
+	"englishapp/backend/internal/i18n"
 	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
 )
 
 type IeltsHandler struct {
-	svc *service.IeltsQuestionService
+	svc      *service.IeltsQuestionService
+	examiner *service.ExaminerService
 }
 
-func NewIeltsHandler(svc *service.IeltsQuestionService) *IeltsHandler {
-	return &IeltsHandler{svc: svc}
+func NewIeltsHandler(svc *service.IeltsQuestionService, examiner *service.ExaminerService) *IeltsHandler {
+	return &IeltsHandler{svc: svc, examiner: examiner}
 }
 
 func RegisterIeltsRoutes(api *echo.Group, h *IeltsHandler, jwtAuth *middleware.JWTAuth) {
 	ielts := api.Group("/ielts")
 	ielts.GET("/next", h.Next, jwtAuth.RequireAuth)
 	ielts.GET("/sets", h.List, jwtAuth.RequireAuth)
+	ielts.POST("/followup", h.Followup, jwtAuth.RequireAuth, jwtAuth.AIQuota)
+}
+
+// Followup asks the AI examiner for one question that builds on the learner's last answer.
+// Body: {taskType: part1|part3, topic, turns: [{question, answer}] (1-6), lang (optional;
+// else the request language)}. Returns {question, why, lang}.
+func (h *IeltsHandler) Followup(c echo.Context) error {
+	if _, err := requireUserID(c); err != nil {
+		return err
+	}
+	var req service.FollowupRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(i18n.FromRequest(c), i18n.MsgFollowupInvalid))
+	}
+	if !i18n.Supported(req.Lang) {
+		req.Lang = i18n.FromRequest(c)
+	}
+	// The UI shows these errors as they are, so write them in the learner's language (the
+	// detail of a 400 goes to the log).
+	lang := i18n.Normalize(req.Lang)
+	out, err := h.examiner.Followup(c.Request().Context(), req)
+	switch {
+	case err == nil:
+		return c.JSON(http.StatusOK, out)
+	case errors.Is(err, service.ErrInvalidFollowup):
+		log.Printf("examiner follow-up: %v", err)
+		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(lang, i18n.MsgFollowupInvalid))
+	case errors.Is(err, service.ErrExaminerUnavailable):
+		log.Printf("examiner follow-up: %v", err)
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgExaminerBusy))
+	default:
+		log.Printf("examiner follow-up: %v", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(lang, i18n.MsgExaminerBusy))
+	}
 }
 
 type questionSetJSON struct {
