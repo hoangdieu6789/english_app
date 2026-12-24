@@ -1,5 +1,33 @@
 import { interruptSpeech } from "@/lib/chunk-player";
-import { stopTts } from "@/lib/listening-api";
+import { markTtsDown, playTts, prefetchTts, stopTts, ttsIsDown, unlockAudio } from "@/lib/listening-api";
+import { pickEnglishVoice, splitForTts } from "@/lib/voice-pick";
+
+// Two voices:
+// - speakNatural: Azure neural voice (en-US Ava) through the backend's cached /api/tts. Sounds like
+//   a person; the first play of a new sentence waits for the clip (prefetchTts avoids that).
+// - speakEnglish / speakEnglishAsync: the browser's own voice, no backend. On a Mac it would be
+//   "Samantha" (old, robotic) unless we pick a better one, so we choose the most natural English
+//   voice the device has (Edge/Chrome online neural voices, Apple premium/enhanced voices).
+
+/** The most natural English voice the browser has (null: let the browser choose). */
+function bestVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  return pickEnglishVoice(window.speechSynthesis.getVoices());
+}
+
+// Chrome loads the voice list after the page; ask once early so it is ready on the first click.
+if (typeof window !== "undefined" && "speechSynthesis" in window) {
+  window.speechSynthesis.getVoices();
+}
+
+function utteranceFor(text: string, rate: number): SpeechSynthesisUtterance {
+  const utterance = new SpeechSynthesisUtterance(text);
+  const voice = bestVoice();
+  if (voice) utterance.voice = voice;
+  utterance.lang = voice?.lang ?? "en-US";
+  utterance.rate = rate;
+  return utterance;
+}
 
 // Browser-native TTS for "listen to the reference sentence" — no backend
 // call needed, works entirely client-side via SpeechSynthesis.
@@ -9,10 +37,7 @@ export function speakEnglish(text: string, rate = 0.9) {
   interruptSpeech(); // a chunk-by-chunk player stops instead of skipping ahead
   stopTts(); // and an Azure clip (notebook, listening, pairs) stops too: one voice at a time
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "en-US";
-  utterance.rate = rate;
-  window.speechSynthesis.speak(utterance);
+  window.speechSynthesis.speak(utteranceFor(text, rate));
 }
 
 // Chrome can lose the end event of an utterance nothing refers to (garbage collected).
@@ -26,7 +51,7 @@ export function speakEnglishAsync(text: string, rate = 0.85): Promise<void> {
     return Promise.reject(new Error("speech synthesis not available"));
   }
   return new Promise((resolve) => {
-    const utterance = new SpeechSynthesisUtterance(text);
+    const utterance = utteranceFor(text, rate);
     const words = text.split(/\s+/).filter(Boolean).length;
     const timer = setTimeout(done, 3000 + (words * 600) / rate);
     function done() {
@@ -34,8 +59,6 @@ export function speakEnglishAsync(text: string, rate = 0.85): Promise<void> {
       if (current === utterance) current = null;
       resolve();
     }
-    utterance.lang = "en-US";
-    utterance.rate = rate;
     utterance.onend = done;
     utterance.onerror = done;
     current = utterance;
@@ -46,4 +69,37 @@ export function speakEnglishAsync(text: string, rate = 0.85): Promise<void> {
 /** Stops any speech now (a pending speakEnglishAsync resolves). */
 export function stopSpeaking() {
   if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+}
+
+/**
+ * Says the text in the natural Azure voice; resolves when it has been said or was stopped.
+ * Long text is played in pieces of at most 300 characters (the backend's limit), at sentence ends.
+ * If the backend can't make the clip (offline, TTS turned off), the browser voice says it instead.
+ * own: called by a player that owns the speech queue (chunk practice): its clips don't stop it.
+ * Call it straight from a click handler (it unlocks audio for iOS before anything async).
+ */
+export async function speakNatural(text: string, opts: { slow?: boolean; own?: boolean } = {}): Promise<void> {
+  unlockAudio();
+  const pieces = splitForTts(text);
+  const browserVoice = async (rest: string[]) => {
+    if (!opts.own) {
+      interruptSpeech();
+      stopTts();
+    }
+    await speakEnglishAsync(rest.join(" "), opts.slow ? 0.7 : 0.9).catch(() => {});
+  };
+  if (ttsIsDown()) return browserVoice(pieces);
+  for (let i = 0; i < pieces.length; i++) {
+    if (i + 1 < pieces.length) prefetchTts([pieces[i + 1]], { slow: opts.slow }); // no gap between pieces
+    let finished: boolean;
+    try {
+      finished = await playTts(pieces[i], { slow: opts.slow, keepOwner: opts.own || i > 0 });
+    } catch (e) {
+      // The clip could not be made (remember it for a minute) or not played (e.g. the browser
+      // blocked sound): say the rest with the browser voice.
+      if (!(e instanceof DOMException && e.name === "NotAllowedError")) markTtsDown();
+      return browserVoice(pieces.slice(i));
+    }
+    if (!finished) return; // stopped, or someone else started speaking
+  }
 }

@@ -5,7 +5,9 @@ import Link from "next/link";
 import { claimSpeech, playChunks, releaseSpeech, type ChunkStep } from "@/lib/chunk-player";
 import { repeatGapMs, thoughtGroups } from "@/lib/chunking";
 import { useI18n } from "@/lib/i18n";
-import { speakEnglishAsync, stopSpeaking } from "@/lib/text-to-speech";
+import { prefetchTts, stopTts } from "@/lib/listening-api";
+import { speakNatural, stopSpeaking } from "@/lib/text-to-speech";
+import { splitForTts } from "@/lib/voice-pick";
 import { Icon } from "@/components/icon";
 
 // Show the / marks between thought groups: one setting per device, on by default.
@@ -78,6 +80,7 @@ export function ChunkedText({
       if (stopRef.current) {
         stopRef.current();
         stopSpeaking();
+        stopTts();
       }
     },
     [groupsKey],
@@ -85,13 +88,24 @@ export function ChunkedText({
 
   function start() {
     stopRef.current?.();
-    // Own the page's one speech queue: another player or a "Listen" button stops this one
-    // (and starting this one stops them).
+    // Stop any other voice first (an Azure clip from "Listen"), THEN own the page's one speech
+    // queue: another player or a "Listen" button stops this one (and starting this one stops them).
+    stopTts();
+    stopSpeaking();
     const mine = () => stopRef.current?.();
     claimSpeech(mine);
-    stopSpeaking();
+    // Load clips a little ahead, not all at once (a long IELTS answer has 20-50 chunks; Azure's
+    // free tier takes 20 requests a minute): the first three by the time chunk 1 plays, then the
+    // chunk two ahead each time one starts; the whole text when the last chunk starts.
+    const whole = splitForTts(groups.join(" "));
+    prefetchTts(groups.slice(0, 2));
+    let n = 0; // index of each speak call (indexOf would find the first of two equal groups)
     stopRef.current = playChunks(groups, {
-      speak: (g) => speakEnglishAsync(g),
+      speak: (g) => {
+        const i = n++;
+        if (i < groups.length) prefetchTts(i + 2 < groups.length ? [groups[i + 2]] : i === groups.length - 1 ? whole : []);
+        return speakNatural(g, { own: true });
+      },
       wait,
       gapMs: repeatGapMs,
       onStep: (s) => {
@@ -107,6 +121,7 @@ export function ChunkedText({
   function stop() {
     stopRef.current?.();
     stopSpeaking();
+    stopTts();
   }
 
   const playing = step !== null;

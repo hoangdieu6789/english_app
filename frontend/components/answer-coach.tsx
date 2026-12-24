@@ -7,13 +7,13 @@ import { useI18n } from "@/lib/i18n";
 import { saveToNotebook } from "@/lib/listening-api";
 import { canSavePhrase, sentenceWith } from "@/lib/save-phrase";
 import { fetchSampleAnswer, improveAnswer, type ImprovedAnswer, type SampleAnswer } from "@/lib/pronunciation-api";
-import { speakEnglish } from "@/lib/text-to-speech";
+import { speakNatural } from "@/lib/text-to-speech";
 import { Icon } from "@/components/icon";
 
 function Listen({ text }: { text: string }) {
   const { t } = useI18n();
   return (
-    <button className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => speakEnglish(text)}>
+    <button className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => void speakNatural(text)}>
       <Icon name="listen" />
       <span>{t("common.listen")}</span>
     </button>
