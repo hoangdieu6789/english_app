@@ -5,19 +5,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChunkedText } from "@/components/chunked-text";
 import { useI18n } from "@/lib/i18n";
 import { saveToNotebook } from "@/lib/listening-api";
+import { canSavePhrase } from "@/lib/save-phrase";
 import { fetchSampleAnswer, improveAnswer, type ImprovedAnswer, type SampleAnswer } from "@/lib/pronunciation-api";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon } from "@/components/icon";
-
-// The notebook keeps words and short phrases (backend NormalizeSaved: up to 6 words, 60 letters,
-// only letters, digits, spaces and ' ’ - , . inside). Phrases it would reject get no button.
-const MAX_SAVE_WORDS = 6;
-const MAX_SAVE_CHARS = 60;
-
-function canSave(phrase: string): boolean {
-  const s = phrase.trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-  return s !== "" && s.length <= MAX_SAVE_CHARS && s.split(/\s+/).length <= MAX_SAVE_WORDS && /^[\p{L}\p{N} '’\-,.]+$/u.test(s);
-}
 
 function Listen({ text }: { text: string }) {
   const { t } = useI18n();
@@ -41,7 +32,7 @@ function SavePhrase({ phrase, context }: { phrase: string; context: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
-  if (!canSave(phrase)) return null;
+  if (!canSavePhrase(phrase)) return null;
 
   async function save() {
     setState("saving");

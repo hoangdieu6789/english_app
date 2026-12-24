@@ -71,7 +71,8 @@ export function ChunkedText({
   const [step, setStep] = useState<ChunkStep | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
 
-  // Leaving the page (or new text) stops the practice and the voice.
+  // Leaving the page (or new text / new groups) stops the practice and the voice.
+  const groupsKey = groups.join("|");
   useEffect(
     () => () => {
       if (stopRef.current) {
@@ -79,7 +80,7 @@ export function ChunkedText({
         stopSpeaking();
       }
     },
-    [text],
+    [groupsKey],
   );
 
   function start() {

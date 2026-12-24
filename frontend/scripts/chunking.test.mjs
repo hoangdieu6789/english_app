@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { repeatGapMs, thoughtGroups } from "../lib/chunking.ts";
 import { claimSpeech, interruptSpeech, playChunks, releaseSpeech } from "../lib/chunk-player.ts";
+import { canSavePhrase } from "../lib/save-phrase.ts";
 
 const groups = (s) => thoughtGroups(s).join(" / ");
 
@@ -35,6 +36,19 @@ test("abbreviations do not end a group; a preposition stays with its noun", () =
   assert.ok(!byAuthor.some((g) => / by$/.test(g)), byAuthor.join(" | "));
   const allTime = thoughtGroups("People should spend more time with their families instead of working all the time.");
   assert.ok(!allTime.some((g) => / all$/.test(g)), allTime.join(" | "));
+});
+
+test("a sentence that ends with an abbreviation or initials still ends its group", () => {
+  assert.equal(groups("I visited the U.S. It was amazing."), "I visited the U.S. / It was amazing.");
+  assert.equal(groups("We had dinner at 7 p.m. Then we went home."), "We had dinner at 7 p.m. / Then we went home.");
+  assert.ok(!thoughtGroups("I talked to Dr. Brown about it.").some((g) => g.endsWith("Dr.")));
+});
+
+test("save button only for phrases the backend notebook accepts", () => {
+  // Go trims anything but letters/digits at the ends first, so "½ an hour" -> "an hour", "what?!" -> "what".
+  for (const ok of ["to be honest", "I'm not a big fan of", "it depends on...", "  well-known  ", "I’d say", "in 2020", "½ an hour", "what?!"]) assert.ok(canSavePhrase(ok), ok);
+  for (const no of ["", "2020", "1,000", "an hour ½ later", "sb/sth", "be keen on (doing)", "one two three four five six seven", "x".repeat(61)])
+    assert.ok(!canSavePhrase(no), no);
 });
 
 test("a long run with no phrase start still breaks (hard limit)", () => {

@@ -26,8 +26,10 @@ const NO_BREAK_AFTER = new Set([
   "so", "too", "quite", "more", "most", "some", "any", "no", "every", "each", "lots", "lot", "kind", "sort",
   "than", "as", "rather", "not", "will", "would", "can", "could", "should", "must", "might", "may",
 ]);
-// A full stop after these does not end a group ("Mr. Smith", "7 p.m. in the park", "e.g. novels").
+// A full stop after these does not end a group ("Mr. Smith", "7 p.m. in the park", "e.g. novels"),
+// unless a new sentence starts after it (a capital letter). Titles are always followed by a name.
 const ABBREVIATIONS = new Set(["mr", "mrs", "ms", "dr", "st", "prof", "vs", "approx", "e.g", "i.e", "a.m", "p.m"]);
+const TITLES = new Set(["mr", "mrs", "ms", "dr", "st", "prof"]);
 // When a group is too long it may only break before a word that starts a phrase.
 const PHRASE_STARTS = new Set([
   ...PREPOSITIONS, "the", "a", "an", "my", "your", "his", "her", "our", "their", "to", "and", "but", "or",
@@ -50,12 +52,15 @@ function bare(word: string): string {
 }
 
 /** Punctuation at the end of the word closes its group, except the dot of an abbreviation
- * ("Mr.", "p.m.") or of initials ("U.S."). */
-function endsGroup(word: string): boolean {
+ * ("Mr.", "p.m.") or of initials ("U.S.") inside a sentence. `next` is the following word
+ * ("" at the end): a capital there means a new sentence, so the dot ends the group after all. */
+function endsGroup(word: string, next = ""): boolean {
   if (!ENDS_GROUP.test(word)) return false;
   if (!word.endsWith(".")) return true;
   const b = bare(word);
-  return !(ABBREVIATIONS.has(b) || /^[a-z](\.[a-z])+$/.test(b));
+  const abbreviation = ABBREVIATIONS.has(b) || /^[a-z](\.[a-z])+$/.test(b);
+  if (!abbreviation) return true;
+  return !TITLES.has(b) && /^["“(]?[A-Z]/.test(next);
 }
 
 /** Splits text into thought groups. Joining the groups with spaces gives the text back
@@ -84,7 +89,7 @@ export function thoughtGroups(text: string): string[] {
       if (clause || prep || ing || tooLong) close();
     }
     cur.push(w);
-    if (endsGroup(w)) close();
+    if (endsGroup(w, words[i + 1])) close();
   }
   close();
   return mergeLoneWords(groups).map((g) => g.join(" "));
@@ -96,9 +101,10 @@ function mergeLoneWords(groups: string[][]): string[][] {
   const out: string[][] = [];
   for (const g of groups) {
     const prev = out[out.length - 1];
-    if (prev && g.length === 1 && !endsGroup(prev[prev.length - 1]) && !endsGroup(g[0])) {
+    // "X": a group that was closed after an abbreviation was closed because a sentence started.
+    if (prev && g.length === 1 && !endsGroup(prev[prev.length - 1], "X") && !endsGroup(g[0], "X")) {
       prev.push(g[0]);
-    } else if (prev && prev.length === 1 && !endsGroup(prev[0])) {
+    } else if (prev && prev.length === 1 && !endsGroup(prev[0], "X")) {
       out[out.length - 1] = [...prev, ...g];
     } else out.push([...g]);
   }
