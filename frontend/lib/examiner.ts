@@ -23,7 +23,9 @@ export function canAskFollowup(part: string, thread: FollowupTurn[], transcript:
 
 // The turns sent to the backend: the thread plus the question on screen and its transcript.
 export function followupTurns(thread: FollowupTurn[], question: string, transcript: string): FollowupTurn[] {
-  const turns = [...thread, { question: question.trim(), answer: transcript.trim().slice(0, MAX_ANSWER_CHARS) }];
+  // Cut by code point (not UTF-16 unit) so an emoji is never split in half.
+  const answer = Array.from(transcript.trim()).slice(0, MAX_ANSWER_CHARS).join("");
+  const turns = [...thread, { question: question.trim(), answer }];
   return turns.slice(-MAX_FOLLOWUP_TURNS);
 }
 

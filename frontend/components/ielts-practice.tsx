@@ -193,9 +193,11 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   }
 
   // A new set (from the query or a redo) or another part: a reply in flight is for the old one.
+  // Leaving the page (unmount) also drops it.
   const setId = set?.id;
   useEffect(() => {
     askGuard.cancel();
+    return () => askGuard.cancel();
   }, [askGuard, part, setId]);
 
   // Ask the AI examiner for a question that builds on the answer on screen.
