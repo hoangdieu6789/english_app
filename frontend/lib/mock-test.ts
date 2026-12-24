@@ -137,7 +137,7 @@ export type MockAnswer = { part: MockPart; bands: Bands };
 
 export type BandSummary = {
   band: number | null; // rounded; null: no graded answer
-  mean: number | null; // the mean before rounding
+  mean: number | null; // the mean of the rounded criterion bands, before the last rounding
   criteria: Record<CriterionId, { band: number | null; mean: number | null; answers: number }>;
   missing: CriterionId[]; // criteria no answer has (the band is then from fewer than four)
   answers: number; // answers with at least one band
@@ -145,13 +145,15 @@ export type BandSummary = {
 
 /**
  * The estimated band of a set of answers: for each criterion the mean over the answers that
- * have it, then the mean of those criterion means, rounded with roundBand. Answers that were
- * skipped, failed or are still grading have no bands and are left out; no graded answer = no band.
+ * have it, rounded with roundBand (the criterion band the report shows); then the mean of those
+ * shown criterion bands, rounded with roundBand again, so the numbers on screen agree with the
+ * rule. Answers that were skipped, failed or are still grading have no bands and are left out;
+ * no graded answer = no band.
  */
 export function summarizeBands(answers: MockAnswer[]): BandSummary {
   const graded = answers.filter((a) => CRITERIA.some((id) => isBand(a.bands[id])));
   const criteria = {} as BandSummary["criteria"];
-  const means: number[] = [];
+  const shown: number[] = [];
   const missing: CriterionId[] = [];
   for (const id of CRITERIA) {
     const vals = graded.map((a) => a.bands[id]).filter(isBand);
@@ -161,10 +163,11 @@ export function summarizeBands(answers: MockAnswer[]): BandSummary {
       continue;
     }
     const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
-    criteria[id] = { band: roundBand(mean), mean, answers: vals.length };
-    means.push(mean);
+    const band = roundBand(mean);
+    criteria[id] = { band, mean, answers: vals.length };
+    shown.push(band);
   }
-  const mean = means.length ? means.reduce((s, v) => s + v, 0) / means.length : null;
+  const mean = shown.length ? shown.reduce((s, v) => s + v, 0) / shown.length : null;
   return { band: mean == null ? null : roundBand(mean), mean, criteria, missing: mean == null ? [] : missing, answers: graded.length };
 }
 

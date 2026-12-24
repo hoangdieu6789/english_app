@@ -53,7 +53,7 @@ test("criterion bands: the three LLM criteria and an assessed Pronunciation", ()
   assert.deepEqual(criterionBands(null), {});
 });
 
-test("overall: mean of the four criterion means, rounded", () => {
+test("overall: mean of the four shown (rounded) criterion bands, rounded", () => {
   const s = summarizeBands([
     { part: "part1", bands: { fluency_coherence: 6, lexical_resource: 6, grammatical_range_accuracy: 5, pronunciation: 6 } },
     { part: "part1", bands: { fluency_coherence: 7, lexical_resource: 6, grammatical_range_accuracy: 6, pronunciation: 7 } },
@@ -65,6 +65,34 @@ test("overall: mean of the four criterion means, rounded", () => {
   assert.equal(s.band, 6);
   assert.equal(s.answers, 2);
   assert.deepEqual(s.missing, []);
+});
+
+const CRITERIA_MEANS = (s) => ["fluency_coherence", "lexical_resource", "grammatical_range_accuracy", "pronunciation"].map((id) => Math.round(s.criteria[id].mean * 1000) / 1000);
+const CRITERIA_BANDS = (s) => ["fluency_coherence", "lexical_resource", "grammatical_range_accuracy", "pronunciation"].map((id) => s.criteria[id].band);
+
+test("the overall band comes from the shown criterion bands, not the raw means", () => {
+  // Raw criterion means 6.2, 6.2, 6.2, 6.7 would give 6.325 -> 6.5. The report shows the
+  // criteria as 6.0, 6.0, 6.0, 6.5; their mean is 6.125 -> 6.0, which is what must show.
+  const answers = [
+    { part: "part1", bands: { fluency_coherence: 6, lexical_resource: 6, grammatical_range_accuracy: 6, pronunciation: 6.5 } },
+    { part: "part1", bands: { fluency_coherence: 6, lexical_resource: 6, grammatical_range_accuracy: 6, pronunciation: 7 } },
+    { part: "part1", bands: { fluency_coherence: 6, lexical_resource: 6, grammatical_range_accuracy: 6, pronunciation: 6.5 } },
+    { part: "part1", bands: { fluency_coherence: 6, lexical_resource: 6, grammatical_range_accuracy: 6, pronunciation: 7 } },
+    { part: "part1", bands: { fluency_coherence: 7, lexical_resource: 7, grammatical_range_accuracy: 7, pronunciation: 6.5 } },
+  ];
+  const s = summarizeBands(answers);
+  assert.deepEqual(CRITERIA_MEANS(s), [6.2, 6.2, 6.2, 6.7]);
+  assert.deepEqual(CRITERIA_BANDS(s), [6, 6, 6, 6.5]);
+  assert.equal(s.mean, 6.125);
+  assert.equal(s.band, 6);
+  // the other way: shown 6.5, 6.5, 6.5, 6 (raw 6.3, 6.3, 6.3, 6.2 = 6.275 -> 6.5) -> 6.375 -> 6.5
+  const t = summarizeBands([{ part: "part3", bands: { fluency_coherence: 6.3, lexical_resource: 6.3, grammatical_range_accuracy: 6.3, pronunciation: 6.2 } }]);
+  assert.deepEqual(CRITERIA_BANDS(t), [6.5, 6.5, 6.5, 6]);
+  assert.equal(t.band, 6.5);
+  // shown 6, 6, 6, 7 -> 6.25 -> 6.5 (raw 6.2, 6.2, 6.2, 6.8 = 6.35 -> 6.5 as well)
+  const u = summarizeBands([{ part: "part3", bands: { fluency_coherence: 6.2, lexical_resource: 6.2, grammatical_range_accuracy: 6.2, pronunciation: 6.8 } }]);
+  assert.equal(u.mean, 6.25);
+  assert.equal(u.band, 6.5);
 });
 
 test("criterion means ending in .25 / .75 round up", () => {
