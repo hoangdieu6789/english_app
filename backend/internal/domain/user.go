@@ -15,6 +15,7 @@ type User struct {
 	SelfBand     *float32 // learner's own estimate of their band (until measured)
 	TargetBand   *float32
 	Lang         string // the learner's language (internal/i18n): UI, AI feedback, meanings
+	DailyGoal    int    // recorded answers per day for the dashboard ring (5–50; 0 = not loaded, use the default)
 	CreatedAt    time.Time
 }
 

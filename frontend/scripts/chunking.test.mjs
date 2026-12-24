@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { repeatGapMs, thoughtGroups } from "../lib/chunking.ts";
 import { claimSpeech, interruptSpeech, playChunks, releaseSpeech } from "../lib/chunk-player.ts";
-import { canSavePhrase } from "../lib/save-phrase.ts";
+import { canSavePhrase, sentenceWith } from "../lib/save-phrase.ts";
 
 const groups = (s) => thoughtGroups(s).join(" / ");
 
@@ -155,4 +155,14 @@ test("player: a speech error ends the run", async () => {
   playChunks(["a b", "c d"], deps);
   for (let i = 0; i < 10; i++) await tick();
   assert.deepEqual(log, ["listen:0", "end"]);
+});
+
+test("sentenceWith: the sentence holding a saved phrase is its context", () => {
+  const answer = "I live in Hanoi. To be honest, I’m not a big fan of crowded places! But it depends on the day.";
+  assert.equal(sentenceWith(answer, "I'm not a big fan of"), "To be honest, I’m not a big fan of crowded places!");
+  assert.equal(sentenceWith(answer, "it depends on..."), "But it depends on the day.");
+  // an upgrade from the coach often ends with a comma or full stop
+  assert.equal(sentenceWith(answer, "To be honest,"), "To be honest, I’m not a big fan of crowded places!");
+  assert.equal(sentenceWith(answer, "in the countryside"), "");
+  assert.equal(sentenceWith(answer, "..."), "");
 });

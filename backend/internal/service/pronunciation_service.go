@@ -53,6 +53,7 @@ func (s *PronunciationService) Get(ctx context.Context, id, userID uuid.UUID) (*
 	a, err := s.repo.Get(ctx, id, userID)
 	if a != nil {
 		FillWordPhonemes(a)
+		s.grader.FillFluency(a)
 	}
 	return a, err
 }
@@ -177,6 +178,7 @@ func (s *PronunciationService) SubmitAttempt(ctx context.Context, userID uuid.UU
 	if s.reviews != nil {
 		s.reviews.AddFromAttempt(ctx, userID, saved.WordScores)
 	}
+	s.grader.FillFluency(saved)
 	if pending {
 		s.gradeInBackground(saved.ID, in, st)
 	}

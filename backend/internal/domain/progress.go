@@ -67,3 +67,20 @@ type WordStats struct {
 	Score float32 // average Azure accuracy for the word
 	Times int
 }
+
+// WeekCompare is this week so far against the same span of last week (Monday 00:00 to the
+// same weekday and time), in the learner's time zone.
+type WeekCompare struct {
+	ThisStart time.Time // this Monday (a date in the learner's time zone)
+	LastStart time.Time // last Monday
+	This      WeekTotals
+	Last      WeekTotals
+}
+
+type WeekTotals struct {
+	Attempts        int
+	SpeakingSeconds int     // estimated: end of the last word Azure heard, summed over attempts
+	Accuracy        float32 // average Azure accuracy (0–100); 0 when no attempt
+	Band            float32 // average overall IELTS band; 0 when no banded attempt
+	Banded          int
+}

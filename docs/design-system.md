@@ -59,6 +59,10 @@ component: use `var(--text-*)`.
 - Cards: 16px radius, thick bottom edge `--ds-depth` (6px), crisp in light mode.
 - Buttons: 48px tall (44px small), edge `--ds-primary-edge`, press down on click.
 - Phones (< 900px): bottom tab bar, account menu in the top bar, grids become one column.
+  The tab bar holds at most five pages plus "More" (`phone: false` in `NAV_ITEMS`, `lib/nav.ts`;
+  `components/app-shell.tsx`): six columns keep every label readable at 320px in English and Vietnamese.
+  Tab labels (`nav.short.*`) are at most 7 letters (`SHORT_LABEL_MAX`, checked by `npm run test:nav`),
+  so they also fit at 360px with a 112.5% root font. The rest sit in the "More" list (a disclosure, phones only).
 - Logo and tab icon: the David Studio bolt (the same `favicon.ico`, `icon.svg`, `apple-icon.png`,
   `icon-192/512.png` as the hub and vim-practice; copy them from `david_studio/apps/hub`, never
   redraw). `BoltMark` in `components/brand.tsx` draws the same mark from `--ds-logo-*` tokens, the

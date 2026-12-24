@@ -1,5 +1,7 @@
 import { apiFetch, errorFrom } from "./http";
 import { getLang, translate, type MessageKey } from "@/lib/i18n";
+import { createClipSlot, type ClipTurn } from "./clip-slot";
+import { interruptSpeech } from "./chunk-player";
 import { resolveAudioUrl, type WordScore } from "./pronunciation-api";
 
 // Listening lessons, dictation, text to speech and the word notebook (backend: /api/lessons,
@@ -146,19 +148,43 @@ export function ttsSrc(text: string, opts: { slow?: boolean; voice?: string } = 
   return p;
 }
 
-let ttsPlayer: HTMLAudioElement | null = null;
+// One voice at a time in the whole app (lib/clip-slot.ts): a stop also cancels the browser voice
+// and stops a chunk-by-chunk player (so it stops instead of skipping to its next chunk).
+const ttsClips = createClipSlot<HTMLAudioElement>(() => {
+  interruptSpeech();
+  if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+});
 
-/** Plays a clip (stops the one playing). Resolves when it ends or is stopped. */
+/** Stops the clip and the browser voice now, and drops any clip still loading. Returns a new
+ * turn: check turn.current() before playing a clip that loaded later, and turn.attach() it. */
+export function takeTtsTurn(): ClipTurn<HTMLAudioElement> {
+  return ttsClips.take();
+}
+
+/** Stops the clip and the browser voice; clips still loading will not play. */
+export function stopTts(): void {
+  ttsClips.stop();
+}
+
+/** Plays a clip (stops the one playing at once). Resolves when it ends or is stopped, and
+ * also when a newer request takes over before it plays (the newest request wins). */
 export async function playTts(text: string, opts: { slow?: boolean; voice?: string } = {}): Promise<void> {
-  const src = await ttsSrc(text, opts);
-  ttsPlayer?.pause();
+  const turn = takeTtsTurn();
+  let src: string;
+  try {
+    src = await ttsSrc(text, opts);
+  } catch (e) {
+    if (!turn.current()) return;
+    throw e;
+  }
+  if (!turn.current()) return;
   const a = new Audio(src);
-  ttsPlayer = a;
+  turn.attach(a);
   await new Promise<void>((resolve, reject) => {
     a.onended = () => resolve();
     a.onpause = () => resolve();
-    a.onerror = () => reject(new Error(t("listen.err.tts")));
-    a.play().catch(reject);
+    a.onerror = () => (turn.current() ? reject(new Error(t("listen.err.tts"))) : resolve());
+    a.play().catch((e) => (turn.current() ? reject(e) : resolve()));
   });
 }
 

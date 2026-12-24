@@ -79,6 +79,22 @@ func (r *userRepository) UpdateLang(ctx context.Context, id uuid.UUID, lang stri
 	return r.q.UpdateUserLang(ctx, sqlcgen.UpdateUserLangParams{ID: id, Lang: lang})
 }
 
+// DailyGoalRepository saves the learner's daily goal. It is apart from UserRepository so the
+// user fakes in tests need not implement it; userRepository implements both.
+type DailyGoalRepository interface {
+	UpdateDailyGoal(ctx context.Context, id uuid.UUID, goal int) error
+}
+
+// NewDailyGoalRepository returns the users table as a DailyGoalRepository.
+func NewDailyGoalRepository(pool *pgxpool.Pool) DailyGoalRepository {
+	return &userRepository{q: sqlcgen.New(pool)}
+}
+
+// UpdateDailyGoal sets users.daily_goal (the column has a CHECK for 5–50).
+func (r *userRepository) UpdateDailyGoal(ctx context.Context, id uuid.UUID, goal int) error {
+	return r.q.UpdateUserDailyGoal(ctx, sqlcgen.UpdateUserDailyGoalParams{ID: id, DailyGoal: int32(goal)})
+}
+
 func (r *userRepository) UpdateGoals(ctx context.Context, id uuid.UUID, selfBand, targetBand *float32) error {
 	return r.q.UpdateUserGoals(ctx, sqlcgen.UpdateUserGoalsParams{ID: id, SelfBand: float4(selfBand), TargetBand: float4(targetBand)})
 }
@@ -110,5 +126,6 @@ func toDomainUser(row sqlcgen.User) *domain.User {
 		u.TargetBand = &row.TargetBand.Float32
 	}
 	u.Lang = row.Lang
+	u.DailyGoal = int(row.DailyGoal)
 	return u
 }

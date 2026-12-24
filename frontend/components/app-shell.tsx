@@ -7,30 +7,14 @@ import { useQuery } from "@tanstack/react-query";
 import { APP_NAME } from "@/lib/brand";
 import { progressQuery } from "@/lib/progress-api";
 import { reviewQuery } from "@/lib/review-api";
-import { authApi } from "@/lib/auth-api";
+import { meQuery } from "@/lib/auth-api";
 import { useSessionStore } from "@/lib/session-store";
 import { useLogout } from "@/lib/use-logout";
 import { setThemeMode, useResolvedDark } from "@/lib/theme";
 import { Brand } from "@/components/brand";
-import { Icon, type IconName } from "@/components/icon";
+import { Icon } from "@/components/icon";
 import { isLang, useI18n } from "@/lib/i18n";
-
-type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking";
-
-const NAV_ITEMS: { key: PageKey; href: string; icon: IconName }[] = [
-  { key: "dashboard", href: "/dashboard", icon: "home" },
-  { key: "practice", href: "/practice", icon: "practice" },
-  { key: "listen", href: "/listen", icon: "headphones" },
-  { key: "history", href: "/history", icon: "history" },
-  { key: "review", href: "/review", icon: "review" },
-  { key: "games", href: "/games", icon: "games" },
-  { key: "progress", href: "/progress", icon: "progress" },
-];
-// Pages not in the main nav: the account menu (settings) and links inside pages (chunking guide).
-const OTHER_PAGES: { key: PageKey; href: string }[] = [
-  { key: "settings", href: "/settings" },
-  { key: "chunking", href: "/chunking" },
-];
+import { NAV_ITEMS, OTHER_PAGES, PHONE_MORE, PHONE_QUERY, PHONE_TABS } from "@/lib/nav";
 
 function initials(email: string) {
   return email.split("@")[0].slice(0, 2).toUpperCase();
@@ -84,23 +68,28 @@ function Avatar({ email }: { email: string }) {
   );
 }
 
-/** Closes a pop-up on a click outside `ref` or on Escape. */
-function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>) {
+/**
+ * Closes a pop-up on a tap/click outside `ref` or on Escape. pointerdown, not mousedown: iOS Safari
+ * sends no mousedown for a tap on a non-clickable area. onEscape: e.g. focus back on the opener.
+ */
+function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>, onEscape?: () => void) {
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key !== "Escape") return;
+      close();
+      onEscape?.();
     };
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, close, ref]);
+  }, [open, close, ref, onEscape]);
 }
 
 function AccountMenu({ placement, onClose }: { placement: "up" | "down"; onClose: () => void }) {
@@ -143,18 +132,28 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const user = useSessionStore((s) => s.user);
   const setUser = useSessionStore((s) => s.setUser);
   const { t, lang, setLang } = useI18n();
-  const [menu, setMenu] = useState<"" | "up" | "down">("");
+  const [menu, setMenu] = useState<"" | "up" | "down" | "more">("");
   const sideRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
   const closeMenu = () => setMenu("");
   useDismiss(menu === "up", closeMenu, sideRef);
   useDismiss(menu === "down", closeMenu, topRef);
+  useDismiss(menu === "more", closeMenu, moreRef, () => moreBtnRef.current?.focus());
+  // The More menu belongs to the phone tab bar: close it when the window grows past phone width
+  // (globals.css also hides it there, so it never floats over the desktop layout).
+  useEffect(() => {
+    if (menu !== "more") return;
+    const mq = window.matchMedia(PHONE_QUERY);
+    const onChange = () => {
+      if (!mq.matches) setMenu("");
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [menu]);
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["me"],
-    queryFn: authApi.me,
-    retry: false,
-  });
+  const { data, isLoading, isError } = useQuery(meQuery);
   // Real streak from the learner's attempts (same request as the Progress page).
   const progress = useQuery({ ...progressQuery, enabled: !!data });
   const streak = progress.data?.streak ?? 0;
@@ -307,19 +306,49 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
         </main>
       </div>
 
-      <nav className="app-bottomnav" aria-label={t("nav.menu")}>
-        {NAV_ITEMS.map((item) => {
-          const active = item.key === page;
-          return (
-            <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined} aria-label={t(`nav.${item.key}`)}>
-              <Icon name={item.icon} size="md" />
-              {/* Short labels: seven tabs share a phone's width. */}
-              <span aria-hidden>{t(`nav.short.${item.key}`)}</span>
-              {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} small />}
-            </Link>
-          );
-        })}
-      </nav>
+      <div ref={moreRef}>
+        <nav className="app-bottomnav" aria-label={t("nav.menu")}>
+          {PHONE_TABS.map((item) => {
+            const active = item.key === page;
+            return (
+              // The accessible name is the visible short label (WCAG 2.5.3, voice control: "click Stats");
+              // the full name is the tooltip / description.
+              <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined} title={t(`nav.${item.key}`)}>
+                <Icon name={item.icon} size="md" />
+                {/* Short labels (at most SHORT_LABEL_MAX letters, lib/nav.ts): six tabs share a phone's width. */}
+                <span className="app-tab-label">{t(`nav.short.${item.key}`)}</span>
+                {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} small />}
+              </Link>
+            );
+          })}
+          <button
+            ref={moreBtnRef}
+            type="button"
+            aria-expanded={menu === "more"}
+            aria-controls="more-menu"
+            title={t("nav.more")}
+            data-active={PHONE_MORE.some((i) => i.key === page) || undefined}
+            onClick={() => setMenu(menu === "more" ? "" : "more")}
+          >
+            <Icon name={menu === "more" ? "close" : "more"} size="md" />
+            <span className="app-tab-label">{t("nav.short.more")}</span>
+          </button>
+        </nav>
+        {menu === "more" && (
+          // A plain disclosure (button with aria-expanded + a list of links), not role="menu":
+          // Tab moves through the links, so no arrow-key handling is needed.
+          <ul id="more-menu" className="app-menu app-menu-more" aria-label={t("nav.more")}>
+            {PHONE_MORE.map((item) => (
+              <li key={item.key}>
+                <Link href={item.href} className="navitem" aria-current={item.key === page ? "page" : undefined} onClick={closeMenu}>
+                  <Icon name={item.icon} size="md" />
+                  <span>{t(`nav.${item.key}`)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

@@ -122,3 +122,33 @@ WHERE a.user_id = sqlc.arg(user_id) AND a.created_at > now() - interval '30 days
 GROUP BY 1
 ORDER BY 3 DESC, 2
 LIMIT sqlc.arg(max_rows);
+
+-- name: ProgressWeekCompare :one
+-- This week so far against the same span of last week, in one pass over both spans
+-- (index idx_pronunciation_attempts_user_created on user_id, created_at). The service sets
+-- the bounds in the learner's time zone: last_start = last Monday 00:00, this_start = this
+-- Monday 00:00, last_end = the same moment one week ago. Speaking time is the estimate of
+-- ProgressSpeakingSecondsToday (end of the last word Azure heard in each attempt).
+SELECT
+  count(*) FILTER (WHERE a.created_at >= sqlc.arg(this_start)::timestamptz)::int AS this_attempts,
+  count(*) FILTER (WHERE a.created_at < sqlc.arg(this_start)::timestamptz)::int AS last_attempts,
+  (COALESCE(sum(s.ms) FILTER (WHERE a.created_at >= sqlc.arg(this_start)::timestamptz), 0) / 1000)::int AS this_seconds,
+  (COALESCE(sum(s.ms) FILTER (WHERE a.created_at < sqlc.arg(this_start)::timestamptz), 0) / 1000)::int AS last_seconds,
+  COALESCE(avg(a.overall_score) FILTER (WHERE a.created_at >= sqlc.arg(this_start)::timestamptz), 0)::real AS this_accuracy,
+  COALESCE(avg(a.overall_score) FILTER (WHERE a.created_at < sqlc.arg(this_start)::timestamptz), 0)::real AS last_accuracy,
+  COALESCE(avg(a.rubric_score) FILTER (WHERE a.created_at >= sqlc.arg(this_start)::timestamptz AND b.banded), 0)::real AS this_band,
+  COALESCE(avg(a.rubric_score) FILTER (WHERE a.created_at < sqlc.arg(this_start)::timestamptz AND b.banded), 0)::real AS last_band,
+  count(*) FILTER (WHERE a.created_at >= sqlc.arg(this_start)::timestamptz AND b.banded)::int AS this_banded,
+  count(*) FILTER (WHERE a.created_at < sqlc.arg(this_start)::timestamptz AND b.banded)::int AS last_banded
+FROM pronunciation_attempts a
+CROSS JOIN LATERAL (
+  SELECT (a.task_type <> 'shadowing' AND a.rubric_version LIKE '2.%' AND a.rubric_score > 0) IS TRUE AS banded
+) b
+LEFT JOIN LATERAL (
+  SELECT max((w->>'offsetMs')::bigint + (w->>'durationMs')::bigint) AS ms
+  FROM jsonb_array_elements(a.word_scores) w
+  WHERE w ? 'offsetMs' AND w ? 'durationMs'
+) s ON true
+WHERE a.user_id = sqlc.arg(user_id)
+  AND a.created_at >= sqlc.arg(last_start)::timestamptz
+  AND (a.created_at >= sqlc.arg(this_start)::timestamptz OR a.created_at < sqlc.arg(last_end)::timestamptz);

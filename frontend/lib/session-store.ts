@@ -6,6 +6,7 @@ export type SessionUser = {
   selfBand?: number | null; // the learner's own estimate (onboarding)
   targetBand?: number | null;
   lang?: string; // the learner's language saved on the server
+  dailyGoal?: number; // recorded answers per day (5–50), lib/daily-goal.ts
 };
 
 type SessionState = {

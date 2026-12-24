@@ -102,6 +102,8 @@ const (
 	MsgAIDailyLimit    = "ai_daily_limit" // %d: the daily limit
 	MsgTooManyRequests = "too_many_requests"
 	MsgSentenceBusy    = "sentence_busy"
+	MsgFollowupInvalid = "followup_invalid"
+	MsgExaminerBusy    = "examiner_busy"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -123,6 +125,8 @@ var backendMessages = map[string]map[string]string{
 		MsgAIDailyLimit:    "Hôm nay bạn đã dùng hết %d lượt AI. Lượt mới có lại lúc 7 giờ sáng (giờ Việt Nam).",
 		MsgTooManyRequests: "Bạn thử quá nhiều lần. Đợi một lát rồi thử lại.",
 		MsgSentenceBusy:    "AI đang bận, chưa tạo được câu mới. Thử lại sau ít phút.",
+		MsgFollowupInvalid: "Chưa gửi được câu trả lời cho giám khảo. Hãy trả lời lại rồi thử lần nữa.",
+		MsgExaminerBusy:    "Giám khảo AI đang bận, chưa đặt được câu hỏi tiếp. Thử lại sau ít phút.",
 		MsgResetBody: "Xin chào,\n\nBạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu Boltwise cho %[1]s.\n" +
 			"Mở link sau trong 30 phút để đặt mật khẩu mới:\n\n%[2]s\n\n" +
 			"Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu cũ vẫn dùng được.\n",
@@ -145,6 +149,8 @@ var backendMessages = map[string]map[string]string{
 		MsgAIDailyLimit:    "You have used all %d AI requests for today. New ones come at 07:00 Vietnam time (00:00 UTC).",
 		MsgTooManyRequests: "Too many attempts. Wait a moment and try again.",
 		MsgSentenceBusy:    "The AI is busy and could not make a new sentence. Try again in a few minutes.",
+		MsgFollowupInvalid: "Your answer could not be sent to the examiner. Answer again, then try once more.",
+		MsgExaminerBusy:    "The AI examiner is busy and could not ask a follow-up. Try again in a few minutes.",
 		MsgResetBody: "Hello,\n\nYou (or someone else) asked to reset the Boltwise password for %[1]s.\n" +
 			"Open this link within 30 minutes to set a new password:\n\n%[2]s\n\n" +
 			"If you did not ask for this, ignore this email; your current password still works.\n",

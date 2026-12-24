@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { hasMessage, useI18n, type MessageKey } from "@/lib/i18n";
+import { fluencyChips, type FluencyChip, type FluencyStats, type RateLabel, type Tone } from "@/lib/fluency";
 import type { PronunciationAttempt, RubricResult } from "@/lib/pronunciation-api";
 import { SCORE_AMBER, SCORE_GREEN, SCORE_RED } from "@/lib/score-color";
 import { Icon } from "@/components/icon";
@@ -45,15 +47,90 @@ function Bar({ pct, color }: { pct: number; color: string }) {
 
 const LLM_CRITERIA = ["fluency_coherence", "lexical_resource", "grammatical_range_accuracy"];
 
+const TONE_STYLE: Record<Tone, { color: string; background: string }> = {
+  good: { color: "var(--ds-success)", background: "var(--ds-success-bg)" },
+  warn: { color: "var(--ds-warning)", background: "var(--ds-warning-bg)" },
+};
+
+const CHIP_HINT: Record<FluencyChip["id"], MessageKey> = {
+  rate: "rubric.fluency.rateHint",
+  fillers: "rubric.fluency.fillersHint",
+  longPauses: "rubric.fluency.longPausesHint",
+  midPauses: "rubric.fluency.midPausesHint",
+};
+
+const RATE_LABEL: Record<RateLabel, MessageKey> = {
+  slow: "rubric.fluency.rate.slow",
+  good: "rubric.fluency.rate.good",
+  fast: "rubric.fluency.rate.fast",
+};
+
+function chipText(t: ReturnType<typeof useI18n>["t"], c: FluencyChip) {
+  switch (c.id) {
+    case "rate":
+      return `${t("rubric.fluency.rate", { wpm: c.value })} · ${t(RATE_LABEL[c.label])}`;
+    case "fillers":
+      return t("rubric.fluency.fillers", { count: c.value });
+    case "longPauses":
+      return t("rubric.fluency.longPauses", { count: c.value });
+    case "midPauses":
+      return t("rubric.fluency.midPauses", { count: c.value });
+  }
+}
+
+/** Speaking rate, fillers and pauses as chips; nothing for answers under MIN_WORDS words. */
+export function FluencyRow({ fluency }: { fluency: FluencyStats | null | undefined }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const chips = fluencyChips(fluency);
+  if (chips.length === 0) return null;
+  const fillersMissing = !chips.some((c) => c.id === "fillers");
+
+  return (
+    <div style={{ borderTop: "1px solid var(--ds-border-subtle)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <div style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text-secondary)" }}>{t("rubric.fluency.title")}</div>
+        <button type="button" className="ds-btn ds-btn-text ds-btn-sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <Icon name="tip" />
+          <span>{open ? t("common.hide") : t("rubric.fluency.explain")}</span>
+        </button>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {chips.map((c) => (
+          <span
+            key={c.id}
+            title={t(CHIP_HINT[c.id])}
+            style={{ fontSize: "var(--text-xs)", fontWeight: 600, padding: "4px 10px", borderRadius: 99, ...TONE_STYLE[c.tone] }}
+          >
+            {chipText(t, c)}
+          </span>
+        ))}
+      </div>
+      {open && (
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", lineHeight: 1.6 }}>
+          {chips.map((c) => (
+            <li key={c.id}>{t(CHIP_HINT[c.id])}</li>
+          ))}
+          <li style={{ color: "var(--ds-text-muted)" }}>{t("rubric.fluency.note")}</li>
+        </ul>
+      )}
+      {fillersMissing && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("rubric.fluency.fillersNotMeasured")}</div>}
+    </div>
+  );
+}
+
 // pendingSecs: set while the AI is still grading FC/LR/GRA in the background (seconds waited).
+// fluency: the attempt's speech-rate and pause numbers (shown as a row of chips).
 export function RubricPanel({
   rubric,
   grader,
   pendingSecs,
+  fluency,
 }: {
   rubric: RubricResult;
   grader?: PronunciationAttempt["grader"];
   pendingSecs?: number;
+  fluency?: FluencyStats | null;
 }) {
   const { t } = useI18n();
   const criterion = (id: string) => label(t, "rubric.criterion", id);
@@ -163,6 +240,8 @@ export function RubricPanel({
           )}
         </div>
       )}
+
+      <FluencyRow fluency={fluency} />
 
       {pron && (
         <div style={{ borderTop: "1px solid var(--ds-border-subtle)", paddingTop: 14 }}>

@@ -1,6 +1,7 @@
 import { boostQuiet, trimSilence } from "@/lib/audio-gain";
 import { resample } from "@/lib/audio-resample";
 import { getLang, translate } from "@/lib/i18n";
+import { setUpOrRelease } from "@/lib/mic-stream";
 
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -57,35 +58,50 @@ export class WavRecorder {
    * Safari still counts it as started by the user and does not leave it suspended. */
   async start(): Promise<void> {
     this.audioContext = new AudioContext();
-    const resumed = this.audioContext.state === "suspended" ? this.audioContext.resume() : Promise.resolve();
+    const ctx = this.audioContext;
+    const resumed = ctx.state === "suspended" ? ctx.resume() : Promise.resolve();
+    let stream: MediaStream;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
     } catch (err) {
-      this.audioContext.close();
+      ctx.close();
       this.audioContext = null;
       throw err;
     }
-    await resumed;
-    if (this.audioContext.state === "suspended") {
-      await this.audioContext.resume();
-    }
-    this.sampleRate = this.audioContext.sampleRate;
-    this.source = this.audioContext.createMediaStreamSource(this.stream);
-    this.processor = this.audioContext.createScriptProcessor(4096, 1, 1);
-    this.chunks = [];
-    this.lastRms = this.maxRms = 0;
+    this.stream = stream;
+    // The mic is on from here: if anything below fails, stop it again (setUpOrRelease).
+    await setUpOrRelease(
+      stream,
+      async () => {
+        await resumed;
+        if (ctx.state === "suspended") {
+          await ctx.resume();
+        }
+        this.sampleRate = ctx.sampleRate;
+        this.source = ctx.createMediaStreamSource(stream);
+        this.processor = ctx.createScriptProcessor(4096, 1, 1);
+        this.chunks = [];
+        this.lastRms = this.maxRms = 0;
 
-    this.processor.onaudioprocess = (e) => {
-      const input = e.inputBuffer.getChannelData(0);
-      this.chunks.push(new Float32Array(input));
-      let sum = 0;
-      for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
-      this.lastRms = Math.sqrt(sum / input.length);
-      this.maxRms = Math.max(this.maxRms, this.lastRms);
-    };
+        this.processor.onaudioprocess = (e) => {
+          const input = e.inputBuffer.getChannelData(0);
+          this.chunks.push(new Float32Array(input));
+          let sum = 0;
+          for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+          this.lastRms = Math.sqrt(sum / input.length);
+          this.maxRms = Math.max(this.maxRms, this.lastRms);
+        };
 
-    this.source.connect(this.processor);
-    this.processor.connect(this.audioContext.destination);
+        this.source.connect(this.processor);
+        this.processor.connect(ctx.destination);
+      },
+      () => {
+        this.processor?.disconnect();
+        this.source?.disconnect();
+        void ctx.close().catch(() => undefined);
+        this.processor = this.source = this.stream = this.audioContext = null;
+      },
+    );
   }
 
   stop(): Blob {
