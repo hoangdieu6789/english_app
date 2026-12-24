@@ -3,6 +3,7 @@
 // rubric v2; 0 means "no band yet".
 
 import { apiFetch, errorFrom } from "./http";
+import type { WeekCompare } from "./week-compare";
 
 export type ProgressSummary = {
   tz: string;
@@ -40,5 +41,20 @@ export async function fetchProgress(): Promise<ProgressSummary> {
 export const progressQuery = {
   queryKey: ["progress-summary"],
   queryFn: fetchProgress,
+  staleTime: 60_000,
+} as const;
+
+export async function fetchWeekCompare(): Promise<WeekCompare> {
+  const res = await apiFetch(`/progress/week?tz=${encodeURIComponent(learnerTimeZone())}`);
+  if (!res.ok) throw await errorFrom(res, "Failed to load progress");
+  return res.json();
+}
+
+/** This week so far vs the same days of last week (dashboard card, lib/week-compare.ts). The key
+ * starts with "progress-summary", so pages that invalidate the summary after an attempt refresh
+ * it too. */
+export const weekCompareQuery = {
+  queryKey: ["progress-summary", "week"],
+  queryFn: fetchWeekCompare,
   staleTime: 60_000,
 } as const;
