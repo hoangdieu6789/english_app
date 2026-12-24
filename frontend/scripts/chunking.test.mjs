@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { repeatGapMs, thoughtGroups } from "../lib/chunking.ts";
-import { playChunks } from "../lib/chunk-player.ts";
+import { claimSpeech, interruptSpeech, playChunks, releaseSpeech } from "../lib/chunk-player.ts";
 
 const groups = (s) => thoughtGroups(s).join(" / ");
 
@@ -25,6 +25,21 @@ test("never splits a fixed phrase or a noun from its article", () => {
   assert.equal(groups("So that's why I prefer living in the countryside rather than in a big city."), "So that's why I prefer living / in the countryside rather than in a big city.");
   assert.equal(groups("Although it was raining heavily, we decided to go for a walk along the river."), "Although it was raining heavily, / we decided to go / for a walk along the river.");
   for (const s of ["Yes.", "Good morning.", ""]) assert.equal(groups(s), s);
+});
+
+test("abbreviations do not end a group; a preposition stays with its noun", () => {
+  assert.equal(groups("I met Mr. Smith yesterday at 7 p.m. in the park."), "I met Mr. Smith yesterday / at 7 p.m. in the park.");
+  assert.ok(!thoughtGroups("I like reading, e.g. novels and poems.").includes("e.g."));
+  assert.ok(!thoughtGroups("We went to the U.S. last summer with my family.").some((g) => g.endsWith("U.S.")));
+  const byAuthor = thoughtGroups("The book that I read last year was written by a famous author from Japan.");
+  assert.ok(!byAuthor.some((g) => / by$/.test(g)), byAuthor.join(" | "));
+  const allTime = thoughtGroups("People should spend more time with their families instead of working all the time.");
+  assert.ok(!allTime.some((g) => / all$/.test(g)), allTime.join(" | "));
+});
+
+test("a long run with no phrase start still breaks (hard limit)", () => {
+  const g = thoughtGroups("Honestly one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen.");
+  assert.ok(g.length >= 2 && g.every((x) => x.split(" ").length <= 12), g.join(" | "));
 });
 
 test("any text: groups join back to the text, none is empty, none ends on a word that needs the next one", () => {
@@ -88,6 +103,35 @@ test("player: stop ends at once and nothing more is spoken", async () => {
   for (let i = 0; i < 20; i++) await tick();
   assert.equal(log.filter((l) => l === "end").length, 1);
   assert.ok(!log.some((l) => l.startsWith("say:three")), log.join(","));
+});
+
+test("speech queue: a new owner stops the old one; Listen (interrupt) stops the owner; release only by the owner", async () => {
+  const stopped = [];
+  const a = () => stopped.push("a");
+  const b = () => stopped.push("b");
+  claimSpeech(a);
+  claimSpeech(b); // player B starts: A must stop
+  assert.deepEqual(stopped, ["a"]);
+  releaseSpeech(a); // A no longer owns: no effect
+  interruptSpeech(); // "Listen" button: B must stop
+  assert.deepEqual(stopped, ["a", "b"]);
+  interruptSpeech(); // nobody owns: nothing happens
+  claimSpeech(a);
+  releaseSpeech(a);
+  interruptSpeech();
+  assert.deepEqual(stopped, ["a", "b"]);
+
+  // A real player stopped from outside speaks nothing more.
+  const log = [];
+  let stopPlayer;
+  const owner = () => stopPlayer();
+  stopPlayer = playChunks(["one two", "three four"], { ...fakeDeps(log), onStep: (s) => { log.push(s ? `${s.phase}:${s.index}` : "end"); if (!s) releaseSpeech(owner); } });
+  claimSpeech(owner);
+  await tick();
+  interruptSpeech();
+  for (let i = 0; i < 20; i++) await tick();
+  assert.ok(!log.includes("say:three four"), log.join(","));
+  assert.equal(log.filter((l) => l === "end").length, 1);
 });
 
 test("player: a speech error ends the run", async () => {

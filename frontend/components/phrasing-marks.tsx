@@ -40,6 +40,7 @@ export function PhrasingMarks({ words }: { words: WordScore[] }) {
             {i > 0 && " "}
             {w.unexpectedBreak && (
               <b
+                role="img"
                 title={t("chunk.marks.wordUnexpected", { word: w.word })}
                 aria-label={t("chunk.marks.wordUnexpected", { word: w.word })}
                 style={{ color: "var(--ds-danger)", padding: "0 0.25em" }}
@@ -49,6 +50,7 @@ export function PhrasingMarks({ words }: { words: WordScore[] }) {
             )}
             {w.missingBreak && !w.unexpectedBreak && (
               <b
+                role="img"
                 title={t("chunk.marks.wordMissing", { word: w.word })}
                 aria-label={t("chunk.marks.wordMissing", { word: w.word })}
                 style={{ color: "var(--ds-warning)", padding: "0 0.25em" }}

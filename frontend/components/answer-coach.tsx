@@ -9,9 +9,15 @@ import { fetchSampleAnswer, improveAnswer, type ImprovedAnswer, type SampleAnswe
 import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon } from "@/components/icon";
 
-// The notebook keeps words and short phrases (backend NormalizeSaved: up to 6 words, 60 letters).
+// The notebook keeps words and short phrases (backend NormalizeSaved: up to 6 words, 60 letters,
+// only letters, digits, spaces and ' ’ - , . inside). Phrases it would reject get no button.
 const MAX_SAVE_WORDS = 6;
 const MAX_SAVE_CHARS = 60;
+
+function canSave(phrase: string): boolean {
+  const s = phrase.trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  return s !== "" && s.length <= MAX_SAVE_CHARS && s.split(/\s+/).length <= MAX_SAVE_WORDS && /^[\p{L}\p{N} '’\-,.]+$/u.test(s);
+}
 
 function Listen({ text }: { text: string }) {
   const { t } = useI18n();
@@ -25,8 +31,9 @@ function Listen({ text }: { text: string }) {
 
 /** The sentence of `text` that contains `phrase` (the context saved with it), else "". */
 function sentenceWith(text: string, phrase: string): string {
-  const p = phrase.toLowerCase().replace(/[.…]+$/, "").trim();
-  return text.split(/(?<=[.!?])\s+/).find((s) => s.toLowerCase().includes(p)) ?? "";
+  const norm = (s: string) => s.toLowerCase().replace(/’/g, "'");
+  const p = norm(phrase).replace(/[.…]+$/, "").trim();
+  return text.split(/(?<=[.!?])\s+/).find((s) => norm(s).includes(p)) ?? "";
 }
 
 /** "Save to notebook" for a useful phrase of a model answer. */
@@ -34,8 +41,7 @@ function SavePhrase({ phrase, context }: { phrase: string; context: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
-  const words = phrase.trim().split(/\s+/).length;
-  if (words > MAX_SAVE_WORDS || phrase.length > MAX_SAVE_CHARS) return null;
+  if (!canSave(phrase)) return null;
 
   async function save() {
     setState("saving");

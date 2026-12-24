@@ -20,11 +20,14 @@ const PREPOSITIONS = new Set([
 ]);
 // Never break right after these: they belong to the word that follows.
 const NO_BREAK_AFTER = new Set([
+  ...PREPOSITIONS, "by", "like", "all", "such",
   "a", "an", "the", "my", "your", "his", "her", "its", "our", "their", "this", "that", "these", "those",
-  "of", "to", "and", "but", "or", "in", "on", "at", "for", "with", "from", "about", "very", "really",
+  "of", "to", "and", "but", "or", "very", "really",
   "so", "too", "quite", "more", "most", "some", "any", "no", "every", "each", "lots", "lot", "kind", "sort",
   "than", "as", "rather", "not", "will", "would", "can", "could", "should", "must", "might", "may",
 ]);
+// A full stop after these does not end a group ("Mr. Smith", "7 p.m. in the park", "e.g. novels").
+const ABBREVIATIONS = new Set(["mr", "mrs", "ms", "dr", "st", "prof", "vs", "approx", "e.g", "i.e", "a.m", "p.m"]);
 // When a group is too long it may only break before a word that starts a phrase.
 const PHRASE_STARTS = new Set([
   ...PREPOSITIONS, "the", "a", "an", "my", "your", "his", "her", "our", "their", "to", "and", "but", "or",
@@ -38,11 +41,21 @@ const MIN_BEFORE_CLAUSE = 2; // words a group needs before a clause word may sta
 const MIN_BEFORE_PREP = 4; // ... before a preposition may start a new one
 const MIN_BEFORE_ING = 5; // ... before an -ing phrase ("/ playing football") may start a new one
 const MAX_GROUP = 7; // a group longer than this breaks at the next word that starts a phrase
+const HARD_MAX = 12; // ... and at any allowed place once it reaches this
 const ENDS_GROUP = /[,;:.!?…—–)"”]$/;
 
 /** The word in lower case without surrounding punctuation ("Because," -> "because"). */
 function bare(word: string): string {
   return word.toLowerCase().replace(/[’]/g, "'").replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, "");
+}
+
+/** Punctuation at the end of the word closes its group, except the dot of an abbreviation
+ * ("Mr.", "p.m.") or of initials ("U.S."). */
+function endsGroup(word: string): boolean {
+  if (!ENDS_GROUP.test(word)) return false;
+  if (!word.endsWith(".")) return true;
+  const b = bare(word);
+  return !(ABBREVIATIONS.has(b) || /^[a-z](\.[a-z])+$/.test(b));
 }
 
 /** Splits text into thought groups. Joining the groups with spaces gives the text back
@@ -67,11 +80,11 @@ export function thoughtGroups(text: string): string[] {
         (JOINERS.has(b) && CLAUSE_OPENERS.has(next) && cur.length >= MIN_BEFORE_CLAUSE);
       const prep = PREPOSITIONS.has(b) && cur.length >= MIN_BEFORE_PREP;
       const ing = b.length > 4 && b.endsWith("ing") && !ING_NOUNS.has(b) && !ING_VERB_BEFORE.has(prev) && cur.length >= MIN_BEFORE_ING;
-      const tooLong = cur.length >= MAX_GROUP && PHRASE_STARTS.has(b);
+      const tooLong = (cur.length >= MAX_GROUP && PHRASE_STARTS.has(b)) || cur.length >= HARD_MAX;
       if (clause || prep || ing || tooLong) close();
     }
     cur.push(w);
-    if (ENDS_GROUP.test(w)) close();
+    if (endsGroup(w)) close();
   }
   close();
   return mergeLoneWords(groups).map((g) => g.join(" "));
@@ -83,9 +96,9 @@ function mergeLoneWords(groups: string[][]): string[][] {
   const out: string[][] = [];
   for (const g of groups) {
     const prev = out[out.length - 1];
-    if (prev && g.length === 1 && !ENDS_GROUP.test(prev[prev.length - 1]) && !ENDS_GROUP.test(g[0])) {
+    if (prev && g.length === 1 && !endsGroup(prev[prev.length - 1]) && !endsGroup(g[0])) {
       prev.push(g[0]);
-    } else if (prev && prev.length === 1 && !ENDS_GROUP.test(prev[0])) {
+    } else if (prev && prev.length === 1 && !endsGroup(prev[0])) {
       out[out.length - 1] = [...prev, ...g];
     } else out.push([...g]);
   }

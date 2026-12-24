@@ -46,3 +46,27 @@ export function playChunks(groups: string[], deps: ChunkPlayerDeps, opts: { whol
     finish();
   };
 }
+
+// The browser has ONE speech queue for the whole page. Whoever speaks owns it; new speech stops
+// the current owner first, so two players (or a player and a "Listen" button) never talk over
+// each other, and a player never skips ahead because someone else cancelled the queue.
+let owner: (() => void) | null = null;
+
+/** Makes `stop` the owner of the speech queue, stopping the previous owner. */
+export function claimSpeech(stop: () => void): void {
+  const prev = owner;
+  owner = stop;
+  if (prev && prev !== stop) prev();
+}
+
+/** Gives the queue up (only if `stop` still owns it). */
+export function releaseSpeech(stop: () => void): void {
+  if (owner === stop) owner = null;
+}
+
+/** Stops the current owner: other speech is about to start. */
+export function interruptSpeech(): void {
+  const prev = owner;
+  owner = null;
+  prev?.();
+}

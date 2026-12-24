@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { playChunks, type ChunkStep } from "@/lib/chunk-player";
+import { claimSpeech, playChunks, releaseSpeech, type ChunkStep } from "@/lib/chunk-player";
 import { repeatGapMs, thoughtGroups } from "@/lib/chunking";
 import { useI18n } from "@/lib/i18n";
 import { speakEnglishAsync, stopSpeaking } from "@/lib/text-to-speech";
@@ -21,14 +21,22 @@ function subscribe(cb: () => void) {
   };
 }
 
+function readPref(): boolean {
+  try {
+    return localStorage.getItem(PREF_KEY) !== "off";
+  } catch {
+    return true; // storage blocked (private mode, sandbox)
+  }
+}
+
 export function useShowChunks(): [boolean, (on: boolean) => void] {
-  const on = useSyncExternalStore(
-    subscribe,
-    () => localStorage.getItem(PREF_KEY) !== "off",
-    () => true,
-  );
+  const on = useSyncExternalStore(subscribe, readPref, () => true);
   const set = (v: boolean) => {
-    localStorage.setItem(PREF_KEY, v ? "on" : "off");
+    try {
+      localStorage.setItem(PREF_KEY, v ? "on" : "off");
+    } catch {
+      // not saved; the change is lost on reload
+    }
     window.dispatchEvent(new Event(PREF_EVENT));
   };
   return [on, set];
@@ -66,14 +74,20 @@ export function ChunkedText({
   // Leaving the page (or new text) stops the practice and the voice.
   useEffect(
     () => () => {
-      stopRef.current?.();
-      stopRef.current = null;
+      if (stopRef.current) {
+        stopRef.current();
+        stopSpeaking();
+      }
     },
     [text],
   );
 
   function start() {
     stopRef.current?.();
+    // Own the page's one speech queue: another player or a "Listen" button stops this one
+    // (and starting this one stops them).
+    const mine = () => stopRef.current?.();
+    claimSpeech(mine);
     stopSpeaking();
     stopRef.current = playChunks(groups, {
       speak: (g) => speakEnglishAsync(g),
@@ -81,14 +95,16 @@ export function ChunkedText({
       gapMs: repeatGapMs,
       onStep: (s) => {
         setStep(s);
-        if (!s) stopRef.current = null;
+        if (!s) {
+          stopRef.current = null;
+          releaseSpeech(mine);
+        }
       },
     });
   }
 
   function stop() {
     stopRef.current?.();
-    stopRef.current = null;
     stopSpeaking();
   }
 
