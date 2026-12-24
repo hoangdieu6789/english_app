@@ -14,6 +14,7 @@ import {
   ChevronUp,
   CircleCheck,
   CircleStop,
+  ClipboardCheck,
   Ellipsis,
   ExternalLink,
   Eye,
@@ -45,6 +46,7 @@ import {
   ScrollText,
   Search,
   Settings,
+  SkipForward,
   Snail,
   Sparkles,
   Star,
@@ -95,6 +97,7 @@ export const ICONS = {
   progress: ChartLine,
   games: Gamepad2,
   pairs: AudioLines,
+  mockTest: ClipboardCheck,
   more: Ellipsis,
   settings: Settings,
   // account and theme
@@ -118,6 +121,7 @@ export const ICONS = {
   // actions and states
   record: Mic,
   stop: CircleStop,
+  skip: SkipForward,
   listen: Volume2,
   mute: VolumeX,
   listenSlow: Snail,
