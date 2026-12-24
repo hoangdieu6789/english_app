@@ -2,7 +2,71 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEFAULT_SAMPLE_VOICE, SAMPLE_VOICES, nextVoiceIndex, previewText, sampleVoiceOf, ttsVoiceParam } from "../lib/sample-voice.ts";
+import {
+  DEFAULT_SAMPLE_VOICE,
+  NO_VOICE_SAVE,
+  SAMPLE_VOICES,
+  chooseVoice,
+  nextVoiceIndex,
+  previewText,
+  sampleVoiceOf,
+  shownVoice,
+  ttsVoiceParam,
+  voiceSaveDone,
+} from "../lib/sample-voice.ts";
+
+const [AVA, ANDREW, SONIA, RYAN] = SAMPLE_VOICES.map((v) => v.id);
+
+// Plays a list of events through the save queue; returns the PUTs sent and the shown voice.
+function run(saved, events) {
+  let s = NO_VOICE_SAVE;
+  const puts = [];
+  for (const e of events) {
+    const r = e.pick ? chooseVoice(s, e.pick, saved) : voiceSaveDone(s, (saved = e.ok ? s.saving : saved));
+    s = r.next;
+    if (r.start) puts.push(r.start);
+  }
+  return { puts, s, shown: shownVoice(s, saved), saved };
+}
+
+test("voice save: quick picks while a save is in flight, the latest wins", () => {
+  // Ava saved; ArrowRight twice fast (Andrew, Sonia) before the first PUT ends.
+  let r = run(AVA, [{ pick: ANDREW }, { pick: SONIA }]);
+  assert.deepEqual(r.puts, [ANDREW]); // one PUT at a time
+  assert.equal(r.shown, SONIA); // the focused radio is the checked one
+  r = run(AVA, [{ pick: ANDREW }, { pick: SONIA }, { ok: true }]);
+  assert.deepEqual(r.puts, [ANDREW, SONIA]); // Sonia is sent after Andrew
+  assert.equal(r.shown, SONIA);
+  r = run(AVA, [{ pick: ANDREW }, { pick: SONIA }, { pick: RYAN }, { ok: true }, { ok: true }]);
+  assert.deepEqual(r.puts, [ANDREW, RYAN]); // Sonia was replaced before it was sent
+  assert.equal(r.saved, RYAN);
+  assert.deepEqual(r.s, NO_VOICE_SAVE);
+});
+
+test("voice save: no PUT for the voice already saved or being saved", () => {
+  assert.deepEqual(run(AVA, [{ pick: AVA }]).puts, []);
+  // Andrew in flight, then back to Andrew: nothing waits.
+  let r = run(AVA, [{ pick: ANDREW }, { pick: SONIA }, { pick: ANDREW }, { ok: true }]);
+  assert.deepEqual(r.puts, [ANDREW]);
+  assert.equal(r.shown, ANDREW);
+  // Andrew in flight, back to Ava: Ava is sent after Andrew (the server has Andrew by then).
+  r = run(AVA, [{ pick: ANDREW }, { pick: AVA }, { ok: true }, { ok: true }]);
+  assert.deepEqual(r.puts, [ANDREW, AVA]);
+  assert.equal(r.saved, AVA);
+});
+
+test("voice save: a failed save shows the saved voice again; a waiting voice is still sent", () => {
+  let r = run(AVA, [{ pick: ANDREW }, { ok: false }]);
+  assert.equal(r.shown, AVA);
+  assert.deepEqual(r.s, NO_VOICE_SAVE);
+  r = run(AVA, [{ pick: ANDREW }, { pick: SONIA }, { ok: false }, { ok: true }]);
+  assert.deepEqual(r.puts, [ANDREW, SONIA]);
+  assert.equal(r.saved, SONIA);
+  // Andrew failed while Ava (the saved one) waited: nothing more to send.
+  r = run(AVA, [{ pick: ANDREW }, { pick: AVA }, { ok: false }]);
+  assert.deepEqual(r.puts, [ANDREW]);
+  assert.equal(r.shown, AVA);
+});
 
 test("four voices, Ava (US, female) first and the default", () => {
   assert.deepEqual(

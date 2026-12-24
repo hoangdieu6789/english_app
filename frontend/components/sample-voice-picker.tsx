@@ -5,7 +5,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@/components/icon";
 import { meQuery } from "@/lib/auth-api";
 import { useI18n } from "@/lib/i18n";
-import { SAMPLE_VOICES, nextVoiceIndex, previewText, sampleVoiceOf, type SampleVoice } from "@/lib/sample-voice";
+import {
+  NO_VOICE_SAVE,
+  SAMPLE_VOICES,
+  chooseVoice,
+  nextVoiceIndex,
+  previewText,
+  sampleVoiceOf,
+  shownVoice,
+  ttsVoiceParam,
+  voiceSaveDone,
+  type SampleVoice,
+  type VoiceSave,
+} from "@/lib/sample-voice";
 import { useSessionStore, type SessionUser } from "@/lib/session-store";
 import { saveSampleVoice } from "@/lib/settings-api";
 import { speakNatural } from "@/lib/text-to-speech";
@@ -19,28 +31,57 @@ export function SampleVoicePicker() {
   const queryClient = useQueryClient();
   const me = useQuery(meQuery);
   const setUser = useSessionStore((s) => s.setUser);
-  const [saving, setSaving] = useState<string | null>(null);
+  // One PUT at a time; the newest choice waits and is sent next (the latest wins). The ref is
+  // the live value for the async save loop; the state renders it.
+  const [save, setSave] = useState<VoiceSave>(NO_VOICE_SAVE);
+  const saveRef = useRef<VoiceSave>(NO_VOICE_SAVE);
   const [status, setStatus] = useState<{ ok: boolean; name: string } | null>(null);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
 
   const voice = sampleVoiceOf(me.data?.sampleVoice);
-  const shown = saving ?? voice;
+  const shown = shownVoice(save, voice);
   const ready = !!me.data;
 
-  async function choose(v: SampleVoice) {
-    if (v.id === voice || saving != null) return;
-    setSaving(v.id);
+  /** The voice the server has now (read live: the closure's `voice` is old after a save). */
+  function savedVoice(): string {
+    return sampleVoiceOf(queryClient.getQueryData<SessionUser>(meQuery.queryKey)?.sampleVoice);
+  }
+
+  function apply(next: VoiceSave) {
+    saveRef.current = next;
+    setSave(next);
+  }
+
+  function choose(v: SampleVoice) {
+    const r = chooseVoice(saveRef.current, v.id, savedVoice());
+    apply(r.next);
     setStatus(null);
+    if (r.start) void send(r.start);
+  }
+
+  async function send(id: string) {
+    let ok = false;
     try {
-      const saved = await saveSampleVoice(v.id);
+      const saved = await saveSampleVoice(id);
       const next = queryClient.setQueryData<SessionUser>(meQuery.queryKey, (old) => (old ? { ...old, sampleVoice: saved } : old));
       if (next) setUser(next);
-      setStatus({ ok: true, name: v.name });
+      ok = true;
     } catch {
-      setStatus({ ok: false, name: v.name });
-    } finally {
-      setSaving(null);
+      // the saved voice stays; a voice picked meanwhile is still sent below
+    }
+    const r = voiceSaveDone(saveRef.current, savedVoice());
+    apply(r.next);
+    if (r.start) {
+      void send(r.start);
+      return;
+    }
+    setStatus({ ok, name: SAMPLE_VOICES.find((v) => v.id === id)?.name ?? id });
+    if (!ok) {
+      // The checked radio went back to the saved voice: move the focus there too, so the focus,
+      // the checked radio and tabIndex 0 agree.
+      const back = radios.current[SAMPLE_VOICES.findIndex((v) => v.id === shownVoice(r.next, savedVoice()))];
+      if (back && radios.current.some((el) => el != null && el === document.activeElement)) back.focus();
     }
   }
 
@@ -49,13 +90,14 @@ export function SampleVoicePicker() {
     if (to == null) return;
     e.preventDefault();
     radios.current[to]?.focus();
-    void choose(SAMPLE_VOICES[to]);
+    choose(SAMPLE_VOICES[to]);
   }
 
   async function preview(v: SampleVoice) {
     setPreviewing(v.id);
     try {
-      await speakNatural(previewText(v), { voice: v.id });
+      // The same ?voice= as speakNatural (none for Ava), so the browser keeps one clip per voice.
+      await speakNatural(previewText(v), { voice: ttsVoiceParam(v.id) });
     } finally {
       setPreviewing((p) => (p === v.id ? null : p));
     }
@@ -89,7 +131,7 @@ export function SampleVoicePicker() {
                 aria-checked={checked}
                 tabIndex={checked ? 0 : -1}
                 disabled={!ready}
-                onClick={() => void choose(v)}
+                onClick={() => choose(v)}
                 onKeyDown={(e) => onKeyDown(e, i)}
                 style={{
                   flex: 1,

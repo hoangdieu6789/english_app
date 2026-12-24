@@ -50,6 +50,8 @@ export default function PracticePage() {
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
   // (the backend makes it once with Azure and caches it).
   // In the learner's sample voice: a new voice in Settings loads the clips again.
+  // Only the normal speed: "Listen slowly" is its own Azure clip, and loading it too would double
+  // the Azure calls for every sentence (free tier: 20 a minute) for a button used less often.
   const sentenceText = sentence?.text;
   const sampleVoice = useSessionStore((s) => s.user?.sampleVoice);
   useEffect(() => {

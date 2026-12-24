@@ -98,7 +98,7 @@ export function ChunkedText({
     // free tier takes 20 requests a minute): the first three by the time chunk 1 plays, then the
     // chunk two ahead each time one starts; the whole text when the last chunk starts.
     // One voice for the whole play (the learner's sample voice), so each clip loaded ahead is the
-    // one that is played.
+    // one that is played. A voice changed in Settings during a play is used from the next play.
     const whole = splitForTts(groups.join(" "));
     const voice = sampleTtsVoice();
     prefetchNatural(groups.slice(0, 2), { voice });

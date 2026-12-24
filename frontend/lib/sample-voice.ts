@@ -38,6 +38,31 @@ export function previewText(v: SampleVoice): string {
   return `Hi, I'm ${v.name}. I can read the sample sentences for you.`;
 }
 
+/** Saving the voice in Settings: one PUT at a time, and the latest choice wins. Quick arrow
+ * keys pick several voices while a save is still in flight: the newest one waits in `pending`
+ * (older waiting ones are dropped) and is saved when the save in flight ends. */
+export type VoiceSave = { saving: string | null; pending: string | null };
+
+export const NO_VOICE_SAVE: VoiceSave = { saving: null, pending: null };
+
+/** The voice shown as checked: the newest choice first, then the one being saved, then the saved one. */
+export function shownVoice(s: VoiceSave, saved: string): string {
+  return s.pending ?? s.saving ?? saved;
+}
+
+/** The learner picks voice v. start: the voice to PUT now (null: nothing to send now). */
+export function chooseVoice(s: VoiceSave, v: string, saved: string): { next: VoiceSave; start: string | null } {
+  if (s.saving == null) return v === saved ? { next: NO_VOICE_SAVE, start: null } : { next: { saving: v, pending: null }, start: v };
+  return { next: { saving: s.saving, pending: v === s.saving ? null : v }, start: null };
+}
+
+/** The save in flight ended; saved: the server's voice now (the new one, or the old one if it
+ * failed). start: the waiting voice to PUT next (null: done). */
+export function voiceSaveDone(s: VoiceSave, saved: string): { next: VoiceSave; start: string | null } {
+  if (s.pending == null || s.pending === saved) return { next: NO_VOICE_SAVE, start: null };
+  return { next: { saving: s.pending, pending: null }, start: s.pending };
+}
+
 /** Roving focus in the voice radio group: the index an arrow / Home / End key moves to (it
  * wraps around), or null for any other key. */
 export function nextVoiceIndex(index: number, key: string, count: number = SAMPLE_VOICES.length): number | null {
