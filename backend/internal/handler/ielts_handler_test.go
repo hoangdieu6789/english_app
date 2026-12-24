@@ -92,3 +92,31 @@ func TestFollowupHandlerErrors(t *testing.T) {
 		})
 	}
 }
+
+// The UI shows error messages as they are: they come in the learner's language (body lang
+// first, else the request language).
+func TestFollowupHandlerErrorsAreTranslated(t *testing.T) {
+	vi := strings.Replace(followupBody, `"turns"`, `"lang":"vi","turns"`, 1)
+	cases := []struct {
+		name, body string
+		llm        service.LLMCompleter
+		want       string
+	}{
+		{"503 vi", vi, &fakeLLM{err: errors.New("429")}, i18n.T("vi", i18n.MsgExaminerBusy)},
+		{"503 en", followupBody, nil, i18n.T("en", i18n.MsgExaminerBusy)},
+		{"400 vi", strings.Replace(vi, "part3", "part2", 1), nil, i18n.T("vi", i18n.MsgFollowupInvalid)},
+		{"400 bad json", `{"taskType":`, nil, i18n.T("en", i18n.MsgFollowupInvalid)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := postFollowup(t, tc.llm, tc.body, true)
+			var out struct{ Message string }
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Message != tc.want {
+				t.Fatalf("message %q, want %q", out.Message, tc.want)
+			}
+		})
+	}
+}

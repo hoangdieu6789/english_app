@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Examiner follow-up: after a Part 1 / Part 3 answer the AI examiner asks one more question
@@ -16,11 +17,16 @@ var (
 	ErrInvalidFollowup     = errors.New("invalid follow-up request")
 )
 
+// Limits count characters (runes), not bytes, so Vietnamese text or curly quotes count like
+// the "characters" in the UI and the docs.
 const (
 	MaxFollowupTurns    = 6
 	MaxFollowupAnswer   = 2000 // characters of one transcript
 	maxFollowupQuestion = 500
 	maxFollowupTopic    = 300
+	// The longest examiner question we accept from the LLM. It comes back as a turn question in
+	// the next request, so it must stay well under maxFollowupQuestion.
+	maxLLMQuestionRunes = 300
 	maxFollowupWords    = 35 // the prompt asks for <= 25; a little slack before we reject it
 	examinerTimeout     = 60 * time.Second
 	followupWhyMaxRunes = 240
@@ -66,7 +72,7 @@ func (r *FollowupRequest) Validate() error {
 		return invalidFollowup("taskType must be part1 or part3")
 	}
 	r.Topic = strings.TrimSpace(r.Topic)
-	if r.Topic == "" || len(r.Topic) > maxFollowupTopic {
+	if r.Topic == "" || utf8.RuneCountInString(r.Topic) > maxFollowupTopic {
 		return invalidFollowup("topic is required (at most %d characters)", maxFollowupTopic)
 	}
 	if len(r.Turns) == 0 || len(r.Turns) > MaxFollowupTurns {
@@ -76,10 +82,10 @@ func (r *FollowupRequest) Validate() error {
 		t := &r.Turns[i]
 		t.Question = strings.TrimSpace(t.Question)
 		t.Answer = strings.TrimSpace(t.Answer)
-		if t.Question == "" || len(t.Question) > maxFollowupQuestion {
+		if t.Question == "" || utf8.RuneCountInString(t.Question) > maxFollowupQuestion {
 			return invalidFollowup("turn %d: question is required (at most %d characters)", i+1, maxFollowupQuestion)
 		}
-		if len(t.Answer) > MaxFollowupAnswer {
+		if utf8.RuneCountInString(t.Answer) > MaxFollowupAnswer {
 			return invalidFollowup("turn %d: answer is longer than %d characters", i+1, MaxFollowupAnswer)
 		}
 	}
@@ -168,6 +174,9 @@ func parseFollowup(content string, turns []FollowupTurn) (*Followup, error) {
 	}
 	if !strings.HasSuffix(out.Question, "?") {
 		out.Question = strings.TrimRight(out.Question, ".!") + "?"
+	}
+	if c := utf8.RuneCountInString(out.Question); c > maxLLMQuestionRunes {
+		return nil, fmt.Errorf("follow-up question too long (%d characters)", c)
 	}
 	for _, t := range turns {
 		if normalizeQuestion(t.Question) == normalizeQuestion(out.Question) {

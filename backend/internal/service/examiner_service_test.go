@@ -59,6 +59,14 @@ func TestFollowupValidation(t *testing.T) {
 	if r.Turns[1].Question != "Why is that?" {
 		t.Fatalf("question not trimmed: %q", r.Turns[1].Question)
 	}
+	// Limits count characters, not bytes: 2000 Vietnamese letters (2-3 bytes each) are fine.
+	r = validFollowupRequest()
+	r.Turns[0].Answer = strings.Repeat("ữ", MaxFollowupAnswer)
+	r.Turns[0].Question = strings.Repeat("ở", maxFollowupQuestion-1) + "?"
+	r.Topic = strings.Repeat("đ", maxFollowupTopic)
+	if err := r.Validate(); err != nil {
+		t.Fatalf("limits should count runes: %v", err)
+	}
 }
 
 func TestFollowupPromptBuildsOnTheConversation(t *testing.T) {
@@ -105,7 +113,10 @@ func TestFollowupRejectsBadReplies(t *testing.T) {
 		"not json": "I would ask about TikTok.",
 		"empty":    `{"question": "", "why": "x"}`,
 		"too long": `{"question": "` + strings.Repeat("word ", 40) + `?", "why": "x"}`,
-		"repeated": `{"question": "Do you think people spend too much time online", "why": "x"}`,
+		// Few words but more than maxLLMQuestionRunes characters: it would make the next
+		// request fail (turn question limit), so it is rejected here.
+		"too many characters": `{"question": "Why ` + strings.Repeat("a", 150) + ` ` + strings.Repeat("b", 160) + ` then?", "why": "x"}`,
+		"repeated":            `{"question": "Do you think people spend too much time online", "why": "x"}`,
 	}
 	for name, reply := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -40,23 +40,27 @@ func (h *IeltsHandler) Followup(c echo.Context) error {
 	}
 	var req service.FollowupRequest
 	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid JSON body")
+		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(i18n.FromRequest(c), i18n.MsgFollowupInvalid))
 	}
 	if !i18n.Supported(req.Lang) {
 		req.Lang = i18n.FromRequest(c)
 	}
+	// The UI shows these errors as they are, so write them in the learner's language (the
+	// detail of a 400 goes to the log).
+	lang := i18n.Normalize(req.Lang)
 	out, err := h.examiner.Followup(c.Request().Context(), req)
 	switch {
 	case err == nil:
 		return c.JSON(http.StatusOK, out)
 	case errors.Is(err, service.ErrInvalidFollowup):
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		log.Printf("examiner follow-up: %v", err)
+		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(lang, i18n.MsgFollowupInvalid))
 	case errors.Is(err, service.ErrExaminerUnavailable):
 		log.Printf("examiner follow-up: %v", err)
-		return echo.NewHTTPError(http.StatusServiceUnavailable, "AI examiner is busy; try again in a few minutes")
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgExaminerBusy))
 	default:
 		log.Printf("examiner follow-up: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to ask a follow-up")
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(lang, i18n.MsgExaminerBusy))
 	}
 }
 
