@@ -5,8 +5,8 @@ import Link from "next/link";
 import { claimSpeech, playChunks, releaseSpeech, type ChunkStep } from "@/lib/chunk-player";
 import { repeatGapMs, thoughtGroups } from "@/lib/chunking";
 import { useI18n } from "@/lib/i18n";
-import { prefetchTts, stopTts } from "@/lib/listening-api";
-import { speakNatural, stopSpeaking } from "@/lib/text-to-speech";
+import { stopTts } from "@/lib/listening-api";
+import { prefetchNatural, sampleTtsVoice, speakNatural, stopSpeaking } from "@/lib/text-to-speech";
 import { splitForTts } from "@/lib/voice-pick";
 import { Icon } from "@/components/icon";
 
@@ -97,14 +97,17 @@ export function ChunkedText({
     // Load clips a little ahead, not all at once (a long IELTS answer has 20-50 chunks; Azure's
     // free tier takes 20 requests a minute): the first three by the time chunk 1 plays, then the
     // chunk two ahead each time one starts; the whole text when the last chunk starts.
+    // One voice for the whole play (the learner's sample voice), so each clip loaded ahead is the
+    // one that is played. A voice changed in Settings during a play is used from the next play.
     const whole = splitForTts(groups.join(" "));
-    prefetchTts(groups.slice(0, 2));
+    const voice = sampleTtsVoice();
+    prefetchNatural(groups.slice(0, 2), { voice });
     let n = 0; // index of each speak call (indexOf would find the first of two equal groups)
     stopRef.current = playChunks(groups, {
       speak: (g) => {
         const i = n++;
-        if (i < groups.length) prefetchTts(i + 2 < groups.length ? [groups[i + 2]] : i === groups.length - 1 ? whole : []);
-        return speakNatural(g, { own: true });
+        if (i < groups.length) prefetchNatural(i + 2 < groups.length ? [groups[i + 2]] : i === groups.length - 1 ? whole : [], { voice });
+        return speakNatural(g, { own: true, voice });
       },
       wait,
       gapMs: repeatGapMs,

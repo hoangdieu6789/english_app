@@ -15,8 +15,8 @@ import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
 import { submitPronunciationAttempt, resolveAudioUrl, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { WavRecorder } from "@/lib/wav-recorder";
 import { scoreColor, scoreColorSoft } from "@/lib/score-color";
-import { speakNatural } from "@/lib/text-to-speech";
-import { prefetchTts } from "@/lib/listening-api";
+import { prefetchNatural, speakNatural } from "@/lib/text-to-speech";
+import { useSessionStore } from "@/lib/session-store";
 import { splitForTts } from "@/lib/voice-pick";
 import { getLang, translate, useI18n, type MessageKey } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
@@ -49,10 +49,14 @@ export default function PracticePage() {
 
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
   // (the backend makes it once with Azure and caches it).
+  // In the learner's sample voice: a new voice in Settings loads the clips again.
+  // Only the normal speed: "Listen slowly" is its own Azure clip, and loading it too would double
+  // the Azure calls for every sentence (free tier: 20 a minute) for a button used less often.
   const sentenceText = sentence?.text;
+  const sampleVoice = useSessionStore((s) => s.user?.sampleVoice);
   useEffect(() => {
-    if (sentenceText) prefetchTts(splitForTts(sentenceText)); // the same pieces speakNatural plays
-  }, [sentenceText]);
+    if (sentenceText) prefetchNatural(splitForTts(sentenceText)); // the same pieces (and voice) speakNatural plays
+  }, [sentenceText, sampleVoice]);
 
   async function loadNextSentence() {
     setSentenceLoading(true);

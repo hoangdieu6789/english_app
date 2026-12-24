@@ -77,7 +77,7 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, password_hash)
 VALUES ($1, $2)
-RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal
+RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice
 `
 
 type CreateUserParams struct {
@@ -100,6 +100,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Lang,
 		&i.VocabLevel,
 		&i.DailyGoal,
+		&i.SampleVoice,
 	)
 	return i, err
 }
@@ -125,7 +126,7 @@ func (q *Queries) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal FROM users
+SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice FROM users
 WHERE lower(email) = lower($1)
 `
 
@@ -145,12 +146,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, lower string) (User, error
 		&i.Lang,
 		&i.VocabLevel,
 		&i.DailyGoal,
+		&i.SampleVoice,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal FROM users
+SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice FROM users
 WHERE id = $1
 `
 
@@ -169,6 +171,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Lang,
 		&i.VocabLevel,
 		&i.DailyGoal,
+		&i.SampleVoice,
 	)
 	return i, err
 }

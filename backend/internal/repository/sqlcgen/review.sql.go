@@ -655,6 +655,20 @@ func (q *Queries) UpdateUserLang(ctx context.Context, arg UpdateUserLangParams) 
 	return err
 }
 
+const updateUserSampleVoice = `-- name: UpdateUserSampleVoice :exec
+UPDATE users SET sample_voice = $2 WHERE id = $1
+`
+
+type UpdateUserSampleVoiceParams struct {
+	ID          uuid.UUID   `json:"id"`
+	SampleVoice pgtype.Text `json:"sample_voice"`
+}
+
+func (q *Queries) UpdateUserSampleVoice(ctx context.Context, arg UpdateUserSampleVoiceParams) error {
+	_, err := q.db.Exec(ctx, updateUserSampleVoice, arg.ID, arg.SampleVoice)
+	return err
+}
+
 const updateVocabEnrichment = `-- name: UpdateVocabEnrichment :exec
 UPDATE vocab_words
 SET pos = $2, ipa = $3, example_en = $4, enriched_at = now()
