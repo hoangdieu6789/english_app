@@ -28,6 +28,19 @@ for (const from of [48000, 44100]) {
   });
 }
 
+test("edges are not faded, and tiny or odd-rate inputs work", () => {
+  const dc = resample(new Float32Array(4800).fill(0.5), 48000, 16000);
+  assert.ok(Math.abs(dc[0] - 0.5) < 1e-4 && Math.abs(dc[dc.length - 1] - 0.5) < 1e-4, "first and last samples keep the level");
+  for (const n of [0, 1, 2, 5]) {
+    const out = resample(new Float32Array(n).fill(0.25), 48000, 16000);
+    assert.equal(out.length, Math.round(n / 3));
+    assert.ok(out.every((v) => Number.isFinite(v)));
+  }
+  const hi = resample(tone(1000, 96000), 96000, 16000);
+  assert.equal(hi.length, 16000);
+  assert.ok(Math.abs(db(hi) - db(tone(1000, 96000))) < 0.5, "96 kHz mic keeps the level");
+});
+
 test("same rate returns the input; upsampling still interpolates", () => {
   const x = tone(440, 16000);
   assert.equal(resample(x, 16000, 16000), x);

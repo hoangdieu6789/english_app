@@ -47,14 +47,17 @@ function lowPassTaps(cutoff: number, ratio: number): Float32Array {
   return taps;
 }
 
-/** Returns a function giving the low-passed sample at an index (centred filter, zero outside). */
+/** Returns a function giving the low-passed sample at an index (centred filter). Outside the
+ * audio the edge sample is repeated, so the first and last milliseconds are not faded. */
 function lowPassAt(data: Float32Array, taps: Float32Array): (index: number) => number {
   const mid = (taps.length - 1) / 2;
+  const last = data.length - 1;
   return (index) => {
     let acc = 0;
-    const from = Math.max(0, index - mid);
-    const to = Math.min(data.length - 1, index + mid);
-    for (let j = from; j <= to; j++) acc += data[j] * taps[j - index + mid];
+    for (let k = 0; k < taps.length; k++) {
+      const j = index + k - mid;
+      acc += data[j < 0 ? 0 : j > last ? last : j] * taps[k];
+    }
     return acc;
   };
 }
