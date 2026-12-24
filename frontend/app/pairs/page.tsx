@@ -1,12 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
-import { playTts } from "@/lib/listening-api";
-import { CONTRASTS, listenRounds, orderByWeakness, sayItems, targetSoundScore, type Contrast, type ListenRound } from "@/lib/minimal-pairs";
+import { ttsSrc } from "@/lib/listening-api";
+import { CONTRASTS, listenRounds, listenScore, orderByWeakness, sayItems, targetSoundScore, type Contrast, type ListenRound, type Sound } from "@/lib/minimal-pairs";
 import { progressQuery } from "@/lib/progress-api";
 import { scoreWord, type PhonemeScore } from "@/lib/pronunciation-api";
 import { scoreColor } from "@/lib/score-color";
@@ -19,9 +19,35 @@ const MAX_WORD_SECONDS = 5;
 const GOOD = 85; // same bands as lib/score-color.ts
 const OK = 70;
 
+// One clip at a time on this page. Every new clip (or a stop) takes a new token, so a slow
+// earlier request that finishes later is dropped instead of cutting in over the newer clip.
+let clip: HTMLAudioElement | null = null;
+let clipToken = 0;
+
+/** Stops the clip and the browser voice, and drops any clip still loading. */
+function stopAudio() {
+  clipToken++;
+  clip?.pause();
+  clip = null;
+  if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+}
+
 /** The natural (Azure) voice; the browser voice when the backend cannot make the clip. */
 function say(word: string, slow = false) {
-  playTts(word, { slow }).catch(() => speakEnglish(word, slow ? 0.55 : 0.9));
+  stopAudio();
+  const token = clipToken;
+  const fallback = () => {
+    if (token === clipToken) speakEnglish(word, slow ? 0.55 : 0.9);
+  };
+  ttsSrc(word, { slow })
+    .then((src) => {
+      if (token !== clipToken) return;
+      const a = new Audio(src);
+      clip = a;
+      a.onerror = fallback;
+      return a.play();
+    })
+    .catch(fallback);
 }
 
 const sound = (ipa: string) => `/${ipa}/`;
@@ -46,16 +72,21 @@ function ListenDrill({ contrast }: { contrast: Contrast }) {
   const [rounds, setRounds] = useState<ListenRound[] | null>(null);
   const [i, setI] = useState(0);
   const [choice, setChoice] = useState<0 | 1 | null>(null);
-  const [missed, setMissed] = useState<ListenRound[]>([]);
+  // Missed rounds by round index: a round can only be missed once.
+  const [missed, setMissed] = useState<Record<number, ListenRound>>({});
   const [finished, setFinished] = useState(false);
+  // The round already answered: a double tap (before React re-renders) is ignored.
+  const answered = useRef(-1);
+  useEffect(() => stopAudio, []); // a new sound pair, mode or page stops the clip
 
   // Rounds are made on a click (random words, and the audio starts from a user gesture).
   function start() {
     const r = listenRounds(contrast, ROUNDS);
+    answered.current = -1;
     setRounds(r);
     setI(0);
     setChoice(null);
-    setMissed([]);
+    setMissed({});
     setFinished(false);
     say(r[0].pair[r[0].answer]);
   }
@@ -73,15 +104,16 @@ function ListenDrill({ contrast }: { contrast: Contrast }) {
   }
 
   if (finished) {
-    const score = ROUNDS - missed.length;
+    const missedList = Object.values(missed);
+    const score = listenScore(rounds.length, Object.keys(missed).map(Number));
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ font: "700 var(--text-2xl)/1.2 var(--font-display)", color: scoreColor((score / ROUNDS) * 100) }}>{t("pairs.listen.result", { score, n: ROUNDS })}</div>
-        <p style={{ margin: 0, color: "var(--ds-text-secondary)" }}>{score >= 8 ? t("pairs.listen.resultGood") : t("pairs.listen.resultTry")}</p>
-        {missed.length > 0 && (
+        <div style={{ font: "700 var(--text-2xl)/1.2 var(--font-display)", color: scoreColor((score / rounds.length) * 100) }}>{t("pairs.listen.result", { score, n: rounds.length })}</div>
+        <p style={{ margin: 0, color: "var(--ds-text-secondary)" }}>{score >= rounds.length * 0.8 ? t("pairs.listen.resultGood") : t("pairs.listen.resultTry")}</p>
+        {missedList.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("pairs.listen.missed")}</div>
-            {missed.map((r, k) => (
+            {missedList.map((r, k) => (
               <div key={k} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                 <ListenButtons word={r.pair[0]} />
                 <ListenButtons word={r.pair[1]} />
@@ -104,9 +136,12 @@ function ListenDrill({ contrast }: { contrast: Contrast }) {
   const last = i === rounds.length - 1;
 
   function pick(k: 0 | 1) {
-    if (choice !== null) return;
+    if (answered.current === i) return;
+    answered.current = i;
+    const r = round;
+    const at = i;
     setChoice(k);
-    if (k !== round.answer) setMissed((m) => [...m, round]);
+    if (k !== r.answer) setMissed((m) => ({ ...m, [at]: r }));
   }
 
   function next() {
@@ -191,6 +226,7 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
   const [state, setState] = useState<"idle" | "recording" | "scoring">("idle");
   const [result, setResult] = useState<SayResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => stopAudio, []);
   const recorder = useRecorder(
     MAX_WORD_SECONDS,
     (wav) => score(wav),
@@ -233,6 +269,7 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
       return;
     }
     try {
+      stopAudio(); // the model clip must not play into the microphone
       await recorder.start();
       setState("recording");
     } catch {
@@ -265,7 +302,7 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
     );
   }
 
-  const target = result ? targetSoundScore(result.phonemes, side.phoneme, contrast.position) : null;
+  const target = result ? targetSoundScore(result.phonemes, side.phoneme, contrast.occurrence) : null;
   const shown = target ?? result?.score ?? 0;
   const busy = state === "scoring";
 
@@ -322,7 +359,7 @@ function SayDrill({ contrast }: { contrast: Contrast }) {
   );
 }
 
-function ContrastButton({ contrast, weakest, selected, onSelect }: { contrast: Contrast; weakest: number | null; selected: boolean; onSelect: () => void }) {
+function ContrastButton({ contrast, weakest, weakSound, selected, onSelect }: { contrast: Contrast; weakest: number | null; weakSound: Sound | null; selected: boolean; onSelect: () => void }) {
   const { t, lang } = useI18n();
   const example = contrast.pairs[0].join(" / ");
   return (
@@ -352,7 +389,9 @@ function ContrastButton({ contrast, weakest, selected, onSelect }: { contrast: C
       </span>
       <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", lineHeight: 1.5 }}>{contrast.tip[lang]}</span>
       <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("pairs.examples", { n: contrast.pairs.length, example })}</span>
-      {weakest !== null && <span style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: scoreColor(weakest) }}>{t("pairs.yourScore", { score: Math.round(weakest) })}</span>}
+      {weakest !== null && weakSound && (
+        <span style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: scoreColor(weakest) }}>{t("pairs.yourScore", { sound: sound(weakSound.ipa), score: Math.round(weakest) })}</span>
+      )}
     </button>
   );
 }
@@ -395,9 +434,12 @@ export default function PairsPage() {
             <h2 style={{ margin: 0, font: "700 var(--text-xl)/1.2 var(--font-display)" }}>
               {sound(contrast.a.ipa)} – {sound(contrast.b.ipa)}
             </h2>
-            <p style={{ margin: 0, fontSize: "var(--text-sm)", lineHeight: 1.6, color: "var(--ds-text-secondary)" }}>
-              <Icon name="tip" style={{ verticalAlign: "-3px", marginRight: 6, color: "var(--ds-warning)" }} />
-              {contrast.tip[lang]}
+            <p style={{ margin: 0, display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--text-sm)", lineHeight: 1.6, color: "var(--ds-text-secondary)" }}>
+              {/* The icon sits on the first line of the tip (16px icon, 1.6 line height). */}
+              <span style={{ display: "inline-flex", flex: "none", marginTop: "0.3em", color: "var(--ds-warning)" }}>
+                <Icon name="tip" />
+              </span>
+              <span>{contrast.tip[lang]}</span>
             </p>
           </div>
           <div style={{ display: "flex", minWidth: 0 }}>
@@ -419,8 +461,8 @@ export default function PairsPage() {
             <p style={{ margin: "4px 0 0", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{hasData ? t("pairs.listWeak") : t("pairs.listDefault")}</p>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
-            {ordered.map(({ contrast: c, weakest }) => (
-              <ContrastButton key={c.id} contrast={c} weakest={weakest} selected={c.id === contrast.id} onSelect={() => select(c.id)} />
+            {ordered.map(({ contrast: c, weakest, weakSound }) => (
+              <ContrastButton key={c.id} contrast={c} weakest={weakest} weakSound={weakSound} selected={c.id === contrast.id} onSelect={() => select(c.id)} />
             ))}
           </div>
         </section>

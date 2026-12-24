@@ -8,7 +8,7 @@ export const pairs = {
   "pairs.listTitle": "Chọn cặp âm để luyện",
   "pairs.listWeak": "Xếp theo các âm bạn hay nói sai nhất (từ trang Tiến độ).",
   "pairs.listDefault": "Chưa đủ dữ liệu về âm yếu của bạn, đây là thứ tự gợi ý cho người Việt.",
-  "pairs.yourScore": "Âm này của bạn: {score}/100",
+  "pairs.yourScore": "Điểm âm {sound} của bạn: {score}/100",
   "pairs.examples": "{n} cặp, ví dụ: {example}",
   "pairs.selected": "Đang luyện",
   "pairs.mode.listen": "Nghe và chọn",
