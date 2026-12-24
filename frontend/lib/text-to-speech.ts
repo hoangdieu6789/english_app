@@ -1,5 +1,5 @@
 import { interruptSpeech } from "@/lib/chunk-player";
-import { markTtsDown, playTts, stopTts, ttsIsDown, unlockAudio } from "@/lib/listening-api";
+import { markTtsDown, playTts, prefetchTts, stopTts, ttsIsDown, unlockAudio } from "@/lib/listening-api";
 import { pickEnglishVoice, splitForTts } from "@/lib/voice-pick";
 
 // Two voices:
@@ -81,15 +81,16 @@ export function stopSpeaking() {
 export async function speakNatural(text: string, opts: { slow?: boolean; own?: boolean } = {}): Promise<void> {
   unlockAudio();
   const pieces = splitForTts(text);
-  const browserVoice = async (rest: string) => {
+  const browserVoice = async (rest: string[]) => {
     if (!opts.own) {
       interruptSpeech();
       stopTts();
     }
-    await speakEnglishAsync(rest, opts.slow ? 0.7 : 0.9).catch(() => {});
+    await speakEnglishAsync(rest.join(" "), opts.slow ? 0.7 : 0.9).catch(() => {});
   };
-  if (ttsIsDown()) return browserVoice(pieces.join(" "));
+  if (ttsIsDown()) return browserVoice(pieces);
   for (let i = 0; i < pieces.length; i++) {
+    if (i + 1 < pieces.length) prefetchTts([pieces[i + 1]], { slow: opts.slow }); // no gap between pieces
     let finished: boolean;
     try {
       finished = await playTts(pieces[i], { slow: opts.slow, keepOwner: opts.own || i > 0 });
@@ -97,7 +98,7 @@ export async function speakNatural(text: string, opts: { slow?: boolean; own?: b
       // The clip could not be made (remember it for a minute) or not played (e.g. the browser
       // blocked sound): say the rest with the browser voice.
       if (!(e instanceof DOMException && e.name === "NotAllowedError")) markTtsDown();
-      return browserVoice(pieces.slice(i).join(" "));
+      return browserVoice(pieces.slice(i));
     }
     if (!finished) return; // stopped, or someone else started speaking
   }
