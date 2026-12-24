@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { BandGoalForm } from "@/components/band-goal-form";
 import { DailyGoalPicker } from "@/components/daily-goal-picker";
 import { LanguageSwitcher } from "@/components/language-switcher";
+import { SampleVoicePicker } from "@/components/sample-voice-picker";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { useI18n } from "@/lib/i18n";
 import { goalsQuery } from "@/lib/review-api";
@@ -43,6 +44,10 @@ export default function SettingsPage() {
 
         <Section title={t("settings.dailyGoal.title")}>
           <DailyGoalPicker />
+        </Section>
+
+        <Section title={t("settings.voice.title")}>
+          <SampleVoicePicker />
         </Section>
 
         <Section title={t("settings.goal.title")}>

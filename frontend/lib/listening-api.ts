@@ -253,7 +253,7 @@ export async function playTts(text: string, opts: { slow?: boolean; voice?: stri
 }
 
 /** Loads clips in the background (the backend caches them), so playing them later has no wait. */
-export function prefetchTts(texts: string[], opts: { slow?: boolean } = {}): void {
+export function prefetchTts(texts: string[], opts: { slow?: boolean; voice?: string } = {}): void {
   if (ttsIsDown()) return; // the browser voice is used for now: don't ask the backend
   for (const text of texts) if (text.trim()) ttsSrc(text, opts).catch(() => {});
 }
