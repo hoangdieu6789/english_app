@@ -53,4 +53,5 @@ export const practice = {
   "practice.compare.loading": "Đang vẽ biểu đồ ngữ điệu...",
   "practice.compare.unavailable": "Không vẽ được biểu đồ ngữ điệu cho bản ghi này. Bạn vẫn nghe lại được hai giọng.",
   "practice.compare.tooLittleVoice": "Bản ghi có quá ít tiếng nói để vẽ ngữ điệu của bạn.",
+  "practice.audioBlocked": "Trình duyệt không cho micro tự bật nên micro đã tắt lại. Bấm nút ghi âm để bắt đầu.",
 };

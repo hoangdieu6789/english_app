@@ -1,7 +1,7 @@
 import { boostQuiet, trimSilence } from "@/lib/audio-gain";
 import { resample } from "@/lib/audio-resample";
 import { getLang, translate } from "@/lib/i18n";
-import { setUpOrRelease } from "@/lib/mic-stream";
+import { setUpOrRelease, settleWithin } from "@/lib/mic-stream";
 
 const TARGET_SAMPLE_RATE = 16000;
 
@@ -28,6 +28,42 @@ export class SilentRecordingError extends Error {
   }
 }
 
+/** The audio of the page did not start: AudioContext.resume() did not finish in time (some
+ * browsers only allow it in a click) or the context stays suspended. The mic is off again. */
+export class AudioStartError extends Error {
+  constructor() {
+    super(translate(getLang(), "practice.audioBlocked"));
+    this.name = "AudioStartError";
+  }
+}
+
+// AudioContext.resume() takes a few ms when it is allowed; when it is not, it may never settle.
+export const RESUME_TIMEOUT_MS = 3000;
+
+export type StartOptions = {
+  /** A context already created and resumed in a click (see unlockAudioContext); it is reused
+   * and stays open after stop(). Without it, start() makes its own and stop() closes it. */
+  context?: AudioContext | null;
+  /** Abort while the mic opens (skip, leave the page): start() rejects and the mic turns off. */
+  signal?: AbortSignal;
+  resumeTimeoutMs?: number;
+};
+
+/**
+ * Creates an AudioContext and resumes it. Call it from a click handler: in browsers that only
+ * start audio in a click, later recordings (started by a timer) can then reuse it. null when
+ * the browser has no Web Audio.
+ */
+export function unlockAudioContext(): AudioContext | null {
+  try {
+    const ctx = new AudioContext();
+    if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
+    return ctx;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Records microphone audio as 16-bit PCM mono WAV at 16kHz — the exact
  * format Azure Pronunciation Assessment expects. MediaRecorder can't produce
@@ -36,6 +72,7 @@ export class SilentRecordingError extends Error {
  */
 export class WavRecorder {
   private audioContext: AudioContext | null = null;
+  private ownsContext = true;
   private stream: MediaStream | null = null;
   private processor: ScriptProcessorNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
@@ -54,17 +91,28 @@ export class WavRecorder {
     return this.maxRms;
   }
 
-  /** Call from a click handler: the AudioContext is created before the first await, so
-   * Safari still counts it as started by the user and does not leave it suspended. */
-  async start(): Promise<void> {
-    this.audioContext = new AudioContext();
-    const ctx = this.audioContext;
-    const resumed = ctx.state === "suspended" ? ctx.resume() : Promise.resolve();
+  /** Call from a click handler (or pass a context unlocked in one, see StartOptions): the
+   * AudioContext is created before the first await, so Safari still counts it as started by the
+   * user and does not leave it suspended. When the context cannot run (resume() does not finish
+   * within resumeTimeoutMs), the mic is turned off again and AudioStartError is thrown. */
+  async start(opts: StartOptions = {}): Promise<void> {
+    const shared = opts.context && opts.context.state !== "closed" ? opts.context : null;
+    const ctx = shared ?? new AudioContext();
+    this.ownsContext = !shared;
+    this.audioContext = ctx;
+    const resumed = ctx.state !== "running" ? ctx.resume() : Promise.resolve();
+    resumed.catch(() => undefined); // awaited below; never an unhandled rejection
+    const closeOwn = () => {
+      if (this.ownsContext) void ctx.close().catch(() => undefined);
+    };
+    const { signal } = opts;
+    const timeout = opts.resumeTimeoutMs ?? RESUME_TIMEOUT_MS;
     let stream: MediaStream;
     try {
+      if (signal?.aborted) throw signal.reason;
       stream = await navigator.mediaDevices.getUserMedia({ audio: MIC_CONSTRAINTS });
     } catch (err) {
-      ctx.close();
+      closeOwn();
       this.audioContext = null;
       throw err;
     }
@@ -73,10 +121,11 @@ export class WavRecorder {
     await setUpOrRelease(
       stream,
       async () => {
-        await resumed;
-        if (ctx.state === "suspended") {
-          await ctx.resume();
-        }
+        if (signal?.aborted) throw signal.reason;
+        const fail = () => new AudioStartError();
+        await settleWithin(resumed, timeout, fail, signal);
+        if ((ctx.state as string) !== "running") await settleWithin(ctx.resume(), timeout, fail, signal);
+        if ((ctx.state as string) !== "running") throw fail();
         this.sampleRate = ctx.sampleRate;
         this.source = ctx.createMediaStreamSource(stream);
         this.processor = ctx.createScriptProcessor(4096, 1, 1);
@@ -98,18 +147,21 @@ export class WavRecorder {
       () => {
         this.processor?.disconnect();
         this.source?.disconnect();
-        void ctx.close().catch(() => undefined);
+        closeOwn();
         this.processor = this.source = this.stream = this.audioContext = null;
       },
     );
   }
 
   stop(): Blob {
+    if (this.processor) this.processor.onaudioprocess = null;
     this.processor?.disconnect();
     this.source?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
     const originalRate = this.audioContext?.sampleRate ?? this.sampleRate;
-    this.audioContext?.close();
+    // A shared context (StartOptions.context) belongs to the caller and stays open.
+    if (this.ownsContext) void this.audioContext?.close().catch(() => undefined);
+    this.processor = this.source = this.stream = this.audioContext = null;
 
     if (this.chunks.length === 0) {
       throw new Error(translate(getLang(), "practice.noMicAudio"));

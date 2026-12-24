@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { ChunkedText } from "@/components/chunked-text";
@@ -20,7 +21,7 @@ import { prefetchNatural, speakNatural } from "@/lib/text-to-speech";
 import { useSessionStore } from "@/lib/session-store";
 import { splitForTts } from "@/lib/voice-pick";
 import { getLang, translate, useI18n, type MessageKey } from "@/lib/i18n";
-import { Icon } from "@/components/icon";
+import { Icon, IconTile } from "@/components/icon";
 
 type RecState = "idle" | "recording" | "processing" | "result" | "error";
 type Mode = "shadowing" | IeltsPart;
@@ -232,8 +233,26 @@ export default function PracticePage() {
         </div>
 
         {mode !== "shadowing" ? (
-          // key: switching part remounts the component, so it starts fresh.
-          <IeltsPractice key={mode} part={mode} />
+          <>
+            {/* key: switching part remounts the component, so it starts fresh. */}
+            <IeltsPractice key={mode} part={mode} />
+            <div
+              className="ds-card"
+              style={{ padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: "1 1 240px" }}>
+                <IconTile name="mockTest" />
+                <div>
+                  <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("mock.practiceLink.title")}</div>
+                  <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("mock.practiceLink.text")}</div>
+                </div>
+              </div>
+              <Link href="/mock-test" className="ds-btn ds-btn-outline">
+                <span>{t("mock.practiceLink.cta")}</span>
+                <Icon name="chevronRight" />
+              </Link>
+            </div>
+          </>
         ) : (
           <>
             <div className="ds-card" style={{ padding: 26 }}>

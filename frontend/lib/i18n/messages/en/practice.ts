@@ -54,4 +54,5 @@ export const practice: Record<keyof typeof source, string> = {
   "practice.compare.loading": "Drawing the intonation chart...",
   "practice.compare.unavailable": "The intonation chart is not available for this recording. You can still play both voices.",
   "practice.compare.tooLittleVoice": "There is too little voice in the recording to draw your pitch.",
+  "practice.audioBlocked": "The browser did not let the microphone start by itself, so it is off again. Tap the record button to start.",
 };
