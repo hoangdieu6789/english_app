@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/repository"
@@ -35,13 +36,24 @@ func (s *ProgressService) Summary(ctx context.Context, userID uuid.UUID, loc *ti
 	weeksSince := monday.AddDate(0, 0, -7*(progressWeeks-1))
 	daysSince := today.AddDate(0, 0, -(progressDays - 1))
 
-	sum, err := s.repo.Summary(ctx, userID, loc.String(), weeksSince, daysSince, progressListRows)
-	if err != nil {
-		return nil, fmt.Errorf("progress summary: %w", err)
-	}
-	days, err := s.repo.ActiveDayList(ctx, userID, loc.String())
-	if err != nil {
-		return nil, fmt.Errorf("progress active days: %w", err)
+	// The two reads are independent: run them at the same time.
+	var sum *domain.ProgressSummary
+	var days []time.Time
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() (err error) {
+		if sum, err = s.repo.Summary(gctx, userID, loc.String(), weeksSince, daysSince, progressListRows); err != nil {
+			return fmt.Errorf("progress summary: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() (err error) {
+		if days, err = s.repo.ActiveDayList(gctx, userID, loc.String()); err != nil {
+			return fmt.Errorf("progress active days: %w", err)
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	sum.ActiveDays = len(days)
 	if len(days) > 0 {
