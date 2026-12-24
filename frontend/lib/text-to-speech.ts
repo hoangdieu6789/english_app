@@ -1,5 +1,5 @@
 import { interruptSpeech } from "@/lib/chunk-player";
-import { markTtsDown, playTts, prefetchTts, stopTts, ttsIsDown, unlockAudio } from "@/lib/listening-api";
+import { markTtsDown, playTts, prefetchTts, stopTts, takeTtsTurn, ttsIsDown, unlockAudio } from "@/lib/listening-api";
 import { ttsVoiceParam } from "@/lib/sample-voice";
 import { useSessionStore } from "@/lib/session-store";
 import { pickEnglishVoice, splitForTts } from "@/lib/voice-pick";
@@ -92,16 +92,26 @@ export function prefetchNatural(texts: string[], opts: { slow?: boolean; voice?:
  * voice: an Azure voice for this call (the Settings preview); else the learner's sample voice.
  * Call it straight from a click handler (it unlocks audio for iOS before anything async).
  */
-export async function speakNatural(text: string, opts: { slow?: boolean; own?: boolean; voice?: string } = {}): Promise<void> {
+type NaturalOpts = { slow?: boolean; own?: boolean; voice?: string };
+
+export async function speakNatural(text: string, opts: NaturalOpts = {}): Promise<void> {
+  await speakNaturalDone(text, opts);
+}
+
+/** speakNatural that tells how it ended: true when the text was said to the end, false when it
+ * was stopped or another clip / voice took over (also for the browser voice: it takes a turn in
+ * the app's one clip slot, and any newer clip, voice or stopTts ends that turn).
+ * For players that go on with something else afterwards ("sample, then your recording"). */
+export async function speakNaturalDone(text: string, opts: NaturalOpts = {}): Promise<boolean> {
   unlockAudio();
   const voice = opts.voice ?? sampleTtsVoice();
   const pieces = splitForTts(text);
   const browserVoice = async (rest: string[]) => {
-    if (!opts.own) {
-      interruptSpeech();
-      stopTts();
-    }
+    // Without own this stops the clip, the browser voice and a chunk player (as before); with
+    // own it only ends the owner's previous turn. Either way the turn tells if we were superseded.
+    const turn = takeTtsTurn({ keepOwner: opts.own });
     await speakEnglishAsync(rest.join(" "), opts.slow ? 0.7 : 0.9).catch(() => {});
+    return turn.current();
   };
   if (ttsIsDown()) return browserVoice(pieces);
   for (let i = 0; i < pieces.length; i++) {
@@ -115,6 +125,7 @@ export async function speakNatural(text: string, opts: { slow?: boolean; own?: b
       if (!(e instanceof DOMException && e.name === "NotAllowedError")) markTtsDown();
       return browserVoice(pieces.slice(i));
     }
-    if (!finished) return; // stopped, or someone else started speaking
+    if (!finished) return false; // stopped, or someone else started speaking
   }
+  return true;
 }

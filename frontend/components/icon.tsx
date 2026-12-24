@@ -2,6 +2,7 @@ import {
   ArrowBigUp,
   ArrowLeft,
   ArrowRight,
+  ArrowRightLeft,
   AudioLines,
   BookmarkPlus,
   Broom,
@@ -122,6 +123,7 @@ export const ICONS = {
   mute: VolumeX,
   listenSlow: Snail,
   play: Play,
+  compare: ArrowRightLeft, // sample, then the learner's own recording
   pause: Pause,
   refresh: RefreshCw,
   loading: LoaderCircle,

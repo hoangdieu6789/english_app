@@ -9,6 +9,7 @@ import { Waveform } from "@/components/charts/waveform";
 import { IeltsPractice } from "@/components/ielts-practice";
 import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
+import { ShadowCompare } from "@/components/shadow-compare";
 import { WordTips } from "@/components/word-tips";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
@@ -43,8 +44,33 @@ export default function PracticePage() {
   const [layout, setLayout] = useState<"A" | "B">("A");
   const [result, setResult] = useState<PronunciationAttempt | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The WAV that was graded and the sentence it was graded against, for "Compare with the
+  // sample" (played and measured in the browser). The text is the one sent for grading, not the
+  // sentence on screen, so the sample always matches the recording.
+  const [recording, setRecording] = useState<{ blob: Blob; url: string; text: string } | null>(null);
+  // The object URL also lives in a ref, so it is revoked when a new one replaces it and when the
+  // page unmounts (leaving Practice with a result on screen).
+  const recordingUrlRef = useRef<string | null>(null);
 
   const recorderRef = useRef<WavRecorder | null>(null);
+
+  // False after unmount: a take still being scored when the learner leaves must not make a new
+  // object URL (nothing would revoke it).
+  const mountedRef = useRef(true);
+  function keepRecording(next: { blob: Blob; text: string } | null) {
+    if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
+    const url = next && mountedRef.current ? URL.createObjectURL(next.blob) : null;
+    recordingUrlRef.current = url;
+    setRecording(next && url ? { ...next, url } : null);
+  }
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
+      recordingUrlRef.current = null;
+    };
+  }, []);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
@@ -111,9 +137,11 @@ export default function PracticePage() {
     if (!recorder || !sentence) return;
 
     setRec("processing");
+    const gradedText = sentence.text;
     try {
       const wavBlob = recorder.stop();
-      const attempt = await submitPronunciationAttempt(wavBlob, sentence.text);
+      const attempt = await submitPronunciationAttempt(wavBlob, gradedText);
+      keepRecording({ blob: wavBlob, text: gradedText });
       setResult(attempt);
       setRec("result");
       queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
@@ -134,6 +162,7 @@ export default function PracticePage() {
     setRec("idle");
     setRecSecs(0);
     setResult(null);
+    keepRecording(null);
     setError(null);
   }
 
@@ -142,6 +171,7 @@ export default function PracticePage() {
     setRec("idle");
     setRecSecs(0);
     setResult(null);
+    keepRecording(null);
     setError(null);
     loadNextSentence();
   }
@@ -226,7 +256,7 @@ export default function PracticePage() {
                   </span>
                   <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.topicDaily")}</span>
                 </div>
-                <button onClick={nextSentence} disabled={sentenceLoading} className="ds-btn ds-btn-text ds-btn-sm">
+                <button onClick={nextSentence} disabled={sentenceLoading || rec === "processing"} className="ds-btn ds-btn-text ds-btn-sm">
                   <span>{t("practice.otherSentence")}</span>
                   <Icon name="refresh" />
                 </button>
@@ -391,6 +421,10 @@ export default function PracticePage() {
                   </span>
                   <audio controls src={resolveAudioUrl(result.audioUrl)} style={{ height: 32 }} />
                 </div>
+
+                {recording && (
+                  <ShadowCompare key={result.id} text={recording.text} recordingBlob={recording.blob} recordingUrl={recording.url} />
+                )}
 
                 {layout === "A" ? (
                   <div className="fade" style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 16 }}>
