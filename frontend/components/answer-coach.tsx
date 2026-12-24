@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChunkedText } from "@/components/chunked-text";
 import { useI18n } from "@/lib/i18n";
 import { saveToNotebook } from "@/lib/listening-api";
-import { canSavePhrase } from "@/lib/save-phrase";
+import { canSavePhrase, sentenceWith } from "@/lib/save-phrase";
 import { fetchSampleAnswer, improveAnswer, type ImprovedAnswer, type SampleAnswer } from "@/lib/pronunciation-api";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon } from "@/components/icon";
@@ -20,14 +20,7 @@ function Listen({ text }: { text: string }) {
   );
 }
 
-/** The sentence of `text` that contains `phrase` (the context saved with it), else "". */
-function sentenceWith(text: string, phrase: string): string {
-  const norm = (s: string) => s.toLowerCase().replace(/’/g, "'");
-  const p = norm(phrase).replace(/[.…]+$/, "").trim();
-  return text.split(/(?<=[.!?])\s+/).find((s) => norm(s).includes(p)) ?? "";
-}
-
-/** "Save to notebook" for a useful phrase of a model answer. */
+/** "Save to notebook" for a useful phrase of a model answer or an upgrade of the learner's answer. */
 function SavePhrase({ phrase, context }: { phrase: string; context: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -193,6 +186,8 @@ export function ImprovedAnswerBox({ attemptId, initial }: { attemptId: string; i
                     </>
                   )}
                   <b style={{ color: "var(--ds-success)" }}>{c.improved}</b>
+                  {" "}
+                  <SavePhrase phrase={c.improved} context={sentenceWith(improved.improved, c.improved)} />
                   <div style={{ color: "var(--ds-text-muted)" }}>{c.reason}</div>
                 </div>
               ))}
