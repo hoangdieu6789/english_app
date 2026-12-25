@@ -303,7 +303,7 @@ export const GUIDE: Record<string, GuideEntry> = {
     },
   },
   d: {
-    examples: ["dog", "day", "need", "ready"],
+    examples: ["dog", "day", "need", "dad"],
     text: {
       en: {
         steps: ["Tongue tip on the ridge behind your upper teeth.", "Voice on; let go gently.", "Keep it at the end of words (need, played)."],
@@ -641,7 +641,7 @@ export function contrastsFor<C extends { id: string; a: { phoneme: string }; b: 
 // Single vowel letters stand for several sounds: show the likely ones ("a": cat, day, father, about).
 const SPELLINGS: Record<string, string[]> = {
   th: ["th", "dh"], ee: ["iy"], oo: ["uw", "uh"], j: ["jh"], ch: ["ch"], sh: ["sh"], ng: ["ng"], r: ["r", "er"],
-  a: ["ae", "ey", "aa", "ax"], e: ["eh", "iy", "ax"], o: ["aa", "ow", "ao", "ah"], u: ["ah", "uw", "uh", "ax"],
+  a: ["ae", "ey", "aa", "ax"], e: ["eh", "iy", "ax"], i: ["ih", "ay", "iy"], o: ["aa", "ow", "ao", "ah"], u: ["ah", "uw", "uh", "ax"],
 };
 
 /**

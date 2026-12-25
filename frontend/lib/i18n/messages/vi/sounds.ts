@@ -6,6 +6,7 @@ export const sounds = {
   "nav.short.sounds": "Khẩu hình",
   "nav.title.sounds": "Khẩu hình · Mouth shapes",
   "nav.sub.sounds": "Cách đặt môi, răng và lưỡi cho từng âm tiếng Anh, lỗi người Việt hay gặp và cách sửa",
+  "sounds.loadFailed": "Chưa tải được hướng dẫn. Kiểm tra kết nối mạng rồi tải lại trang nhé.",
   "sounds.search": "Tìm âm hoặc từ",
   "sounds.searchHint": "Ví dụ: θ, th, think",
   "sounds.noMatch": "Không tìm thấy âm nào cho \"{q}\".",

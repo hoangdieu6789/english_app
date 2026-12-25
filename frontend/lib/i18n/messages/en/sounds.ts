@@ -5,6 +5,7 @@ export const sounds: Record<keyof typeof source, string> = {
   "nav.short.sounds": "Sounds",
   "nav.title.sounds": "Mouth shapes",
   "nav.sub.sounds": "How to place your lips, teeth and tongue for every English sound, the usual mistakes and how to fix them",
+  "sounds.loadFailed": "Could not load the guide. Check your connection, then reload the page.",
   "sounds.search": "Find a sound or a word",
   "sounds.searchHint": "For example: θ, th, think",
   "sounds.noMatch": "No sound found for \"{q}\".",
