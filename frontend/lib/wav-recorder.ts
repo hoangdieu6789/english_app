@@ -87,6 +87,8 @@ export class WavRecorder {
   private maxRms = 0;
   // RMS of every block since the mic went live: hasSpeech() decides on these.
   private blockRms: number[] = [];
+  // Any audio block arrived since start (even all zeros).
+  private heardAnyBlock = false;
 
   /** RMS (0–1) of the latest audio block, for a level meter. */
   get level(): number {
@@ -143,6 +145,7 @@ export class WavRecorder {
         this.processor = ctx.createScriptProcessor(4096, 1, 1);
         this.chunks = [];
         this.blockRms = [];
+        this.heardAnyBlock = false;
         this.lastRms = this.maxRms = 0;
         let markLive: () => void = () => undefined;
         const live = new Promise<void>((resolve) => (markLive = resolve));
@@ -152,6 +155,7 @@ export class WavRecorder {
           let sum = 0;
           for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
           const blockRms = Math.sqrt(sum / input.length);
+          this.heardAnyBlock = true;
           // Skip the digital silence of a mic that is still starting (nothing to keep there).
           if (this.chunks.length === 0 && blockRms === 0) return;
           markLive();
@@ -189,6 +193,10 @@ export class WavRecorder {
     this.processor = this.source = this.stream = this.audioContext = null;
 
     if (this.chunks.length === 0) {
+      // The mic sent blocks, but only digital silence (muted mic, wrong input device): that is
+      // a silent recording (its message says to check the selected mic). No blocks at all means
+      // the audio never reached the page.
+      if (this.heardAnyBlock) throw new SilentRecordingError();
       throw new Error(translate(getLang(), "practice.noMicAudio"));
     }
     if (!hasSpeech(this.blockRms)) {

@@ -81,6 +81,17 @@ test("hasSpeech: a silent mic, steady noise, one click and digital silence do no
   assert.equal(hasSpeech(startGap), false);
   // Too quiet in absolute terms, even in a dead-silent room.
   assert.equal(hasSpeech(blocks(answer(0.0007, 0.00005, 2))), false, "under -62 dBFS");
+  // A mouse press + release 100 ms apart, and typing (short key clicks), in a quiet room.
+  const tick = () => noise(0.006, 0.01);
+  const mouse = join(noise(0.0003, 2), tick(), noise(0.0003, 0.1), tick(), noise(0.0003, 2));
+  assert.equal(hasSpeech(blocks(mouse)), false, "mouse press + release");
+  const typing = join(noise(0.0003, 1), ...Array.from({ length: 10 }, () => join(tick(), noise(0.0003, 0.18))), noise(0.0003, 1));
+  assert.equal(hasSpeech(blocks(typing)), false, "ten key presses");
+});
+
+test("hasSpeech: a short soft word with some room around it counts", () => {
+  const word = join(noise(0.0003, 0.3), answer(0.0028, 0.0003, 0.4).subarray(Math.round(RATE * 1.5), Math.round(RATE * 1.9)), noise(0.0003, 0.4));
+  assert.equal(hasSpeech(blocks(word)), true);
 });
 
 test("one click does not stop the boost, and nothing goes past the limit", () => {

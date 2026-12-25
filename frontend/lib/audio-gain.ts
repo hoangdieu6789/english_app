@@ -38,19 +38,38 @@ export const SILENT_RMS = 0.004;
 // (8 dB) over the room's noise floor, and above this absolute minimum (-62 dBFS).
 const SPEECH_MIN_RMS = 0.0008;
 const SPEECH_OVER_ROOM = 2.5;
+const SPEECH_MIN_RUN = 3; // blocks in a row (~0.25 s)
+const NEAR_SHARE = 0.7;
 // Blocks under this are digital silence (the mic still starting), not the room.
 const DIGITAL_SILENCE = 1e-6;
 
-/** Whether block levels (RMS 0-1 of consecutive blocks) hold speech: the 2nd-loudest block (so
- * one click or knock is not enough) is loud on its own, or clearly louder than the room (the
- * quietest 10 % of the blocks that are not digital silence). */
+/** Whether block levels (RMS 0-1 of consecutive blocks, ~85 ms each) hold speech: the
+ * 2nd-loudest block (so one click or knock is not enough) is loud on its own, or there is a run
+ * of SPEECH_MIN_RUN blocks in a row that are all clearly louder than the room (the quietest
+ * 10 % of the blocks that are not digital silence). The run keeps a mouse click, a key press
+ * or a short breath out (each fills one or two blocks); a spoken word fills more.
+ * A very short soft answer with no room around it can still be refused (it has no room to stand
+ * out from): accepted, since the learner's reaction time and the stop tap almost always add room. */
 export function hasSpeech(blockRms: readonly number[]): boolean {
   const live = blockRms.filter((r) => r > DIGITAL_SILENCE).sort((a, b) => a - b);
   if (live.length < 2) return false;
-  const level = live[live.length - 2];
-  if (level >= SILENT_RMS) return true;
+  if (live[live.length - 2] >= SILENT_RMS) return true;
   const room = live[Math.floor((live.length - 1) * NOISE_FLOOR_PERCENTILE)];
-  return level >= SPEECH_MIN_RMS && level >= room * SPEECH_OVER_ROOM;
+  const threshold = Math.max(SPEECH_MIN_RMS, room * SPEECH_OVER_ROOM);
+  // Speech goes up and down between syllables but stays near the threshold; clicks and key
+  // presses drop back to the room between them. So: SPEECH_MIN_RUN blocks in a row at least
+  // NEAR_SHARE of the threshold, with at least 2 of them over it.
+  const near = threshold * NEAR_SHARE;
+  for (let i = 0, run = 0, strong = 0; i < blockRms.length; i++) {
+    if (blockRms[i] >= near) {
+      run++;
+      if (blockRms[i] >= threshold) strong++;
+    } else {
+      run = strong = 0;
+    }
+    if (run >= SPEECH_MIN_RUN && strong >= 2) return true;
+  }
+  return false;
 }
 
 /** RMS of the loudest block of `blockSize` samples (0 for empty input). A short tail block

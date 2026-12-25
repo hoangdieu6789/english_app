@@ -33,7 +33,7 @@ export const practice: Record<keyof typeof source, string> = {
   "practice.nextSentence": "Next sentence",
   "practice.silentRecording":
     "The mic picked up almost no sound, so the recording was not sent for scoring. Check the selected mic (System Settings → Sound → Input) and the browser's mic permission, then speak louder and try again.",
-  "practice.noMicAudio": "No audio from the microphone — check mic access.",
+  "practice.noMicAudio": "No audio came from the microphone. Check the selected mic (System Settings → Sound → Input) and the browser's mic access.",
   // Compare with the sample (components/shadow-compare.tsx)
   "practice.compare.title": "Compare with the sample",
   "practice.compare.intro": "Hear the sample, then your recording right after, to notice what is different.",

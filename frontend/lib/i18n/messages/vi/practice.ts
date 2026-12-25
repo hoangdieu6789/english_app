@@ -32,7 +32,7 @@ export const practice = {
   "practice.nextSentence": "Câu tiếp theo",
   "practice.silentRecording":
     "Micro gần như không thu được tiếng nên bản ghi chưa được gửi đi chấm. Kiểm tra micro đang chọn (System Settings → Sound → Input), quyền micro của trình duyệt, rồi nói to hơn và thử lại.",
-  "practice.noMicAudio": "Không thu được âm thanh từ microphone — kiểm tra quyền truy cập mic.",
+  "practice.noMicAudio": "Không nhận được âm thanh từ micro. Kiểm tra micro đang chọn (System Settings → Sound → Input) và quyền micro của trình duyệt.",
   // Compare with the sample (components/shadow-compare.tsx)
   "practice.compare.title": "So sánh với giọng mẫu",
   "practice.compare.intro": "Nghe giọng mẫu rồi nghe ngay bản ghi của bạn để thấy chỗ khác nhau.",
