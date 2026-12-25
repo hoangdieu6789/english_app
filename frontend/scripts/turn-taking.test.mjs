@@ -350,3 +350,27 @@ test("a first block that is partly digital silence, in a noisy room, does not st
   assert.equal(r.end, "no-speech");
   assert.ok(r.at < 8.5, `no-speech at ${r.at?.toFixed(2)} s (expected ~8 s, not 55 s)`);
 });
+
+test("long fluent soft speech (20 s, no pauses) is not cut mid-answer by a creeping room", () => {
+  // Found by review: real speech with its pauses removed (envelopes from #3 on), at the quietest
+  // supported level (peak 0.0015 in a 0.0003 room with random jitter). A room that crept up with
+  // the learner's own soft speech ended this turn at 15.45 s while they were still talking.
+  let seed = 14;
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const order = [...REAL.slice(2), ...REAL.slice(0, 2)];
+  const body = [];
+  for (let k = 0; body.length < Math.round(20 / BLOCK); k++) {
+    const env = order[k % order.length].n;
+    const a = env.findIndex((v) => v >= 0.1);
+    const b = env.findLastIndex((v) => v >= 0.1);
+    body.push(...env.slice(a, b + 1).filter((v) => v >= 0.1));
+  }
+  body.length = Math.round(20 / BLOCK);
+  const lead = Math.round(1 / BLOCK);
+  const n = [...new Array(lead).fill(0), ...body, ...new Array(Math.round(10 / BLOCK)).fill(0)];
+  const levels = n.map((v) => Math.hypot(v * 0.0015, 0.0003 * (0.7 + 0.6 * rand())));
+  const speechEnd = (lead + body.length) * BLOCK;
+  const r = run(levels);
+  assert.equal(r.end, "silence");
+  assert.ok(r.at >= speechEnd + SILENCE - BLOCK, `ended at ${r.at?.toFixed(2)} s, speech until ${speechEnd.toFixed(2)} s`);
+});

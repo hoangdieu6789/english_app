@@ -74,6 +74,8 @@ const CONTINUE_OVER_ROOM = 1.8; // 5 dB over the room (after the start)
 const CONTINUE_SHARE = 0.25; // or a quarter of the turn's loudest block
 const ROOM_PERCENTILE = 0.05;
 const ROOM_WINDOW_SECONDS = 10;
+// After the start the room rises only on a jump this big (see push()).
+const ROOM_JUMP = 1.5;
 const START_GAP_SECONDS = 0.35;
 const DIGITAL_SILENCE = 1e-6; // a mic that is still starting, not the room
 const EPS = 1e-6;
@@ -241,11 +243,15 @@ export class TurnDetector {
     this.blocks.push({ rms: level, seconds, start: this.elapsed, live });
     this.elapsed += seconds;
 
-    // The room follows its estimate all the time, also after the start: when the noise rises in
-    // the turn (a fan or AC turns on), the room rises too, so that noise does not hold the turn
-    // open until the 55 s limit. Kept blocks are re-checked against the current room.
+    // The room follows its estimate before the start. After the start it follows it down at once,
+    // but up only on a clear jump (a fan or AC turning on: >= ROOM_JUMP x): a learner who talks
+    // fluently for 10 s+ slowly fills the window with soft speech, and a creeping room would then
+    // count their quieter phrases as silence and cut them off mid-answer.
     const estimate = this.roomEstimate();
-    if (estimate != null) this.room = estimate;
+    if (estimate != null) {
+      const room = this.room;
+      if (room == null || this.startIndex == null || estimate <= room || estimate >= room * ROOM_JUMP) this.room = estimate;
+    }
 
     // All kept blocks are checked again each time (at most ~650 in 55 s): when the room goes
     // down, a start that was missed is found and the silence counts from the new last speech.
