@@ -127,6 +127,44 @@ right, 44px tall) are the one card-heading style. `.ds-sub-title` labels a group
 - Bolt motif elsewhere: streak icon (flickers once), recording glow, daily goal ring, empty states.
   Not on nav items or buttons.
 
+## 3D depth
+
+Toy depth (Duolingo) with a little parallax (Apple), on the home page only. Readable first: only
+decoration moves; text never rotates, scales or blurs. Maths: `lib/depth.ts` (`npm run test:depth`).
+Tokens: `--ds-lift`, `--ds-press`, `--ds-tilt-glare`, `--ds-lift-shadow`, `--ds-ring-*`, `--ds-scene-*`
+in `globals.css` (mixed from `--ds-primary` / `--ds-bolt-fill`, so every palette works).
+
+| Piece | Component | What it does |
+|-------|-----------|--------------|
+| Tilt card | `components/tilt-card.tsx` (`TiltCard`, or `useTilt` + `TiltPlate`) | Follows the mouse with a soft accent highlight under the pointer; less tilt on big cards (an edge never moves more than 14px). **Link card** (`href`): at most 6°, lifts 2px with a deeper edge on hover and keyboard focus, presses down 3px on click (touch: 2px, no tilt). **Section card** (not a link: week, weak words, trend): at most 3°, highlight only: no lift, no deeper edge, no focus or high-contrast outline, so it never looks like a button (its own links show their focus ring). |
+| Hero scene | `components/parallax-hero.tsx` (`ParallaxHero`) | Three layers behind the greeting: far glow, voice-wave hills, sparks. Front layers move more (max 14px). Follows the mouse, and the phone's tilt on touch screens, only while the panel is on screen. Never asks for permission: iOS/iPadOS only sends tilt after `DeviceOrientationEvent.requestPermission()` (a prompt), so it is skipped there (detected by user agent; Chromium also has `requestPermission` but does not need it, so that is not a test). The way the phone is held when the panel comes on screen (or the screen turns) reads as centre; landscape swaps the axes (`screen.orientation.angle`). The sparks left of the ring are hidden on phones (they would sit on the text); the sparks next to the ring live with the ring (`.g3d-orbit`, ring units, 0.6 deep), so they never slip behind it. |
+| 3D goal ring | `components/goal-ring-3d.tsx` (`GoalRing3D`) | Today's goal as a thick ring (6 stacked SVG copies, CSS 3D, no WebGL) on a coin, in a resting pose. Fills to today's progress on load, turns with the hero parallax (max 12°), spins once when the goal is reached (once a day per learner on this device, `localStorage["speakup.goalSpin.<user id>"]`, or when it is reached while the page is open; blocked storage: it spins, nothing is saved). The count is a flat layer above it that follows the coin's centre on screen (`coinShift`), so it stays centred while the ring turns. |
+| Extruded numbers | `.ds-num-3d`, `.ds-tile-3d` | Two stacked 1px solid shadows in the tile's tone (`--tone`, else the text colour); stat icons get a 3px edge. No blur. |
+
+How the card works: the card keeps its box (no layout change when you swap a `.ds-card` for a
+`TiltCard`); its surface, border and edge move to `.tilt-plate`, which is the only thing that rotates.
+`will-change` is on only while the mouse is over it. **The card's own box never moves**: lift and
+press use `translate` on its children (the plate and the content), never `transform` on the card.
+If the card itself moved, a press at its top edge would start on the link and end outside it (no
+click), and a pointer on its bottom edge would fall off the lifted card, drop it, and lift it again
+(flicker).
+
+Rules:
+
+- Transforms and opacity only; never animate size, position in the flow, or anything that moves
+  other elements. CLS stays 0.
+- Pointer listeners are passive, one `requestAnimationFrame` per frame at most, removed on unmount.
+  Measured (production build, 1280px, mouse moving): script about 0.15ms and style + layout + paint
+  about 0.5ms per frame (95th percentile 1ms); no long tasks.
+- Scene layers sit under hero text: `npm run check-ui` stacks every scene layer on both ends of the
+  hero gradient and checks the hero text on it (4.5:1, 16 themes). Keep scene tints low.
+- **Reduced motion**: no tilt, no parallax, no fill animation, no spin. Static depth stays (edges,
+  the ring's resting pose, extruded numbers).
+- **High contrast**: flat. No tilt, lift, highlight, scene or ring thickness; a hovered or focused
+  link card gets a 2px strong outline (section cards do not); numbers lose their shadows; stat icons
+  get a 2px outline.
+- Not on buttons, nav or reading text. One focal object per screen (the ring).
+
 ## Layout
 
 - Sidebar (wide screens): logo + slogan, the five main pages, and an account card at the bottom

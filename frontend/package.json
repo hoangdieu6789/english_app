@@ -25,7 +25,8 @@
     "test:pitch": "node --experimental-strip-types --no-warnings --test scripts/pitch.test.mjs",
     "test:mouth": "node --experimental-strip-types --no-warnings --test scripts/mouth-shapes.test.mjs",
     "test:mock-test": "node --experimental-strip-types --no-warnings --test scripts/mock-test.test.mjs scripts/wav-split.test.mjs",
-    "test:turn-taking": "node --experimental-strip-types --no-warnings --test scripts/turn-taking.test.mjs"
+    "test:turn-taking": "node --experimental-strip-types --no-warnings --test scripts/turn-taking.test.mjs",
+    "test:depth": "node --experimental-strip-types --no-warnings --test scripts/depth.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",
