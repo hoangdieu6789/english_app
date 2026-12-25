@@ -10,7 +10,10 @@ import {
   UPPER_INCISOR_TIP,
   blendPose,
   cycleBlend,
+  ROUND_OUT,
+  ROUND_SLIGHT,
   frontGeometry,
+  jawOutline,
   jawPoint,
   mouthSound,
   poseOf,
@@ -21,7 +24,7 @@ import {
   tonguePoints,
 } from "../lib/mouth-shapes.ts";
 import { GUIDE, contrastsFor, guideEntry, searchSounds, soundsInGroup } from "../lib/mouth-guide.ts";
-import { AZURE_TO_IPA, phonemeToIpa } from "../lib/phonemes.ts";
+import { AZURE_TO_IPA, hasSoundGuide, phonemeToIpa } from "../lib/phonemes.ts";
 import { AZURE_PHONEMES, CONTRASTS } from "../lib/minimal-pairs.ts";
 import { sounds as viSounds } from "../lib/i18n/messages/vi/sounds.ts";
 import { sounds as enSounds } from "../lib/i18n/messages/en/sounds.ts";
@@ -74,7 +77,9 @@ test("every guide sound has steps, the usual mistake, a fix (en + vi) and 3-4 ex
       assert.ok(t, `${s.phoneme}: no ${lang} text`);
       assert.ok(t.steps.length >= 2 && t.steps.length <= 4, `${s.phoneme} ${lang}: ${t.steps.length} steps`);
       for (const x of [...t.steps, t.mistake, t.fix]) assert.ok(x.trim().length > 8, `${s.phoneme} ${lang}: empty text`);
+      if (t.note !== undefined) assert.ok(t.note.trim().length > 8, `${s.phoneme} ${lang}: empty note`);
     }
+    assert.equal(!!e.text.en.note, !!e.text.vi.note, `${s.phoneme}: note in one language only`);
     // Same number of steps in both languages (they are translations).
     assert.equal(e.text.en.steps.length, e.text.vi.steps.length, `${s.phoneme}: steps differ between en and vi`);
     // Vietnamese text is Vietnamese (has Vietnamese letters), English text has none.
@@ -110,7 +115,10 @@ test("phonetics: f v top teeth on the lower lip; p b m lips closed", () => {
   }
 });
 
-test("phonetics: rounded w u ʊ oʊ ʃ; spread i; neutral ə", () => {
+test("phonetics: rounded w u ʊ oʊ ʃ; spread i; neutral ə ɪ ɛ", () => {
+  // Lax /ɪ/ /ɛ/: relaxed lips ("don't smile"), only the tense /i/ is spread.
+  for (const p of ["ih", "eh"]) assert.equal(shapeFacts(shape(p)).lips, "neutral", `${p} lips`);
+  assert.equal(shapeFacts(shape("iy")).lips, "spread");
   const neutralWidth = frontGeometry(pose("ax"));
   for (const p of ["w", "uw"]) assert.ok(shape(p).lips >= 0.9, `${p} not rounded`);
   for (const p of ["uh", "sh", "zh", "ch", "jh", "r"]) assert.ok(shape(p).lips > 0.3, `${p} not rounded`);
@@ -151,11 +159,18 @@ test("phonetics: k g ŋ back of the tongue on the soft palate; nasals lower the 
 
 test("phonetics: the tongue never goes through the roof; only contact sounds touch it", () => {
   const contact = new Set(["t", "d", "n", "l", "k", "g", "ng", "ch", "jh"]);
+  // tʃ dʒ start like /t/ but a bit further back, still touching.
+  for (const p of ["ch", "jh"]) {
+    const q = pose(p, 0);
+    assert.ok(q.tip[0] >= pose("t").tip[0] + 3, `${p}: start not behind the /t/ place`);
+    assert.ok(Math.abs(tipGap(q)) <= 1, `${p}: start not touching (${tipGap(q).toFixed(1)})`);
+    assert.equal(shapeFacts(shape(p, 0)).tongue, "tipBehindRidgeTouch");
+  }
   for (const s of MOUTH_SOUNDS) {
     s.shapes.forEach((sh, i) => {
       const g = minGap(poseOf(sh));
       assert.ok(g > -1.5, `${s.phoneme}#${i}: tongue through the roof (${g.toFixed(1)})`);
-      const touches = sh.tip === "alveolar" || sh.velar;
+      const touches = sh.tip === "alveolar" || sh.tip === "postalveolarStop" || sh.velar;
       if (!touches) assert.ok(g > 1, `${s.phoneme}#${i}: touches the roof (${g.toFixed(1)})`);
       if (touches) assert.ok(contact.has(s.phoneme), `${s.phoneme}: unexpected contact`);
     });
@@ -185,6 +200,99 @@ test("phonetics: vowel chart (height, frontness, jaw)", () => {
   assert.ok(shape("aa").jaw >= Math.max(...MOUTH_SOUNDS.map((s) => s.shapes[0].jaw)), "ɑ has the widest jaw");
   // Diphthongs end higher than they start.
   for (const p of ["ey", "ay", "oy", "aw", "ow"]) assert.ok(shape(p, 1).height > shape(p, 0).height, `${p} does not rise`);
+});
+
+// The words of the steps (en) that describe the lips -> the lip fact the picture must show.
+function lipWordsOf(step) {
+  const x = step.toLowerCase().replace(/don't push them out|your teeth never touch your lip/g, "");
+  if (/press your lips together|close your lips|lips closed/.test(x)) return "closed";
+  if (/teeth (lightly )?(to|on) your lower lip/.test(x)) return "teethOnLip";
+  if (/don't smile|relax(ed)? (your )?lips|lips (relaxed|neutral|relax)|relax everything: lips/.test(x)) return "neutral";
+  if (/round(ed)?[^.;]*(loosely|slightly|a little|lightly)|(loosely|slightly|lightly) round(ed)?/.test(x)) return "rounded";
+  if (/push(ed)? (them|your lips) (out|forward)|lips pushed out|small circle|lips tightly|rounder/.test(x)) return "roundedOut";
+  if (/spread|smile/.test(x)) return "spread";
+  if (/\blips?\b/.test(x) && !/as for|as in|like \//.test(x)) return "unknown";
+  return null;
+}
+
+test("lips: the picture's lip fact says what the steps say, for every sound", () => {
+  let checked = 0;
+  for (const s of GUIDE_SOUNDS) {
+    guideEntry(s.phoneme).text.en.steps.forEach((step, i) => {
+      const want = lipWordsOf(step);
+      if (!want) return;
+      assert.notEqual(want, "unknown", `${s.phoneme}: steps talk about the lips in words the check does not know: \"${step}\"`);
+      // Moving sounds: the first step (or "Start ...") is the start shape, a "Glide ..." step the end shape.
+      let k = 0;
+      if (s.shapes.length === 2 && i > 0) {
+        assert.match(step, /glide|while|into/i, `${s.phoneme}: which shape does \"${step}\" describe?`);
+        k = 1;
+      }
+      assert.equal(shapeFacts(s.shapes[k]).lips, want, `${s.phoneme}#${k}: steps say ${want} (\"${step}\"), the picture says ${shapeFacts(s.shapes[k]).lips}`);
+      checked++;
+    });
+  }
+  assert.ok(checked >= 25, `only ${checked} lip steps checked`);
+});
+
+test("lips: slightly rounded (ʊ ɔ ɝ r) and rounded and pushed out (u w ʃ ʒ tʃ dʒ, end of oʊ) are two facts and look different", () => {
+  const out = [["uw", 0], ["w", 0], ["ow", 1], ["sh", 0], ["zh", 0], ["ch", 0], ["jh", 0], ["ch", 1], ["jh", 1]];
+  const slight = [["uh", 0], ["ao", 0], ["er", 0], ["r", 0], ["ow", 0], ["oy", 0], ["aw", 1]];
+  for (const [p, i] of out) {
+    assert.ok(shape(p, i).lips >= ROUND_OUT, `${p}#${i}: ${shape(p, i).lips}`);
+    assert.equal(shapeFacts(shape(p, i)).lips, "roundedOut", `${p}#${i}`);
+    const g = frontGeometry(pose(p, i));
+    assert.ok(g.pucker > 0.9 && g.creases.length > 20, `${p}#${i}: front view not puckered`);
+  }
+  for (const [p, i] of slight) {
+    assert.ok(shape(p, i).lips >= ROUND_SLIGHT && shape(p, i).lips < ROUND_OUT - 0.1, `${p}#${i}: ${shape(p, i).lips}`);
+    assert.equal(shapeFacts(shape(p, i)).lips, "rounded", `${p}#${i}`);
+    const g = frontGeometry(pose(p, i));
+    assert.equal(g.pucker, 0, `${p}#${i}: slightly rounded lips drawn puckered`);
+    assert.equal(g.creases, "", `${p}#${i}`);
+  }
+  // From the front: pushed out narrower than slightly rounded, narrower than relaxed; from the
+  // side the lips stick out further.
+  const width = (p) => 160 - 2 * Number(frontGeometry(pose(p)).lips.match(/^M([\d.]+)/)[1]);
+  assert.ok(width("uw") < width("uh") - 10 && width("uh") < width("ax") - 10, `widths u ${width("uw")}, ʊ ${width("uh")}, ə ${width("ax")}`);
+  assert.ok(pose("uh").ulf[0] - pose("uw").ulf[0] >= 3, "side view: u lips not further out than ʊ");
+  // The words differ in both languages.
+  for (const m of [enSounds, viSounds]) assert.notEqual(m["sounds.desc.lips.rounded"], m["sounds.desc.lips.roundedOut"]);
+  assert.match(enSounds["sounds.desc.lips.rounded"], /slightly/);
+});
+
+/** True when two segments cross (touching at a shared end does not count). */
+function crosses([a, b], [c, d]) {
+  const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+}
+function selfCrossing(poly) {
+  const n = poly.length;
+  const seg = (i) => [poly[i], poly[(i + 1) % n]];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue; // neighbours through the closing segment
+      if (crosses(seg(i), seg(j))) return [i, j];
+    }
+  }
+  return null;
+}
+
+test("geometry: the chin and neck outline never crosses itself (also with the jaw wide open)", () => {
+  for (const s of MOUTH_SOUNDS) {
+    s.shapes.forEach((sh, i) => {
+      for (const jaw of [sh.jaw, 1]) {
+        const hit = selfCrossing(jawOutline(poseOf({ ...sh, jaw })));
+        assert.equal(hit, null, `${s.phoneme}#${i} jaw ${jaw}: outline crosses itself at segments ${hit}`);
+      }
+    });
+  }
+  // The chin stays in front of the neck: the lowest chin point is left of the neck join.
+  for (const p of ["ae", "aa", "ao"]) {
+    const q = jawOutline(pose(p));
+    const chin = q.reduce((a, b) => (b[0] < a[0] ? b : a));
+    assert.ok(chin[0] < 40, `${p}: chin at ${chin}`);
+  }
 });
 
 test("geometry: opening the jaw lowers the chin; every sound draws without NaN, inside the pictures", () => {
@@ -237,6 +345,36 @@ test("messages: the same keys in en and vi, and a word for every fact the pictur
   }
 });
 
+test("guide text: GA facts the steps and examples must get right", () => {
+  const t = guideEntry("t");
+  assert.ok(!t.examples.includes("water"), "t: water has a flap in American English, not a /t/");
+  assert.match(t.text.en.note, /between vowels/i);
+  assert.match(t.text.en.note, /quick d/i);
+  assert.match(t.text.vi.note, /water/);
+  // The puff (aspiration): no puff after s or in a weak syllable, so those words are not examples
+  // of the puff, and the note says so.
+  for (const p of ["p", "t", "k"]) {
+    const e = guideEntry(p);
+    for (const w of e.examples) {
+      assert.doesNotMatch(w, /^s[ptk]/, `${p}: ${w} has no puff (after s)`);
+      assert.ok(!["happy", "stop", "school", "sky", "spin", "water", "city"].includes(w), `${p}: ${w} is not an example of the puff`);
+    }
+    assert.match(e.text.en.note, /no puff after s/i, `${p}: aspiration note`);
+  }
+  for (const p of ["ch", "jh"]) assert.match(guideEntry(p).text.en.steps[0], /further back/);
+  for (const p of ["r", "er"]) assert.match(guideEntry(p).text.en.note, /bunched/i);
+  assert.match(guideEntry("l").text.en.note, /light L/);
+  assert.match(guideEntry("g").text.en.mistake, /soft Vietnamese/);
+  assert.equal(enSounds["sounds.pairs"].includes("Practise"), false, "US spelling: Practice");
+  assert.equal(enSounds["sounds.pairLink"].includes("Practise"), false, "US spelling: Practice");
+});
+
+test("the light \"How to say it\" check agrees with the guide (no guide text loaded for it)", () => {
+  for (const p of [...Object.keys(AZURE_TO_IPA), "HH", "Th"]) assert.equal(hasSoundGuide(p), !!guideEntry(p) && !!mouthSound(p), p);
+  assert.equal(hasSoundGuide("xx"), false);
+  assert.equal(hasSoundGuide("constructor"), false);
+});
+
 test("search: by symbol, Azure name or example word", () => {
   const ids = (q) => searchSounds(GUIDE_SOUNDS, q).map((s) => s.phoneme);
   assert.ok(ids("θ").includes("th"));
@@ -246,6 +384,11 @@ test("search: by symbol, Azure name or example word", () => {
   assert.ok(ids("aɪ").includes("ay"));
   assert.ok(ids("think").includes("th"));
   assert.deepEqual(ids("qqq"), []);
+  // A single vowel letter finds the sounds it usually spells.
+  for (const [q, want] of [["a", ["ae", "ey", "aa"]], ["e", ["eh", "iy"]], ["o", ["aa", "ow"]], ["u", ["ah", "uw", "uh"]]]) {
+    for (const p of want) assert.ok(ids(q).includes(p), `${q}: ${p} missing`);
+    assert.ok(ids(q).length <= 5, `${q}: too many (${ids(q)})`);
+  }
   assert.equal(ids("  ").length, GUIDE_SOUNDS.length);
 });
 

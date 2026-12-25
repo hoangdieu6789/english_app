@@ -12,7 +12,7 @@ import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
 import { ShadowCompare } from "@/components/shadow-compare";
 import { WordTips } from "@/components/word-tips";
-import { SoundHelpButton } from "@/components/sound-guide";
+import { SoundHelpButton } from "@/components/sound-help-button";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
 import { submitPronunciationAttempt, resolveAudioUrl, type PronunciationAttempt } from "@/lib/pronunciation-api";

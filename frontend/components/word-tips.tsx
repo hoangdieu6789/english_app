@@ -9,7 +9,7 @@ import { scoreColor } from "@/lib/score-color";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { useRecorder } from "@/lib/use-recorder";
 import { Icon } from "@/components/icon";
-import { SoundHelpButton } from "@/components/sound-guide";
+import { SoundHelpButton } from "@/components/sound-help-button";
 
 const MAX_WORDS = 8;
 const WEAK = 60; // accuracy below this needs work

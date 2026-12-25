@@ -1,27 +1,19 @@
 "use client";
 
+// The mouth-shape guide for one sound and its dialog. Heavy (guide text, diagrams): pages that
+// only show a "How to say it" button load it on demand (components/sound-help-button.tsx).
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Icon } from "@/components/icon";
 import { MouthDiagram } from "@/components/mouth-diagram";
 import { useI18n } from "@/lib/i18n";
+import { stopTts } from "@/lib/listening-api";
 import { CONTRASTS } from "@/lib/minimal-pairs";
 import { contrastsFor, guideEntry } from "@/lib/mouth-guide";
 import { mouthSound } from "@/lib/mouth-shapes";
-import { speakNatural } from "@/lib/text-to-speech";
+import { speakNatural, stopSpeaking } from "@/lib/text-to-speech";
 
 const slash = (ipa: string) => `/${ipa}/`;
-
-/** The sound as the learner sees it: "/θ/". Unknown phonemes keep their name. */
-export function soundLabel(phoneme: string): string {
-  const s = mouthSound(phoneme);
-  return s ? slash(s.ipa) : phoneme;
-}
-
-/** True when the app has a mouth-shape guide for this Azure phoneme. */
-export function hasSoundGuide(phoneme: string): boolean {
-  return !!mouthSound(phoneme) && !!guideEntry(phoneme);
-}
 
 function Block({ title, tone, children }: { title: string; tone?: "warning" | "success"; children: React.ReactNode }) {
   return (
@@ -64,6 +56,11 @@ export function SoundGuide({ phoneme, headingId }: { phoneme: string; headingId?
             <li key={i}>{s}</li>
           ))}
         </ol>
+        {text.note && (
+          <p style={{ margin: 0, fontSize: "var(--text-sm)", lineHeight: 1.6, color: "var(--ds-text-secondary)" }}>
+            <b>{t("sounds.note")}:</b> {text.note}
+          </p>
+        )}
       </Block>
       <Block title={t("sounds.mistake")} tone="warning">
         <p style={{ margin: 0, lineHeight: 1.6, color: "var(--ds-text)" }}>{text.mistake}</p>
@@ -110,7 +107,8 @@ export function SoundGuide({ phoneme, headingId }: { phoneme: string; headingId?
 
 /**
  * The guide for one sound in a modal dialog (a bottom sheet on phones). Native <dialog>:
- * focus stays inside, Esc and a click outside close it, focus goes back to the opener.
+ * focus stays inside, Esc and a click outside close it, focus goes back to the opener. While it is
+ * open the page behind does not scroll; closing it stops any example word still playing.
  */
 export function SoundGuideDialog({ phoneme, onClose }: { phoneme: string | null; onClose: () => void }) {
   const { t } = useI18n();
@@ -129,6 +127,24 @@ export function SoundGuideDialog({ phoneme, onClose }: { phoneme: string | null;
       d.close();
     }
   }, [phoneme]);
+
+  // Scroll lock while open; on close (or when the page goes away) restore it and stop the audio.
+  const isOpen = !!phoneme;
+  useEffect(() => {
+    if (!isOpen) return;
+    const root = document.documentElement;
+    const before = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = before;
+      stopTts();
+      stopSpeaking();
+    };
+  }, [isOpen]);
+
+  // A click on the backdrop closes the dialog only when it started there too: a text selection
+  // dragged out of the dialog, or a press that ends on the content, does not close it.
+  const press = useRef({ down: false, up: false });
 
   // Every way out (close button, Esc, a click outside) ends here; running twice is harmless.
   function finish() {
@@ -161,20 +177,30 @@ export function SoundGuideDialog({ phoneme, onClose }: { phoneme: string | null;
         close();
       }}
       onClose={onNativeClose}
+      onPointerDown={(e) => {
+        press.current = { down: e.target === ref.current, up: false };
+      }}
+      onPointerUp={(e) => {
+        press.current.up = e.target === ref.current;
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) close(); // the backdrop
+        const { down, up } = press.current;
+        press.current = { down: false, up: false };
+        if (e.target === ref.current && down && up) close(); // the backdrop, pressed and released there
       }}
     >
       {/* Dialog frame only (no colors of its own): the theme tokens do the rest. */}
       <style>{`
         .sound-guide-dialog { margin: auto; width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; overscroll-behavior: contain; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-xl); background: var(--ds-surface); color: var(--ds-text); box-shadow: var(--ds-shadow-xl); }
+        .sound-guide-body { position: relative; padding: 20px 20px 24px; }
         .sound-guide-dialog::backdrop { background: color-mix(in srgb, var(--ds-surface-inverse) 55%, transparent); }
         @media (max-width: 599px) {
           .sound-guide-dialog { width: 100vw; max-width: 100vw; margin: auto 0 0; max-height: 92dvh; border-radius: var(--ds-radius-xl) var(--ds-radius-xl) 0 0; }
+          .sound-guide-body { padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
         }
       `}</style>
       {phoneme && (
-        <div style={{ position: "relative", padding: "20px 20px 24px" }}>
+        <div className="sound-guide-body">
           <button
             type="button"
             className="app-iconbtn"
@@ -189,30 +215,5 @@ export function SoundGuideDialog({ phoneme, onClose }: { phoneme: string | null;
         </div>
       )}
     </dialog>
-  );
-}
-
-/** A "How to say it" button that opens the guide for one sound. Renders nothing for unknown sounds. */
-/** compact: icon only; withSound: the text names the sound ("How to say /θ/"). */
-export function SoundHelpButton({ phoneme, compact = false, withSound = false }: { phoneme: string; compact?: boolean; withSound?: boolean }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  if (!hasSoundGuide(phoneme)) return null;
-  const label = t("sounds.howToAria", { sound: soundLabel(phoneme) });
-  return (
-    <>
-      <button
-        type="button"
-        className={compact ? "ds-btn ds-btn-text ds-btn-sm" : "ds-btn ds-btn-outline ds-btn-sm"}
-        onClick={() => setOpen(true)}
-        aria-label={label}
-        aria-haspopup="dialog"
-        title={label}
-      >
-        <Icon name="mouth" />
-        {!compact && <span>{withSound ? label : t("sounds.howTo")}</span>}
-      </button>
-      {open && <SoundGuideDialog phoneme={phoneme} onClose={() => setOpen(false)} />}
-    </>
   );
 }

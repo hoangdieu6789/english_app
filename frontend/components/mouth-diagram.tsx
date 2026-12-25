@@ -87,6 +87,8 @@ export function FrontView({ pose, label, width = 176, crop = false }: { pose: Po
         </>
       )}
       <path d={g.lips} fill={C.lips} fillRule="evenodd" stroke={C.lipLine} strokeWidth={0.8} />
+      {/* pushed-out lips (u w ʃ): creases around the small hole; slight rounding has none */}
+      {g.creases && <path d={g.creases} fill="none" stroke={C.lipLine} strokeWidth={0.9} strokeLinecap="round" opacity={0.35 + 0.55 * g.pucker} />}
       {/* f v: the top teeth rest on the lower lip, so they are drawn over it */}
       {pose.teethOnLip > 0.5 && g.upperTeeth && teeth(g.upperTeeth)}
       {g.seam && <path d={g.seam} fill="none" stroke={C.lipLine} strokeWidth={1.4} strokeLinecap="round" />}
@@ -244,7 +246,7 @@ export function MouthDiagram({ sound }: { sound: MouthSound }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
         <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", flex: "1 1 220px" }}>{t("sounds.moves")}</p>
-        <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => setPlaying((p) => !p)} aria-pressed={playing}>
+        <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => setPlaying((p) => !p)}>
           <Icon name={playing ? "pause" : "play"} />
           <span>{playing ? t("sounds.pause") : t("sounds.play")}</span>
         </button>

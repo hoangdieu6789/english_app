@@ -9,9 +9,10 @@
 export type TipPlace =
   | "low" // resting behind the lower front teeth (vowels, k g ŋ, h)
   | "dental" // between the teeth (θ ð)
-  | "alveolar" // touching the ridge behind the upper teeth (t d n l, start of tʃ dʒ)
+  | "alveolar" // touching the ridge behind the upper teeth (t d n l)
   | "nearAlveolar" // very close to the ridge, a narrow gap (s z)
   | "postalveolar" // just behind the ridge, blade raised, a wider gap (ʃ ʒ)
+  | "postalveolarStop" // touching just behind the ridge (start of tʃ dʒ: like t, a bit further back)
   | "retroflex"; // curled up and back, not touching anything (r ɝ)
 
 /** How the air goes out. */
@@ -24,7 +25,11 @@ export type Airflow =
   | "glottal"; // a breath from the throat (h)
 
 export type Shape = {
-  /** -1 spread (smile), 0 neutral, 1 rounded and pushed forward. */
+  /**
+   * -1 spread (smile), 0 neutral, 1 rounded and pushed forward. From ROUND_SLIGHT the lips are
+   * slightly rounded (ʊ ɔ ɝ r), from ROUND_OUT rounded and pushed out (u w ʃ ʒ tʃ dʒ, end of oʊ);
+   * at SPREAD or below they are spread (i æ s j). In between: relaxed (ɪ ɛ ə ʌ ɑ).
+   */
   lips: number;
   /** Both lips pressed together (p b m). */
   lipsClosed?: boolean;
@@ -45,6 +50,10 @@ export type Shape = {
   air: Airflow;
 };
 
+export const ROUND_SLIGHT = 0.3;
+export const ROUND_OUT = 0.8;
+export const SPREAD = -0.3;
+
 export type SoundGroup = "vowel" | "diphthong" | "stop" | "fricative" | "affricate" | "nasal" | "approximant";
 
 export const GROUPS: SoundGroup[] = ["vowel", "diphthong", "stop", "fricative", "affricate", "nasal", "approximant"];
@@ -53,14 +62,15 @@ export const GROUPS: SoundGroup[] = ["vowel", "diphthong", "stop", "fricative", 
 // Articulation data
 // ---------------------------------------------------------------------------------------------
 
-// Vowels: tongue height / frontness from the GA vowel chart; jaw follows height; lips spread for
-// front vowels, rounded for the back rounded ones. Only the tongue tip of /ɝ/ is not low.
+// Vowels: tongue height / frontness from the GA vowel chart; jaw follows height. Lips: spread only
+// for the tense /i/ (and /e/, /æ/), relaxed for the lax /ɪ/ /ɛ/ ("don't smile"); slightly rounded
+// for /ʊ/ /ɔ/ /ɝ/, rounded and pushed out for /u/. Only the tongue tip of /ɝ/ is not low.
 const v = (height: number, front: number, lips: number, jaw: number): Shape => ({ lips, jaw, tip: "low", height, front, voiced: true, air: "smooth" });
 
 const IY = v(0.95, 0.95, -1, 0.12); // i: sheep
-const IH = v(0.78, 0.8, -0.4, 0.22); // ɪ: ship
+const IH = v(0.78, 0.8, -0.15, 0.22); // ɪ: ship (lips relaxed)
 const E = v(0.68, 0.9, -0.6, 0.25); // e: start of eɪ
-const EH = v(0.5, 0.85, -0.4, 0.42); // ɛ: bed
+const EH = v(0.5, 0.85, -0.15, 0.42); // ɛ: bed (lips relaxed)
 const AE = v(0.15, 0.9, -0.8, 0.7); // æ: cat
 const AA = v(0, 0.12, 0, 0.85); // ɑ: hot
 const AO = v(0.25, 0.15, 0.55, 0.65); // ɔ: law
@@ -68,7 +78,8 @@ const AH = v(0.35, 0.45, 0, 0.5); // ʌ: cup
 const AX = v(0.5, 0.5, 0, 0.3); // ə: about
 const UH = v(0.75, 0.22, 0.5, 0.25); // ʊ: book
 const UW = v(0.95, 0.1, 1, 0.15); // u: food
-const O = v(0.6, 0.12, 0.8, 0.35); // o: start of oʊ
+const O = v(0.6, 0.12, 0.6, 0.35); // o: start of oʊ (lightly rounded)
+const OU = v(0.8, 0.2, 0.85, 0.2); // ʊ at the end of oʊ: the lips get rounder and push forward
 const A = v(0.05, 0.55, -0.2, 0.8); // a: start of aɪ aʊ
 const ER: Shape = { lips: 0.35, jaw: 0.28, tip: "retroflex", height: 0.55, front: 0.45, voiced: true, air: "smooth" }; // ɝ: bird
 
@@ -81,8 +92,8 @@ const K = c({ tip: "low", height: 1, front: 0.08, velar: true, jaw: 0.18, voiced
 const F = c({ teethOnLip: true, tip: "low", voiced: false, air: "friction" });
 const TH = c({ tip: "dental", jaw: 0.16, voiced: false, air: "friction" });
 const S = c({ tip: "nearAlveolar", lips: -0.3, jaw: 0.05, height: 0.6, front: 0.65, voiced: false, air: "friction" });
-const SH = c({ tip: "postalveolar", lips: 0.75, jaw: 0.08, height: 0.65, front: 0.7, voiced: false, air: "friction" });
-const CH0 = c({ tip: "alveolar", lips: 0.75, jaw: 0.08, height: 0.65, front: 0.7, voiced: false, air: "stop" });
+const SH = c({ tip: "postalveolar", lips: 0.85, jaw: 0.08, height: 0.65, front: 0.7, voiced: false, air: "friction" });
+const CH0 = c({ tip: "postalveolarStop", lips: 0.85, jaw: 0.08, height: 0.65, front: 0.7, voiced: false, air: "stop" });
 const R = c({ tip: "retroflex", lips: 0.5, jaw: 0.18, height: 0.5, front: 0.4, voiced: true, air: "smooth" });
 const L = c({ tip: "alveolar", jaw: 0.2, height: 0.35, front: 0.45, voiced: true, air: "lateral" });
 const W0 = c({ tip: "low", lips: 1, jaw: 0.12, height: 0.97, front: 0.1, voiced: true, air: "smooth" });
@@ -119,7 +130,7 @@ export const MOUTH_SOUNDS: MouthSound[] = [
   { phoneme: "ay", ipa: "aɪ", group: "diphthong", shapes: [A, IH] },
   { phoneme: "oy", ipa: "ɔɪ", group: "diphthong", shapes: [AO, IH] },
   { phoneme: "aw", ipa: "aʊ", group: "diphthong", shapes: [A, UH] },
-  { phoneme: "ow", ipa: "oʊ", group: "diphthong", shapes: [O, UH] },
+  { phoneme: "ow", ipa: "oʊ", group: "diphthong", shapes: [O, OU] },
   { phoneme: "p", ipa: "p", group: "stop", shapes: [P] },
   { phoneme: "b", ipa: "b", group: "stop", shapes: [voice(P)] },
   { phoneme: "t", ipa: "t", group: "stop", shapes: [T] },
@@ -248,9 +259,17 @@ function tipTarget(place: TipPlace, jaw: number): Pt {
       return [RIDGE[0], RIDGE[1] + 3.4];
     case "postalveolar":
       return [69, 77];
+    case "postalveolarStop":
+      return [66, (roofY(66) ?? 74.4) + 0.4]; // just behind the ridge, touching
     case "retroflex":
       return [79, 80];
   }
+}
+
+/** How far the lips stick forward (side view units): a little for slight rounding, a lot from ROUND_OUT. */
+export function lipPush(round: number): number {
+  const rnd = Math.max(round, 0);
+  return 2 * rnd + 4.5 * clamp((rnd - 0.5) / (ROUND_OUT - 0.5));
 }
 
 /** Shape -> Pose (numbers in view coordinates). */
@@ -258,16 +277,18 @@ export function poseOf(s: Shape): Pose {
   const round = clamp(s.lips, -1, 1);
   const rnd = Math.max(round, 0);
   const spr = Math.max(-round, 0);
-  // Upper lip: rounded pushes it forward, spread pulls it back and up (shows the top teeth).
-  const ulb: Pt = [34 - 5 * rnd + 2 * spr, LIP_LINE - 1 - 2 * spr - 2 * s.jaw - (s.teethOnLip ? 3 : 0)];
-  const ulf: Pt = [22 - 5 * rnd + 2 * spr, 82 - 1 * spr];
+  const fwd = lipPush(round);
+  // Upper lip: pushed-out lips stick forward (slight rounding barely), spread pulls it back and up
+  // (shows the top teeth).
+  const ulb: Pt = [34 - fwd + 2 * spr, LIP_LINE - 1 - 2 * spr - 2 * s.jaw - (s.teethOnLip ? 3 : 0)];
+  const ulf: Pt = [22 - fwd + 2 * spr, 82 - 1 * spr];
   // Lower lip rides on the jaw; rounding brings it up toward the upper lip (a small round hole).
   let lt = jawPoint([35, LIP_LINE + 1], s.jaw);
-  lt = [lt[0] - 5 * rnd + 2 * spr, lerp(lt[1], ulb[1] + 3, 0.45 * rnd)];
+  lt = [lt[0] - fwd + 2 * spr, lerp(lt[1], ulb[1] + 3, 0.45 * rnd)];
   if (s.lipsClosed) lt = [ulb[0] + 1, ulb[1]];
   if (s.teethOnLip) lt = [UPPER_INCISOR_TIP[0] - 1.5, UPPER_INCISOR_TIP[1] + 1];
   const lfBase = jawPoint([24, 100], s.jaw);
-  const lf: Pt = s.teethOnLip ? [lt[0] - 12, lt[1] + 6] : [lfBase[0] - 5 * rnd + 2 * spr, Math.max(lfBase[1], lt[1] + 5)];
+  const lf: Pt = s.teethOnLip ? [lt[0] - 12, lt[1] + 6] : [lfBase[0] - fwd + 2 * spr, Math.max(lfBase[1], lt[1] + 5)];
 
   // Tongue body: x from front/back, y from height (1 = 6 under the roof; velar = touching it).
   const bx = 124 - clamp(s.front) * 34;
@@ -419,6 +440,31 @@ export type SideGeometry = {
   larynx: Pt;
 };
 
+/**
+ * The lower jaw outline: lower lip, chin, the line under the jaw and where it meets the neck (a
+ * smooth curve), then straight back along the floor of the mouth and a curve up to the lip. The
+ * neck join turns with the jaw and the front of the neck follows a little, so an open jaw never
+ * pulls the chin behind the neck (no self-crossing outline).
+ */
+function jawParts(p: Pose): { smooth: Pt[]; straight: Pt[]; qc: Pt; qEnd: Pt } {
+  const J = (q: Pt) => jawPoint(q, p.jaw);
+  return {
+    smooth: [p.lt, p.lf, J([31, 111]), J([24, 126]), J([33, 142]), J([54, 149]), J([66, 160]), [lerp(70, 86, p.jaw), 200]],
+    straight: [[128, 200], [126, 172], J([98, 138]), J([68, 116]), J([62, 106]), J([53, 106])],
+    qc: J([44, 101]),
+    qEnd: [p.lt[0] + 5, p.lt[1] + 3],
+  };
+}
+
+/** The jaw outline as a closed polygon (the same curve sideGeometry draws), for the shape checks. */
+export function jawOutline(p: Pose): Pt[] {
+  const { smooth, straight, qc, qEnd } = jawParts(p);
+  const from = straight[straight.length - 1];
+  const q: Pt[] = [];
+  for (let i = 1; i <= 8; i++) q.push(quad(from, qc, qEnd, i / 8));
+  return [...sampleSmooth(smooth, false), smooth[smooth.length - 1], ...straight, ...q];
+}
+
 export function sideGeometry(p: Pose, air: Airflow): SideGeometry {
   const head = "M30 0 L28 22 Q14 42 16 50 Q18 56 28 56 L60 50 Q110 38 150 46 Q164 52 164 68 L164 200 L200 200 L200 0 Z";
   const { ulb, ulf } = p;
@@ -429,12 +475,9 @@ export function sideGeometry(p: Pose, air: Airflow): SideGeometry {
   const [v0, v1, v2] = velumCurve(p.velum);
   const velum = `M${fmt(v0)} Q${fmt(v1)} ${fmt(v2)}`;
 
+  const jp = jawParts(p);
+  const jaw = `${smoothPath(jp.smooth)} ${jp.straight.map((q) => `L${fmt(q)}`).join(" ")} Q${fmt(jp.qc)} ${fmt(jp.qEnd)} Z`;
   const J = (q: Pt) => jawPoint(q, p.jaw);
-  // Lower lip, chin and the line under the jaw (turn with the jaw), then the neck (does not).
-  const outline = smoothPath([p.lt, p.lf, J([31, 111]), J([24, 126]), J([33, 142]), J([54, 149]), [66, 160], [70, 200]]);
-  const jaw =
-    `${outline} L128 200 L126 172 L${fmt(J([98, 138]))} L${fmt(J([68, 116]))} L${fmt(J([62, 106]))} L${fmt(J([53, 106]))} ` +
-    `Q${fmt(J([44, 101]))} ${fmt([p.lt[0] + 5, p.lt[1] + 3])} Z`;
 
   const upperTooth = "M53 78 L49.5 92 Q50 94.5 52.5 94 L59.5 80 Z";
   const lt = [J([55, 92]), J([58.5, 92.5]), J([61.5, 105]), J([53, 106])];
@@ -500,6 +543,10 @@ export type FrontGeometry = {
   seam: string; // the line between closed lips
   upperTeeth: { x: number; y: number; w: number; h: number } | null;
   lowerTeeth: { x: number; y: number; w: number; h: number } | null;
+  /** 0..1: how much the lips are pushed out (from ROUND_OUT). Slight rounding: 0. */
+  pucker: number;
+  /** Small creases around the opening of pushed-out lips ("" when not pushed out). */
+  creases: string;
   /** Tongue seen through the opening (an ellipse), drawn over the teeth when it is between them. */
   tongue: { cx: number; cy: number; rx: number; ry: number; overTeeth: boolean } | null;
   closed: boolean;
@@ -543,6 +590,24 @@ export function frontGeometry(p: Pose): FrontGeometry {
       `C${fmt([r[0] - sx, cy + k])} ${fmt([l[0] + sx, cy + k])} ${fmt(l)} Z`;
   }
   const lips = opening ? `${outer} ${opening}` : outer;
+  // Pushed-out lips (u w ʃ): thick, puckered, with creases running from the small hole outward.
+  // Slightly rounded lips (ʊ ɔ ɝ r) only get narrower, without creases.
+  const pucker = clamp((p.round - (ROUND_OUT - 0.15)) / 0.15);
+  let creases = "";
+  if (pucker > 0) {
+    const hx = Math.max(ow / 2, 3) + 1.5;
+    const hy = Math.max(oh / 2, 1.5) + 1.5;
+    const parts: string[] = [];
+    for (const deg of [-150, -115, -65, -30, 30, 65, 115, 150]) {
+      const a = (deg * Math.PI) / 180;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const outY = s < 0 ? cy - top : bottom - cy;
+      const p0: Pt = [FCX + c * hx, cy + s * hy];
+      const p1: Pt = [FCX + c * lerp(hx, w / 2, 0.42), cy + s * lerp(hy, outY, 0.5)];
+      parts.push(`M${fmt(p0)} L${fmt(p1)}`);
+    }
+    creases = parts.join(" ");
+  }
   const seam = closed ? `M${fmt([FCX - w * 0.42, cy])} Q${fmt([FCX, cy + 2])} ${fmt([FCX + w * 0.42, cy])}` : "";
 
   let upperTeeth: FrontGeometry["upperTeeth"] = null;
@@ -563,7 +628,7 @@ export function frontGeometry(p: Pose): FrontGeometry {
     else if (p.tipDown < 0.5 && p.curl < 0.5 && tipY < yl) tongue = { cx: FCX, cy: tipY + 4, rx: Math.min(ow * 0.3, 14), ry: 5, overTeeth: false };
     else tongue = { cx: FCX, cy: Math.max(yl - 2, frontY(p.tip[1]) + 3), rx: Math.min(ow * 0.38, 20), ry: 6, overTeeth: false };
   }
-  return { lips, opening, seam, upperTeeth, lowerTeeth, tongue, closed };
+  return { lips, opening, seam, pucker, creases, upperTeeth, lowerTeeth, tongue, closed };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -571,9 +636,10 @@ export function frontGeometry(p: Pose): FrontGeometry {
 // ---------------------------------------------------------------------------------------------
 
 export type ShapeFacts = {
-  lips: "closed" | "teethOnLip" | "rounded" | "spread" | "neutral";
+  /** rounded: slightly rounded (ʊ ɔ ɝ r); roundedOut: rounded and pushed out (u w ʃ). */
+  lips: "closed" | "teethOnLip" | "roundedOut" | "rounded" | "spread" | "neutral";
   jaw: "closed" | "half" | "open";
-  tongue: "tipLow" | "tipBetween" | "tipRidge" | "tipNearRidge" | "tipBehindRidge" | "tipCurled";
+  tongue: "tipLow" | "tipBetween" | "tipRidge" | "tipNearRidge" | "tipBehindRidge" | "tipBehindRidgeTouch" | "tipCurled";
   back: "velar" | "highFront" | "highBack" | "mid" | "low" | null;
   voice: "on" | "off";
   nose: boolean;
@@ -581,9 +647,9 @@ export type ShapeFacts = {
 };
 
 export function shapeFacts(s: Shape): ShapeFacts {
-  const lips = s.lipsClosed ? "closed" : s.teethOnLip ? "teethOnLip" : s.lips >= 0.3 ? "rounded" : s.lips <= -0.3 ? "spread" : "neutral";
+  const lips = s.lipsClosed ? "closed" : s.teethOnLip ? "teethOnLip" : s.lips >= ROUND_OUT ? "roundedOut" : s.lips >= ROUND_SLIGHT ? "rounded" : s.lips <= SPREAD ? "spread" : "neutral";
   const jaw = s.jaw < 0.2 ? "closed" : s.jaw < 0.55 ? "half" : "open";
-  const tongue = ({ low: "tipLow", dental: "tipBetween", alveolar: "tipRidge", nearAlveolar: "tipNearRidge", postalveolar: "tipBehindRidge", retroflex: "tipCurled" } as const)[s.tip];
+  const tongue = ({ low: "tipLow", dental: "tipBetween", alveolar: "tipRidge", nearAlveolar: "tipNearRidge", postalveolar: "tipBehindRidge", postalveolarStop: "tipBehindRidgeTouch", retroflex: "tipCurled" } as const)[s.tip];
   let back: ShapeFacts["back"] = null;
   if (s.velar) back = "velar";
   else if (s.tip === "low" && s.air !== "glottal" && !s.lipsClosed && !s.teethOnLip) {

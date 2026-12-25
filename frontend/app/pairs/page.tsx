@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
-import { SoundHelpButton } from "@/components/sound-guide";
+import { SoundHelpButton } from "@/components/sound-help-button";
 import { useI18n } from "@/lib/i18n";
 import { stopTts, takeTtsTurn, ttsSrc } from "@/lib/listening-api";
 import { CONTRASTS, listenRounds, listenScore, orderByWeakness, sayItems, targetSoundScore, type Contrast, type ListenRound, type Sound } from "@/lib/minimal-pairs";

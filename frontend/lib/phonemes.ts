@@ -11,3 +11,12 @@ export const AZURE_TO_IPA: Record<string, string> = {
 export function phonemeToIpa(azure: string): string {
   return `/${AZURE_TO_IPA[azure.toLowerCase()] ?? azure}/`;
 }
+
+/**
+ * True when the mouth-shape guide (lib/mouth-guide.ts) has this sound: it covers every Azure
+ * phoneme above (npm run test:mouth checks it). Small on purpose: the "How to say it" button uses
+ * it without loading the guide.
+ */
+export function hasSoundGuide(azure: string): boolean {
+  return Object.hasOwn(AZURE_TO_IPA, azure.toLowerCase());
+}
