@@ -411,3 +411,20 @@ test("a mic that fades in does not lock the room floor low (long soft answer not
   assert.equal(r.end, "silence");
   assert.ok(r.at >= speechEnd + SILENCE - BLOCK, `ended at ${r.at?.toFixed(2)} s, speech until ${speechEnd.toFixed(2)} s`);
 });
+
+test("a mic that fades in before a soft answer does not hold the turn open to 55 s", () => {
+  // Found by review: the room set before the start took the faded blocks (~0.05x the real room);
+  // after the start it could not rise, so with a soft voice (loudest ~3x the room) the room noise
+  // after the answer counted as speech and the turn ran to 55 s.
+  let seed = 3;
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const env = REAL[0].n;
+  const lead = Math.round(1 / BLOCK);
+  const n = [...new Array(lead).fill(0), ...env, ...new Array(Math.round(15 / BLOCK)).fill(0)];
+  const fade = [0.02, 0.05, 0.2, 0.5];
+  const levels = n.map((v, i) => Math.hypot(v * 0.0009, 0.0003 * (0.7 + 0.6 * rand())) * (fade[i] ?? 1));
+  const speechEnd = (lead + env.findLastIndex((v) => v >= 0.1) + 1) * BLOCK;
+  const r = run(levels);
+  assert.equal(r.end, "silence", `ended as ${r.end} at ${r.at?.toFixed(2)} s`);
+  assert.ok(r.at < speechEnd + 6, `ended at ${r.at?.toFixed(2)} s, speech until ${speechEnd.toFixed(2)} s`);
+});

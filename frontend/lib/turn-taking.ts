@@ -273,6 +273,11 @@ export class TurnDetector {
       }
       const floor = this.floorRoom;
       if (room == null || this.startIndex == null || floor == null || estimate <= room || estimate >= floor * ROOM_JUMP) this.room = estimate;
+      // A mic fading in can leave the room (set before the start) far under the floor, and it
+      // would never rise again. If clean room was heard after the fade, before the start, the
+      // floor is that room: lift the room to it.
+      else if (floor != null && this.room != null && this.room < floor && this.startIndex != null &&
+        this.blocks[this.startIndex].start >= this.firstLive + FLOOR_SKIP_SECONDS + 0.25) this.room = Math.min(estimate, floor);
     }
 
     // All kept blocks are checked again each time (at most ~650 in 55 s): when the room goes
