@@ -4,6 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 // lib/mouth-3d.ts imports "./mouth-shapes" (no extension, like the app): resolve it to the .ts file.
 registerHooks({
@@ -19,6 +21,11 @@ registerHooks({
 
 const S = await import("../lib/mouth-shapes.ts");
 const M = await import("../lib/mouth-3d.ts");
+const { GUIDE } = await import("../lib/mouth-guide.ts");
+const { sounds: viSounds } = await import("../lib/i18n/messages/vi/sounds.ts");
+const { sounds: enSounds } = await import("../lib/i18n/messages/en/sounds.ts");
+const { tips: viTips } = await import("../lib/i18n/messages/vi/tips.ts");
+const { tips: enTips } = await import("../lib/i18n/messages/en/tips.ts");
 const { MOUTH_SOUNDS, UPPER_INCISOR_TIP, UPPER_TOOTH, RIDGE, blendPose, jawOutline, lowerIncisorTip, lowerToothPoints, mouthSound, poseOf, roofY, sampleSmooth, shapeFacts, tonguePoints, upperOutline } = S;
 const { buildModel, clampView, cameraDir, cutOutline, DEFAULT_VIEW, insideOutline, LABEL_CLEAR, LABEL_INSIDE, LABEL_PART, LABEL_W, LATERAL_DROP, lipShape, lookAt, openingAt, outlineMargin, PITCH_RANGE, presetOf, teethInnerW, TIP_REACH, VIEW_PRESETS, viewForDrag, viewForKey, YAW_RANGE } = M;
 
@@ -357,4 +364,179 @@ test("tongue sides: t s k press against the side teeth; only /l/ lowers them (th
   assert.ok(model("l").facts.tipContact);
   // θ: the tip is still narrow (it shows between the teeth from the front).
   assert.ok(teethInnerW(48) === 0 && teethInnerW(100) > 15);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Label texts on screen (layoutTexts): never on top of each other, the least important one hides
+// ---------------------------------------------------------------------------------------------
+
+const LABEL_IDS = ["lips", "teeth", "ridge", "softPalate", "tongueTip"];
+/** The text sizes measured at 360 px (en). */
+const TEXT_W = { lips: 44.7, teeth: 54.5, ridge: 86, softPalate: 89.8, tongueTip: 87.3 };
+const prio = (ph) => M.labelPriority(S.shapeFacts(shape(ph)));
+const items = (pts, w = TEXT_W) => LABEL_IDS.filter((id) => pts[id]).map((id) => ({ id, x: pts[id][0], y: pts[id][1], w: w[id], h: 25 }));
+function assertClean(out, W, H, priority, what) {
+  const vis = out.filter((b) => !b.hidden);
+  for (let i = 0; i < vis.length; i++) {
+    const a = vis[i];
+    assert.ok(a.left >= M.TEXT_PAD - 0.01 && a.top >= M.TEXT_PAD - 0.01 && a.left + a.w <= W - M.TEXT_PAD + 0.01 && a.top + a.h <= H - M.TEXT_PAD + 0.01, `${what}: ${a.id} outside the box`);
+    for (let j = i + 1; j < vis.length; j++) {
+      const b = vis[j];
+      const apart = a.left >= b.left + b.w || b.left >= a.left + a.w || a.top >= b.top + b.h || b.top >= a.top + a.h;
+      assert.ok(apart, `${what}: ${a.id} on ${b.id} ${JSON.stringify([a, b])}`);
+    }
+  }
+  // What hides is always the end of the priority list (of the labels that were shown).
+  const rank = out.map((b) => priority.indexOf(b.id));
+  const hiddenRanks = out.filter((b) => b.hidden).map((b) => priority.indexOf(b.id));
+  const shownRanks = rank.filter((r) => !hiddenRanks.includes(r));
+  if (hiddenRanks.length) assert.ok(Math.min(...hiddenRanks) > Math.max(...shownRanks), `${what}: hid ${hiddenRanks} but kept ${shownRanks}`);
+}
+
+test("label texts: the review case (360 px, yaw 56 pitch 35, /i/): Gum ridge is not under Soft palate", () => {
+  const [W, H] = [316, 236.5];
+  // The label points the reviewer measured (default view, ArrowUp x3).
+  const pts = { lips: [152, 113.2], teeth: [174.7, 107.1], ridge: [185.8, 72.4], softPalate: [250.7, 15.1], tongueTip: [185.9, 112.6] };
+  const out = M.layoutTexts(items(pts), W, H, 56, prio("iy"));
+  assertClean(out, W, H, prio("iy"), "iy 56/35");
+  assert.ok(out.every((b) => !b.hidden), "room for all five");
+});
+
+test("label texts: packed points in a 316 x 236 box never put a text on another (any yaw, any corner)", () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const [W, H] = [316, 236];
+  for (let n = 0; n < 3000; n++) {
+    const yaw = -25 + rnd() * 125;
+    const spread = 4 + rnd() * 60; // all five points within a few px .. 60 px
+    const cx = rnd() * W;
+    const cy = rnd() * H;
+    const pts = Object.fromEntries(LABEL_IDS.map((id) => [id, [Math.min(W, Math.max(0, cx + (rnd() - 0.5) * spread)), Math.min(H, Math.max(0, cy + (rnd() - 0.5) * spread))]]));
+    const w = Object.fromEntries(LABEL_IDS.map((id) => [id, 40 + rnd() * 70]));
+    const ph = MOUTH_SOUNDS[n % MOUTH_SOUNDS.length].phoneme;
+    const out = M.layoutTexts(items(pts, w), W, H, yaw, prio(ph));
+    assertClean(out, W, H, prio(ph), `case ${n} yaw ${yaw.toFixed(1)}`);
+    assert.ok(out.filter((b) => !b.hidden).length >= 4, `case ${n}: a 316 x 236 box has room for at least 4 texts`);
+  }
+});
+
+test("label texts: a box too small for all hides the least important label (t d θ keep the tongue tip)", () => {
+  const [W, H] = [150, 64];
+  const pts = { lips: [70, 30], teeth: [74, 32], ridge: [78, 28], softPalate: [82, 30], tongueTip: [76, 34] };
+  for (const ph of ["t", "d", "th"]) {
+    const p = prio(ph);
+    assert.equal(p[0], "tongueTip", `${ph}: the tongue tip matters most`);
+    const out = M.layoutTexts(items(pts), W, H, 30, p);
+    assertClean(out, W, H, p, ph);
+    assert.ok(out.some((b) => b.hidden), `${ph}: something hides`);
+    assert.equal(out.find((b) => b.id === "tongueTip").hidden, false, `${ph}: tongue tip kept`);
+  }
+  assert.equal(prio("k")[0], "softPalate");
+  assert.equal(prio("f")[0], "teeth");
+  for (const ph of ["p", "b", "m", "uw", "sh"]) assert.equal(prio(ph)[0], "lips", ph);
+});
+
+test("label priority: the label kept longest is a part the sound's steps or description name", () => {
+  const RX = { tongueTip: /tongue tip|tip of (your|the) tongue/i, lips: /\blips?\b/i, teeth: /teeth|tooth/i, ridge: /ridge/i, softPalate: /soft palate/i };
+  for (const s of MOUTH_SOUNDS) {
+    const g = GUIDE[s.phoneme === "hh" ? "h" : s.phoneme];
+    const f = S.shapeFacts(s.shapes[0]);
+    const desc = [`lips.${f.lips}`, `tongue.${f.tongue}`, f.back && `back.${f.back}`].filter(Boolean).map((k) => enSounds[`sounds.desc.${k}`]).join(". ");
+    const text = `${g.text.en.steps.join(" ")} ${desc}`;
+    const top = M.labelPriority(f)[0];
+    assert.match(text, RX[top], `${s.phoneme}: ${top} is not named in "${text}"`);
+  }
+});
+
+test("label offsets: the side and front tables blend around FRONT_YAW (no jump of a text in one frame)", () => {
+  for (const id of LABEL_IDS) {
+    const left = (yaw) => {
+      const o = M.labelOffset(id, yaw);
+      return [o.dx - 90 * o.ax, o.dy - 25 * o.ay];
+    };
+    let prev = left(-25);
+    for (let yaw = -24.75; yaw <= 100; yaw += 0.25) {
+      const cur = left(yaw);
+      assert.ok(Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) < 5, `${id} at ${yaw}: jumps ${cur} from ${prev}`);
+      prev = cur;
+    }
+    assert.deepEqual(Object.values(M.labelOffset(id, 0)).slice(0, 2), M.LABEL_OFFSET[id]);
+    assert.deepEqual(Object.values(M.labelOffset(id, 90)).slice(0, 2), M.LABEL_OFFSET_FRONT[id]);
+  }
+});
+
+test("label texts: turning across the side / front switch moves no text more than a short hop per degree", () => {
+  const [W, H] = [316, 236.5];
+  const pts = { lips: [152, 96], teeth: [177, 97], ridge: [187, 61], softPalate: [244, 29], tongueTip: [190, 67] };
+  for (const ph of ["t", "iy", "k"]) {
+    for (const dir of [1, -1]) {
+      let prev = [];
+      let worst = 0;
+      for (let k = 0; k <= 70; k++) {
+        const yaw = dir > 0 ? 30 + k : 100 - k;
+        const out = M.layoutTexts(items(pts), W, H, yaw, prio(ph), prev);
+        assertClean(out, W, H, prio(ph), `${ph} walk ${yaw}`);
+        for (const b of out) {
+          const p = prev.find((q) => q.id === b.id && !q.hidden);
+          if (p && !b.hidden) worst = Math.max(worst, Math.hypot(b.left - p.left, b.top - p.top));
+        }
+        prev = out;
+      }
+      assert.ok(worst < 90, `${ph} ${dir > 0 ? "to the front" : "to the side"}: a text hopped ${worst.toFixed(0)} px in one degree`);
+    }
+  }
+});
+
+test("label dots: a ray through the dot is fine on its own part, a touching part; not a part in front or one seen past the edge", () => {
+  const ok = (hit, delta, own) => M.dotHitOk(hit, delta, own, 8);
+  assert.ok(ok("tongue", -0.5, "tongue"), "own part at the point");
+  assert.ok(ok("tongue", -6, "tongue"), "own part a little in front (front view: the tip is under the surface)");
+  assert.ok(!ok("tongue", -9, "tongue"), "own part too far in front");
+  assert.ok(ok("upperTooth1", 0.3, "upperTooth0"), "the next upper tooth counts for the teeth");
+  assert.ok(!ok("lowerTooth0", 0.3, "upperTooth0") || M.DOT_TOUCH >= 0.3, "lower teeth are another row");
+  assert.ok(!ok("lowerTooth0", -3, "tongue"), "the lower teeth in front of the tongue tip (the review case)");
+  assert.ok(ok("upper", 0.5, "tongue"), "a part the tongue touches (tip on the ridge)");
+  assert.ok(!ok("lowerTooth5", 32, "tongue"), "a tooth far behind: the dot hangs over the edge of the tongue");
+  assert.ok(!ok("head", -40, "upper"), "the face in front of the ridge");
+});
+
+// ---------------------------------------------------------------------------------------------
+// The 3D labels use the same Vietnamese names as the steps, tips and descriptions
+// ---------------------------------------------------------------------------------------------
+
+test("vi part labels: each is the word the steps / tips / descriptions use for that part; no second name", () => {
+  const norm = (t) => t.normalize("NFC").toLocaleLowerCase("vi");
+  const EN = { lips: /\blips?\b/i, teeth: /\bteeth\b|\btooth\b/i, ridge: /\bridge\b/i, softPalate: /soft palate/i, tongueTip: /tongue tip|tip of (your|the) tongue/i };
+  // en/vi pairs of the same text: guide steps, mistakes, fixes, notes; descriptions; tips.
+  const pairs = [];
+  for (const e of Object.values(GUIDE)) {
+    const [en, vi] = [e.text.en, e.text.vi];
+    en.steps.forEach((t, i) => pairs.push([t, vi.steps[i] ?? ""]));
+    for (const k of ["mistake", "fix", "note"]) if (en[k]) pairs.push([en[k], vi[k] ?? ""]);
+  }
+  for (const k of Object.keys(viSounds)) if (k.startsWith("sounds.desc.")) pairs.push([enSounds[k], viSounds[k]]);
+  for (const k of Object.keys(viTips)) pairs.push([enTips[k], viTips[k]]);
+  for (const id of LABEL_IDS) {
+    const label = norm(viSounds[`sounds.part.${id}`]);
+    const mention = pairs.filter(([en]) => EN[id].test(en));
+    assert.ok(mention.length > 0, `${id}: no text names it`);
+    assert.ok(mention.some(([, vi]) => norm(vi).includes(label)), `${id}: "${label}" is in none of the ${mention.length} vi texts that name the part`);
+  }
+  assert.equal(norm(viSounds["sounds.part.ridge"]), "lợi trên");
+  assert.equal(norm(viSounds["sounds.part.softPalate"]), "vòm mềm");
+  // The rejected variants appear nowhere in the app's source (messages, guide, pairs, components).
+  const files = [];
+  const walk = (dir) => {
+    for (const f of readdirSync(dir)) {
+      const p = join(dir, f);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(ts|tsx)$/.test(f)) files.push(p);
+    }
+  };
+  const root = new URL("..", import.meta.url).pathname;
+  walk(join(root, "lib"));
+  walk(join(root, "components"));
+  walk(join(root, "app"));
+  assert.ok(files.length > 20);
+  for (const f of files) assert.doesNotMatch(norm(readFileSync(f, "utf8")), /nướu|ngạc mềm/, f);
 });

@@ -50,8 +50,17 @@ The "How to say it" button sits next to weak sounds in the Practice result, in t
 - Labels: each one sits on a part (`LABEL_PART`), just under the cut face, inside that part's outline and
   clear of every part painted in front of it (tested for every pose). The scene shows a label only when
   the first part a ray from the camera meets is the label's own part; otherwise it fades out (the tongue
-  tip from the front, the ridge behind the face). Label texts stay inside the box, off each other and
-  off every point; leaders that would cross swap places and are drawn to where the text really is.
+  tip from the front, the ridge behind the face). The dot must also sit on its part 2 px around its
+  middle (`dotHitOk`: no part in front, no edge of the part under the dot); if not, it may move up to
+  4 px onto its part, else it fades. The check runs at once after a sound change.
+- Label texts: `layoutTexts` in `lib/mouth-3d.ts` (pure, tested). From the top down each text takes the
+  free spot nearest to its offset: never on another text, inside the box, off every point if it can be,
+  leaders not crossing. If a text finds no spot, the label that matters least for the sound hides
+  (`labelPriority`: the part its steps and description name most, e.g. the tongue tip for t d θ).
+  The side and front offset tables blend over 16° around yaw 56, so texts slide instead of jumping.
+  Checked in the browser at 360 px (41 sounds, about 20,000 views): no text on another.
+- Vietnamese part names are the words the steps, tips and descriptions use ("Lợi trên", "Vòm mềm");
+  a test keeps them the same.
 - Parts are rounded slabs pushed sideways from their 2D outline (head, upper lip and palate, jaw, tongue,
   soft palate, cheek and throat walls, teeth along a dental arch). The lips close at the corners (the
   opening is an ellipse as wide as the 2D front view's).

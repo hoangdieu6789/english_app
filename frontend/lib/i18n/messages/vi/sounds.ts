@@ -97,7 +97,7 @@ export const sounds = {
   "sounds.3d.showShape": "Khẩu hình đang xem",
   "sounds.part.lips": "Môi",
   "sounds.part.teeth": "Răng",
-  "sounds.part.ridge": "Nướu trên",
-  "sounds.part.softPalate": "Ngạc mềm",
+  "sounds.part.ridge": "Lợi trên",
+  "sounds.part.softPalate": "Vòm mềm",
   "sounds.part.tongueTip": "Đầu lưỡi",
 };

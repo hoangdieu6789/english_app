@@ -10,8 +10,8 @@
 // dispose() frees every geometry and material and gives the context back at once.
 
 import * as THREE from "three";
-import { LOOK_AT, buildModel, cameraDir, lookAt, type LabelId, type Marker, type Material, type Model, type P3, type Part, type View } from "@/lib/mouth-3d";
-import type { Pose, Pt, Shape } from "@/lib/mouth-shapes";
+import { DOT_BEHIND, LOOK_AT, buildModel, cameraDir, dotHitOk, labelPriority, layoutTexts, leaderEnd, lookAt, type LabelId, type Marker, type Material, type Model, type P3, type Part, type TextIn, type TextOut, type View } from "@/lib/mouth-3d";
+import { shapeFacts, type Pose, type Pt, type Shape } from "@/lib/mouth-shapes";
 
 /** Theme colours (any CSS colour; read from the design tokens by the React side). */
 export type MouthColors = {
@@ -228,6 +228,7 @@ function fill(geo: THREE.BufferGeometry, d: SlabData) {
   } else geo.setIndex(d.idx);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
+  geo.computeBoundingBox(); // label rays skip a part whose box they miss
 }
 
 function fillEdge(geo: THREE.BufferGeometry, edge: Float32Array) {
@@ -240,15 +241,17 @@ function fillEdge(geo: THREE.BufferGeometry, edge: Float32Array) {
 }
 
 /** A round tube along polylines in the plane w (one geometry for several pieces, e.g. dashes). */
-type TubeData = { pos: Float32Array; idx: number[] };
+type TubeData = { pos: Float32Array; idx: number[]; lens: string };
 function tubes(lines: Pt[][], radius: number, w: number, sides = 8): TubeData {
   let count = 0;
   for (const line of lines) if (line.length >= 2) count += line.length * sides;
   const pos = new Float32Array(count * 3);
   const idx: number[] = [];
+  const lens: number[] = [];
   let vi = 0;
   for (const line of lines) {
     if (line.length < 2) continue;
+    lens.push(line.length);
     const start = vi;
     for (let i = 0; i < line.length; i++) {
       const a = line[Math.max(0, i - 1)];
@@ -277,21 +280,23 @@ function tubes(lines: Pt[][], radius: number, w: number, sides = 8): TubeData {
       }
     }
   }
-  return { pos, idx };
+  return { pos, idx, lens: lens.join(",") };
 }
 
-/** Puts tube data into a geometry: in place when the size is the same (an animation frame
- *  moves the air path a little; no new GPU buffers for it). */
+/** Puts tube data into a geometry: in place when every piece has the same number of points as
+ *  last time (an animation frame moves the air path a little; no new GPU buffers for it). Same
+ *  totals with another split (dashes 3+5 vs 4+4) get a new index, so a tube never joins the
+ *  wrong points. */
 function fillTube(geo: THREE.BufferGeometry, d: TubeData) {
   const pos = geo.getAttribute("position") as THREE.BufferAttribute | undefined;
-  const index = geo.getIndex();
-  if (pos && pos.array.length === d.pos.length && index && index.array.length === d.idx.length) {
+  if (pos && geo.getIndex() && geo.userData.lens === d.lens) {
     (pos.array as Float32Array).set(d.pos);
     pos.needsUpdate = true;
   } else {
     geo.setAttribute("position", new THREE.BufferAttribute(d.pos, 3));
     geo.deleteAttribute("normal");
     geo.setIndex(d.idx);
+    geo.userData.lens = d.lens;
   }
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
@@ -389,44 +394,28 @@ function markerPieces(m: Marker): Piece[] {
 
 type LabelEl = { el: HTMLElement; at: P3; part: string };
 
-/** Where each label's text sits from its point (CSS px): away from the mouth, not on top of each other. */
-export const LABEL_OFFSET: Record<LabelId, [number, number]> = {
-  lips: [-38, 6],
-  teeth: [-26, -34],
-  ridge: [14, -40],
-  softPalate: [30, -30],
-  tongueTip: [16, 38],
-};
-/** From the front the cut is on the right and the face on the left: labels go to the empty right side. */
-export const LABEL_OFFSET_FRONT: Record<LabelId, [number, number]> = {
-  lips: [56, 34],
-  teeth: [56, -34],
-  ridge: [56, -60],
-  softPalate: [56, -84],
-  tongueTip: [56, 66],
-};
-/** Past this yaw the labels use LABEL_OFFSET_FRONT. */
-export const FRONT_YAW = 55;
 /** A label shows only when the first thing in front of its point is its own part, at most this
  *  far in front (side units): the points sit just under the cut face (LABEL_W), and seen from the
  *  front the lip / teeth / tongue tip points are a few units behind the front surface. */
 const OWN_HIT_AHEAD = 8;
-
-type TextBox = { id: LabelId; el: HTMLElement; text: HTMLElement; leader: HTMLElement | null; x: number; y: number; w: number; h: number; dx: number; dy: number; left: number; top: number };
-
-/** The point of a rectangle nearest to (x, y): where a leader line from (x, y) ends. */
-function nearestOnRect(b: TextBox): [number, number] {
-  return [Math.min(Math.max(b.x, b.left), b.left + b.w), Math.min(Math.max(b.y, b.top), b.top + b.h)];
-}
-/** Do the segments p1-p2 and q1-q2 cross (not just touch)? */
-function crosses(p1: [number, number], p2: [number, number], q1: [number, number], q2: [number, number]): boolean {
-  const o = (a: [number, number], b: [number, number], c: [number, number]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  const d1 = o(q1, q2, p1);
-  const d2 = o(q1, q2, p2);
-  const d3 = o(p1, p2, q1);
-  const d4 = o(p1, p2, q2);
-  return d1 * d2 < 0 && d3 * d4 < 0;
-}
+/** The dot must also sit on its part a few px around its middle (lib/mouth-3d.ts dotHitOk): no
+ *  dot half over a silhouette edge or half over the part in front (the lower teeth before the
+ *  tongue tip). When it is not, the dot may move up to NUDGE_PX onto its part before it hides. */
+const RING_PX = 2;
+const RING: [number, number][] = [
+  [RING_PX, 0],
+  [-RING_PX, 0],
+  [0, RING_PX],
+  [0, -RING_PX],
+];
+const NUDGE_PX = 4;
+const NUDGE: [number, number][] = [
+  [0, 0],
+  [0, -NUDGE_PX],
+  [0, NUDGE_PX],
+  [-NUDGE_PX, 0],
+  [NUDGE_PX, 0],
+];
 
 export class MouthScene {
   onContextLost?: () => void;
@@ -460,7 +449,13 @@ export class MouthScene {
   /** When the label occlusion was last worked out (it is checked at most every OCCLUSION_MS while moving). */
   private occlusionAt = 0;
   private occluded = new Map<LabelId, boolean>();
+  /** How far (px) each dot was moved onto its part at the last check. */
+  private nudge = new Map<LabelId, [number, number]>();
+  /** Where the texts were placed last frame (layoutTexts keeps them there when it can). */
+  private lastTexts: TextOut[] = [];
   private settle = 0;
+  /** The labels in the order they matter for the current shape (lib/mouth-3d.ts labelPriority). */
+  private priority: LabelId[] = [];
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -539,6 +534,9 @@ export class MouthScene {
   setPose(pose: Pose, shape: Shape) {
     this.pose = pose;
     this.shape = shape;
+    this.priority = labelPriority(shapeFacts(shape));
+    // The parts moved: check which labels show at once (not up to OCCLUSION_MS later).
+    this.occlusionAt = 0;
     this.rebuild();
     this.requestRender();
   }
@@ -745,102 +743,74 @@ export class MouthScene {
     for (const [id, { el, at, part }] of this.labels) {
       v.set(at[0], at[1], at[2]);
       this.parts.localToWorld(v);
+      const cam = this.camera.position;
+      const dist = v.distanceTo(cam);
+      const world = v.clone();
+      v.project(this.camera);
+      let x = (v.x * 0.5 + 0.5) * this.size.w;
+      let y = (-v.y * 0.5 + 0.5) * this.size.h;
       if (check) {
-        const dist = v.distanceTo(this.camera.position);
-        this.raycaster.set(this.camera.position, v.clone().sub(this.camera.position).normalize());
-        this.raycaster.far = dist + 1;
-        const hit = this.raycaster.intersectObjects(meshes, false)[0];
+        const first = (dir: THREE.Vector3) => {
+          this.raycaster.set(cam, dir);
+          this.raycaster.far = dist + DOT_BEHIND + 1;
+          return this.raycaster.intersectObjects(meshes, false)[0];
+        };
+        // The point itself: its own part first, close to it.
+        const hit = first(world.sub(cam).normalize());
         const own = !!hit && hit.object.userData.part === part && hit.distance > dist - OWN_HIT_AHEAD;
-        this.occluded.set(id, !own);
+        // The dot: rays through its middle and a ring of pixels around it; else a spot a few px away.
+        const fits = ([nx, ny]: [number, number]) =>
+          (nx === 0 && ny === 0 ? RING : [[0, 0] as [number, number], ...RING]).every(([ox, oy]) => {
+            const q = new THREE.Vector3(((x + nx + ox) / this.size.w) * 2 - 1, -((y + ny + oy) / this.size.h) * 2 + 1, v.z).unproject(this.camera);
+            const h = first(q.sub(cam).normalize());
+            return !!h && dotHitOk(h.object.userData.part, h.distance - dist, part, OWN_HIT_AHEAD);
+          });
+        const spot = own ? NUDGE.find(fits) : undefined;
+        this.occluded.set(id, !spot);
+        this.nudge.set(id, spot ?? [0, 0]);
       }
       const hidden = this.occluded.get(id) ?? true;
-      v.project(this.camera);
-      const x = (v.x * 0.5 + 0.5) * this.size.w;
-      const y = (-v.y * 0.5 + 0.5) * this.size.h;
+      const [nx, ny] = this.nudge.get(id) ?? [0, 0];
+      x += nx;
+      y += ny;
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-      el.dataset.hidden = hidden ? "true" : "false";
-      if (!hidden) shown.push({ id, el, x, y });
+      if (hidden) el.dataset.hidden = "true";
+      else shown.push({ id, el, x, y });
     }
-    this.layoutTexts(shown);
+    this.placeTexts(shown);
   }
 
   /**
-   * Places the label texts: at their offset from the point, leaders that would cross swap places
-   * (the texts then go in the same order as their points), inside the box (narrow phone screens),
-   * off each other and off every label point (their own too); then each leader is drawn from the
-   * point to the nearest edge of its text where the text really ended up.
+   * Places the label texts (lib/mouth-3d.ts layoutTexts: off each other, inside the box, the least
+   * important label hidden when there is no room), then draws each leader from the point to the
+   * nearest edge of its text where the text really ended up.
    */
-  private layoutTexts(shown: { id: LabelId; el: HTMLElement; x: number; y: number }[]) {
-    const { w: W, h: H } = this.size;
-    const pad = 4;
-    const table = this.view.yaw > FRONT_YAW ? LABEL_OFFSET_FRONT : LABEL_OFFSET;
+  private placeTexts(shown: { id: LabelId; el: HTMLElement; x: number; y: number }[]) {
     // Read every size first, then write (one layout per frame).
-    const boxes: TextBox[] = [];
+    const els = new Map<LabelId, { el: HTMLElement; text: HTMLElement; leader: HTMLElement | null }>();
+    const items: TextIn[] = [];
     for (const s of shown) {
       const text = s.el.querySelector<HTMLElement>(".mouth3d-text");
-      if (!text || !text.offsetWidth) continue;
-      const [dx, dy] = table[s.id];
-      boxes.push({ ...s, text, leader: s.el.querySelector<HTMLElement>(".mouth3d-leader"), w: text.offsetWidth, h: text.offsetHeight, dx, dy, left: 0, top: 0 });
-    }
-    const atOffset = (b: TextBox) => {
-      b.left = b.x + b.dx - (b.dx < -5 ? b.w : b.dx > 5 ? 0 : b.w / 2);
-      b.top = b.y + b.dy - (b.dy < -5 ? b.h : b.dy > 5 ? 0 : b.h / 2);
-    };
-    boxes.forEach(atOffset);
-    // Leaders that cross: swap the two texts' vertical offsets (a few passes are enough for 5 labels).
-    for (let pass = 0; pass < 4; pass++) {
-      let swapped = false;
-      for (let i = 0; i < boxes.length; i++) {
-        for (let j = i + 1; j < boxes.length; j++) {
-          const [a, b] = [boxes[i], boxes[j]];
-          if (!crosses([a.x, a.y], nearestOnRect(a), [b.x, b.y], nearestOnRect(b))) continue;
-          [a.dy, b.dy] = [b.dy, a.dy];
-          atOffset(a);
-          atOffset(b);
-          swapped = true;
-        }
+      if (!text || !text.offsetWidth) {
+        s.el.dataset.hidden = "false";
+        continue;
       }
-      if (!swapped) break;
+      els.set(s.id, { el: s.el, text, leader: s.el.querySelector<HTMLElement>(".mouth3d-leader") });
+      items.push({ id: s.id, x: s.x, y: s.y, w: text.offsetWidth, h: text.offsetHeight });
     }
-    // Inside the box.
-    for (const b of boxes) {
-      b.left = Math.min(Math.max(b.left, pad), Math.max(pad, W - pad - b.w));
-      b.top = Math.min(Math.max(b.top, pad), Math.max(pad, H - pad - b.h));
-    }
-    const overlap = (l: number, t: number, w: number, h: number, l2: number, t2: number, w2: number, h2: number) => l < l2 + w2 && l2 < l + w && t < t2 + h2 && t2 < t + h;
-    const fits = (top: number, h: number) => top >= pad && top + h <= H - pad;
-    // Off each other: a text that would cover one above it moves down (or up when there is no room).
-    boxes.sort((a, b) => a.top - b.top);
-    for (let i = 0; i < boxes.length; i++) {
-      const a = boxes[i];
-      for (let j = 0; j < i; j++) {
-        const b = boxes[j];
-        if (!overlap(a.left, a.top, a.w, a.h, b.left - 2, b.top - 2, b.w + 4, b.h + 4)) continue;
-        const down = b.top + b.h + 2;
-        a.top = fits(down, a.h) ? down : b.top - 2 - a.h;
-      }
-    }
-    // Off every label point: a text on top of a point moves just above or below it (the nearer
-    // side that fits and covers no other text).
-    const DOT = 7;
-    for (const a of boxes) {
-      for (const d of boxes) {
-        if (!overlap(a.left, a.top, a.w, a.h, d.x - DOT, d.y - DOT, DOT * 2, DOT * 2)) continue;
-        const below = d.y + DOT;
-        const above = d.y - DOT - a.h;
-        const free = (top: number) => fits(top, a.h) && boxes.every((o) => o === a || !overlap(a.left, top, a.w, a.h, o.left, o.top, o.w, o.h));
-        const order = Math.abs(below - a.top) < Math.abs(above - a.top) ? [below, above] : [above, below];
-        a.top = order.find(free) ?? order.find((t) => fits(t, a.h)) ?? a.top;
-      }
-    }
-    for (const b of boxes) {
-      b.text.style.left = `${(b.left - b.x).toFixed(1)}px`;
-      b.text.style.top = `${(b.top - b.y).toFixed(1)}px`;
-      if (!b.leader) continue;
-      const [nx, ny] = nearestOnRect(b);
+    this.lastTexts = layoutTexts(items, this.size.w, this.size.h, this.view.yaw, this.priority, this.lastTexts);
+    for (const b of this.lastTexts) {
+      const e = els.get(b.id);
+      if (!e) continue;
+      e.el.dataset.hidden = b.hidden ? "true" : "false";
+      if (b.hidden) continue;
+      e.text.style.left = `${(b.left - b.x).toFixed(1)}px`;
+      e.text.style.top = `${(b.top - b.y).toFixed(1)}px`;
+      if (!e.leader) continue;
+      const [nx, ny] = leaderEnd(b);
       const len = Math.hypot(nx - b.x, ny - b.y);
-      b.leader.style.width = `${len < 5 ? 0 : len.toFixed(1)}px`;
-      b.leader.style.transform = `rotate(${((Math.atan2(ny - b.y, nx - b.x) * 180) / Math.PI).toFixed(1)}deg)`;
+      e.leader.style.width = `${len < 5 ? 0 : len.toFixed(1)}px`;
+      e.leader.style.transform = `rotate(${((Math.atan2(ny - b.y, nx - b.x) * 180) / Math.PI).toFixed(1)}deg)`;
     }
   }
 

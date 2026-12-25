@@ -28,6 +28,7 @@ import {
   type Airflow,
   type Pose,
   type Pt,
+  type ShapeFacts,
 } from "./mouth-shapes";
 
 export type P3 = [number, number, number];
@@ -708,4 +709,227 @@ export const LOOK_AT: P3 = [88, 114, 6];
 export function lookAt(v: View): P3 {
   const k = Math.sin((clamp(v.yaw, 0, 90) * Math.PI) / 180);
   return [LOOK_AT[0] - 30 * k, LOOK_AT[1], LOOK_AT[2] + 16 * k];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Label dots: is the dot on its own part?
+// ---------------------------------------------------------------------------------------------
+
+/** A ray through the dot may meet another part at most this far behind the label point (side
+ *  units): farther, the ray went past the edge of the label's part (the dot hangs over it). */
+export const DOT_BEHIND = 10;
+/** ...and at most this far in front of it (a part touching it, like the tongue tip on the ridge). */
+export const DOT_TOUCH = 1;
+
+/**
+ * Is the first hit of a ray through a pixel of a label's dot fine for that label? Its own part
+ * (any tooth of the same row counts for the teeth) not more than ownAhead in front of the point,
+ * or another part about as deep as the point (they touch). Another part in front of the point
+ * (the lower teeth before the tongue tip) or far behind it (the dot hangs over the edge of its
+ * part) is not; no hit at all (the background) is checked by the caller.
+ * delta = hit distance - point distance (negative: in front of the point).
+ */
+export function dotHitOk(hitPart: string, delta: number, ownPart: string, ownAhead: number): boolean {
+  const row = (id: string) => id.replace(/\d+$/, "");
+  if (row(hitPart) === row(ownPart)) return delta > -ownAhead;
+  return delta >= -DOT_TOUCH && delta <= DOT_BEHIND;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Label texts: where each text goes on screen (pure; the scene measures the texts and calls it)
+// ---------------------------------------------------------------------------------------------
+
+/** Where each label's text sits from its point (CSS px), seen from the side: away from the mouth. */
+export const LABEL_OFFSET: Record<LabelId, [number, number]> = {
+  lips: [-38, 6],
+  teeth: [-26, -34],
+  ridge: [14, -40],
+  softPalate: [30, -30],
+  tongueTip: [16, 38],
+};
+/** From the front the cut is on the right and the face on the left: labels go to the empty right side. */
+export const LABEL_OFFSET_FRONT: Record<LabelId, [number, number]> = {
+  lips: [56, 34],
+  teeth: [56, -34],
+  ridge: [56, -60],
+  softPalate: [56, -84],
+  tongueTip: [56, 66],
+};
+/** Around this yaw the labels move from LABEL_OFFSET to LABEL_OFFSET_FRONT... */
+export const FRONT_YAW = 56;
+/** ...blended over this many degrees on each side (no jump of the texts in one frame). */
+export const FRONT_BLEND = 8;
+/** Space kept free at the edge of the box, between two texts, and around a label point (half size). */
+export const TEXT_PAD = 4;
+export const TEXT_GAP = 2;
+export const TEXT_DOT = 7;
+
+/** How much of a text lies on the far side of its offset: 1 (text left of / above the point) to
+ *  0 (right of / below it), 0.5 for an offset near 0 (text centred on the line). */
+export function offsetAnchor(d: number): number {
+  return clamp(0.5 - d / 10);
+}
+
+/**
+ * A label's text offset at a yaw: dx, dy from the point and the anchors ax, ay (offsetAnchor).
+ * The side table is blended into the front one around FRONT_YAW, anchors too, so the text
+ * slides across in a few degrees instead of jumping from one side of the point to the other.
+ */
+export function labelOffset(id: LabelId, yaw: number): { dx: number; dy: number; ax: number; ay: number } {
+  const k = smooth(FRONT_YAW - FRONT_BLEND, FRONT_YAW + FRONT_BLEND, yaw);
+  const [a, b] = [LABEL_OFFSET[id], LABEL_OFFSET_FRONT[id]];
+  return { dx: lerp(a[0], b[0], k), dy: lerp(a[1], b[1], k), ax: lerp(offsetAnchor(a[0]), offsetAnchor(b[0]), k), ay: lerp(offsetAnchor(a[1]), offsetAnchor(b[1]), k) };
+}
+
+/**
+ * Which label matters most for a shape (first = keep it longest when the box is too small for
+ * all the texts): the parts its description and steps name most. t d θ: the tongue tip; k g: the
+ * soft palate; f v: the teeth; p b m, vowels and ʃ ʒ: the lips.
+ */
+export function labelPriority(f: ShapeFacts): LabelId[] {
+  const score: Record<LabelId, number> = { tongueTip: 0, lips: 0, teeth: 0, ridge: 0, softPalate: 0 };
+  if (f.tongue === "tipLow") {
+    score.tongueTip += 1;
+    score.teeth += 0.5; // "tip behind the lower teeth"
+  } else {
+    // A tip that touches (t d n l, θ ð, tʃ dʒ) matters more than one that only comes close (s z ʃ ʒ).
+    score.tongueTip += f.tongue === "tipRidge" || f.tongue === "tipBetween" || f.tongue === "tipBehindRidgeTouch" ? 4 : 3;
+    if (f.tongue === "tipBetween") score.teeth += 2;
+    else if (f.tongue !== "tipCurled") score.ridge += 2;
+  }
+  if (f.lips === "closed") score.lips += 4;
+  else if (f.lips === "teethOnLip") {
+    score.teeth += 4;
+    score.lips += 3;
+  } else if (f.lips === "roundedOut") score.lips += 3.5;
+  else if (f.lips === "neutral") score.lips += 1.5; // "relax your lips"
+  else score.lips += 2;
+  if (f.back === "velar") score.softPalate += 4;
+  if (f.nose) score.softPalate += 2.5;
+  const order: LabelId[] = ["tongueTip", "lips", "teeth", "ridge", "softPalate"];
+  return [...order].sort((a, b) => score[b] - score[a] || order.indexOf(a) - order.indexOf(b));
+}
+
+/** A shown label: its point (x, y) and the size of its text (CSS px). */
+export type TextIn = { id: LabelId; x: number; y: number; w: number; h: number };
+/** Where its text goes (left, top in box px); hidden: no room left for it (the whole label hides). */
+export type TextOut = { id: LabelId; x: number; y: number; w: number; h: number; left: number; top: number; hidden: boolean };
+
+type Rect = { left: number; top: number; w: number; h: number };
+const rectsOverlap = (a: Rect, b: Rect, gap = 0) => a.left < b.left + b.w + gap && b.left < a.left + a.w + gap && a.top < b.top + b.h + gap && b.top < a.top + a.h + gap;
+/** Do two label texts overlap (they must keep at least TEXT_GAP between them)? */
+export function textsOverlap(a: Rect, b: Rect): boolean {
+  return rectsOverlap(a, b, TEXT_GAP - 0.01);
+}
+/** The point of a text nearest to its label point: where the leader line ends. */
+export function leaderEnd(b: { x: number; y: number } & Rect): [number, number] {
+  return [Math.min(Math.max(b.x, b.left), b.left + b.w), Math.min(Math.max(b.y, b.top), b.top + b.h)];
+}
+/** Do the segments p1-p2 and q1-q2 cross (not just touch)? */
+export function segmentsCross(p1: [number, number], p2: [number, number], q1: [number, number], q2: [number, number]): boolean {
+  const o = (a: [number, number], b: [number, number], c: [number, number]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  return o(q1, q2, p1) * o(q1, q2, p2) < 0 && o(p1, p2, q1) * o(p1, p2, q2) < 0;
+}
+
+/**
+ * Places the label texts in a W x H box. Each text starts at its offset from its point, kept
+ * inside the box. Then, from the top down,
+ * every text takes the free spot nearest to where it wanted to be: never on another text (at
+ * least TEXT_GAP apart), inside the box, and if it can be, off every label point and with a leader
+ * that crosses no other leader (texts pushed to the same edge stack in a column). When a text
+ * finds no free spot, the label that matters least (the end of `priority`) is hidden and the
+ * texts are placed again, so a text is never drawn on top of another one.
+ * prev: last frame's result. Between two free spots about as near, a text keeps the one nearer
+ * to where it was (no flipping from above to below while the model turns). Crossing leaders
+ * cost a lot instead of swapping two texts outright (a swap made texts jump ~130 px in one degree).
+ */
+export function layoutTexts(items: TextIn[], W: number, H: number, yaw: number, priority: LabelId[], prev: TextOut[] = []): TextOut[] {
+  const pad = TEXT_PAD;
+  const fitL = (l: number, w: number) => Math.min(Math.max(l, pad), Math.max(pad, W - pad - w));
+  const fitT = (t: number, h: number) => Math.min(Math.max(t, pad), Math.max(pad, H - pad - h));
+  type B = TextOut & { dx: number; dy: number; ax: number; ay: number; wantL: number; wantT: number };
+  const boxes: B[] = items.map((it) => ({ ...it, ...labelOffset(it.id, yaw), left: 0, top: 0, wantL: 0, wantT: 0, hidden: false }));
+  const atOffset = (b: B) => {
+    b.left = b.x + b.dx - b.w * b.ax;
+    b.top = b.y + b.dy - b.h * b.ay;
+  };
+  boxes.forEach(atOffset);
+  for (const b of boxes) {
+    b.wantL = fitL(b.left, b.w);
+    b.wantT = fitT(b.top, b.h);
+  }
+  const rank = (id: LabelId) => {
+    const i = priority.indexOf(id);
+    return i < 0 ? priority.length : i;
+  };
+  const before = new Map(prev.filter((b) => !b.hidden).map((b) => [b.id, b]));
+  const inBox = (r: Rect) => r.left >= pad - 0.01 && r.top >= pad - 0.01 && r.left + r.w <= W - pad + 0.01 && r.top + r.h <= H - pad + 0.01;
+
+  /** Places the shown texts top-down; returns false when one finds no free spot. */
+  const place = (shown: B[]): boolean => {
+    const order = [...shown].sort((a, b) => a.wantT - b.wantT || a.wantL - b.wantL);
+    const done: B[] = [];
+    for (const a of order) {
+      const lefts = new Set([a.wantL]);
+      const tops = new Set([a.wantT]);
+      // Where the text was last frame (same place next to its point).
+      const was = before.get(a.id);
+      const wasL = was ? fitL(a.x + was.left - was.x, a.w) : null;
+      const wasT = was ? fitT(a.y + was.top - was.y, a.h) : null;
+      if (wasL !== null && wasT !== null) {
+        lefts.add(wasL);
+        tops.add(wasT);
+      }
+      for (const b of done) {
+        lefts.add(fitL(b.left + b.w + TEXT_GAP, a.w)).add(fitL(b.left - TEXT_GAP - a.w, a.w)).add(fitL(b.left, a.w));
+        tops.add(fitT(b.top + b.h + TEXT_GAP, a.h)).add(fitT(b.top - TEXT_GAP - a.h, a.h));
+      }
+      for (const d of shown) {
+        const m = TEXT_DOT + 0.5; // a hair off the dot (no flip on rounding)
+        lefts.add(fitL(d.x + m, a.w)).add(fitL(d.x - m - a.w, a.w));
+        tops.add(fitT(d.y + m, a.h)).add(fitT(d.y - m - a.h, a.h));
+      }
+      let best: Rect | null = null;
+      let bestCost = Infinity;
+      for (const left of lefts) {
+        for (const top of tops) {
+          const r = { left, top, w: a.w, h: a.h };
+          if (!inBox(r) && (left !== a.wantL || top !== a.wantT)) continue; // a text bigger than the box keeps its spot
+          if (done.some((b) => textsOverlap(r, b))) continue;
+          let cost = Math.abs(left - a.wantL) * 1.2 + Math.abs(top - a.wantT);
+          if (wasL !== null && wasT !== null) cost += (Math.abs(left - wasL) * 1.2 + Math.abs(top - wasT)) * 0.3;
+          for (const d of shown) if (rectsOverlap(r, { left: d.x - TEXT_DOT, top: d.y - TEXT_DOT, w: TEXT_DOT * 2, h: TEXT_DOT * 2 })) cost += 400;
+          const end = leaderEnd({ x: a.x, y: a.y, ...r });
+          for (const b of done) if (segmentsCross([a.x, a.y], end, [b.x, b.y], leaderEnd(b))) cost += 150;
+          if (cost < bestCost) [best, bestCost] = [r, cost];
+        }
+      }
+      if (!best) return false;
+      a.left = (best as Rect).left;
+      a.top = (best as Rect).top;
+      done.push(a);
+    }
+    return true;
+  };
+
+  let shown = [...boxes];
+  while (shown.length && !place(shown)) {
+    const drop = shown.reduce((m, b) => (rank(b.id) > rank(m.id) ? b : m));
+    drop.hidden = true;
+    shown = shown.filter((b) => b !== drop);
+  }
+  // Last check over every pair (never expected to fire): the less important of two texts that
+  // still overlap hides.
+  for (let again = true; again; ) {
+    again = false;
+    const vis = boxes.filter((b) => !b.hidden);
+    for (let i = 0; i < vis.length && !again; i++) {
+      for (let j = i + 1; j < vis.length && !again; j++) {
+        if (!textsOverlap(vis[i], vis[j])) continue;
+        (rank(vis[i].id) > rank(vis[j].id) ? vis[i] : vis[j]).hidden = true;
+        again = true;
+      }
+    }
+  }
+  return boxes.map(({ id, x, y, w, h, left, top, hidden }) => ({ id, x, y, w, h, left, top, hidden }));
 }
