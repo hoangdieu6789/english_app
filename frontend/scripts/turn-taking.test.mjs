@@ -334,3 +334,19 @@ test("real answers: room noise alone at the same levels is never a turn", () => 
     assert.equal(r.end, "no-speech", `room ${roomLevel}`);
   }
 });
+
+test("noise that rises in the turn (a fan turns on) does not hold the turn open to 55 s", () => {
+  // 1 s room, 4 s of soft speech (loudest 0.012), then a fan at 0.004 for 20 s.
+  const levels = [...room(1), ...speech(4, 0.005, 0.012), ...room(20, 0.004)]; // fan over 25 % of the loudest block
+  const r = run(levels);
+  assert.equal(r.end, "silence");
+  assert.ok(r.at < secs(1, 4) + 6, `ended at ${r.at?.toFixed(2)} s, answer ended at ${secs(1, 4).toFixed(2)} s`);
+});
+
+test("a first block that is partly digital silence, in a noisy room, does not start a turn", () => {
+  // The mic fades in: the first block is near zero, then a 0.002 room and a silent learner.
+  const levels = [0.00002, ...room(10, 0.002)];
+  const r = run(levels);
+  assert.equal(r.end, "no-speech");
+  assert.ok(r.at < 8.5, `no-speech at ${r.at?.toFixed(2)} s (expected ~8 s, not 55 s)`);
+});

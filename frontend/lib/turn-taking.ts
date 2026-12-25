@@ -171,7 +171,10 @@ export class TurnDetector {
     }
     if (!levels.length) return null;
     levels.sort((a, b) => a - b);
-    return levels[Math.floor((levels.length - 1) * ROOM_PERCENTILE)];
+    const k = Math.floor((levels.length - 1) * ROOM_PERCENTILE);
+    // Early on (under ~1.7 s) k is 0, the single lowest block: one outlier (a first block that is
+    // partly digital silence, a mic fading in) would set the room far too low. Use the 2nd-lowest.
+    return levels[levels.length >= 3 && k === 0 ? 1 : k];
   }
 
   /** The first block of a start run in the kept blocks (current threshold), or null. */
@@ -238,8 +241,11 @@ export class TurnDetector {
     this.blocks.push({ rms: level, seconds, start: this.elapsed, live });
     this.elapsed += seconds;
 
+    // The room follows its estimate all the time, also after the start: when the noise rises in
+    // the turn (a fan or AC turns on), the room rises too, so that noise does not hold the turn
+    // open until the 55 s limit. Kept blocks are re-checked against the current room.
     const estimate = this.roomEstimate();
-    if (estimate != null) this.room = this.room == null || this.startIndex == null ? estimate : Math.min(this.room, estimate);
+    if (estimate != null) this.room = estimate;
 
     // All kept blocks are checked again each time (at most ~650 in 55 s): when the room goes
     // down, a start that was missed is found and the silence counts from the new last speech.
