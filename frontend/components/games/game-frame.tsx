@@ -7,7 +7,8 @@ import { Icon } from "@/components/icon";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { DECK_KEY, DECKS, SOUND_KEY, isDeck, lastAnswers, type Answer, type DeckId, type GameCard } from "@/lib/games/core";
 import { saveResult, type GameDeck, type GameId } from "@/lib/games-api";
-import { speakEnglish, speakNatural } from "@/lib/text-to-speech";
+import { speakEnglish, speakNatural, stopSpeaking } from "@/lib/text-to-speech";
+import { stopTts } from "@/lib/listening-api";
 import { sfx, unlock } from "@/lib/games/sfx";
 import { accuracy, comboMilestone, countUp, verdict, type Verdict } from "@/lib/games/feel";
 import { FxLayer } from "./fx";
@@ -184,6 +185,14 @@ function HudBar({ hud, paused, sound, onPause, onSound, onQuit }: { hud: Hud; pa
 
 export function WordList({ cards }: { cards: GameCard[] }) {
   const { t } = useI18n();
+  // Leaving the end screen (Play again, another page) stops a word that is still playing.
+  useEffect(
+    () => () => {
+      stopTts();
+      stopSpeaking();
+    },
+    [],
+  );
   if (!cards.length) return null;
   return (
     <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
