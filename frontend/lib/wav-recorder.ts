@@ -1,4 +1,4 @@
-import { boostQuiet, trimSilence } from "@/lib/audio-gain";
+import { SILENT_RMS, boostQuiet, hasSpeech, trimSilence } from "@/lib/audio-gain";
 import { resample } from "@/lib/audio-resample";
 import { getLang, translate } from "@/lib/i18n";
 import { setUpOrRelease, settleWithin } from "@/lib/mic-stream";
@@ -15,11 +15,16 @@ const MIC_CONSTRAINTS: MediaTrackConstraints = {
   autoGainControl: true,
 };
 
-// Loudest block RMS (0–1) under which a recording counts as silent. A silent mic measured
-// ~0.0015; soft speech or a mic far away can stay under 0.01, so the limit sits just above
-// silence and quiet speech is boosted in stop() (audio-gain.ts) instead of rejected.
-// Sending a silent recording to Azure only wastes free quota and returns "InitialSilenceTimeout".
-export const SILENT_RMS = 0.004;
+// A recording counts as silent when hasSpeech (audio-gain.ts) finds no speech: nothing at or
+// above SILENT_RMS (a silent mic measured ~0.0015) and nothing clearly louder than the room.
+// Quiet speech is boosted in stop() instead of rejected. Sending a silent recording to Azure
+// only wastes free quota and returns "InitialSilenceTimeout".
+export { SILENT_RMS };
+
+// After the mic opens, browsers (Chrome/Brave on a Mac measured) send ~0.2 s of digital silence
+// while the voice processing starts. start() waits for the first real sound (at most this long)
+// so "recording" shows only when the first word will be heard.
+const MIC_LIVE_TIMEOUT_MS = 1000;
 
 export class SilentRecordingError extends Error {
   constructor() {
@@ -80,6 +85,8 @@ export class WavRecorder {
   private sampleRate = TARGET_SAMPLE_RATE;
   private lastRms = 0;
   private maxRms = 0;
+  // RMS of every block since the mic went live: hasSpeech() decides on these.
+  private blockRms: number[] = [];
 
   /** RMS (0–1) of the latest audio block, for a level meter. */
   get level(): number {
@@ -89,6 +96,11 @@ export class WavRecorder {
   /** Loudest block RMS (0–1) since start. */
   get maxLevel(): number {
     return this.maxRms;
+  }
+
+  /** Whether the recording so far holds speech (the same rule stop() uses). */
+  get heardSpeech(): boolean {
+    return hasSpeech(this.blockRms);
   }
 
   /** Call from a click handler (or pass a context unlocked in one, see StartOptions): the
@@ -130,19 +142,32 @@ export class WavRecorder {
         this.source = ctx.createMediaStreamSource(stream);
         this.processor = ctx.createScriptProcessor(4096, 1, 1);
         this.chunks = [];
+        this.blockRms = [];
         this.lastRms = this.maxRms = 0;
+        let markLive: () => void = () => undefined;
+        const live = new Promise<void>((resolve) => (markLive = resolve));
 
         this.processor.onaudioprocess = (e) => {
           const input = e.inputBuffer.getChannelData(0);
-          this.chunks.push(new Float32Array(input));
           let sum = 0;
           for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
-          this.lastRms = Math.sqrt(sum / input.length);
-          this.maxRms = Math.max(this.maxRms, this.lastRms);
+          const blockRms = Math.sqrt(sum / input.length);
+          // Skip the digital silence of a mic that is still starting (nothing to keep there).
+          if (this.chunks.length === 0 && blockRms === 0) return;
+          markLive();
+          this.chunks.push(new Float32Array(input));
+          this.blockRms.push(blockRms);
+          this.lastRms = blockRms;
+          this.maxRms = Math.max(this.maxRms, blockRms);
         };
 
         this.source.connect(this.processor);
         this.processor.connect(ctx.destination);
+        // Resolve when the mic sends real sound, so the caller shows "recording" only then. A
+        // mic that stays digitally silent is not an error here: stop() reports it as silent.
+        await settleWithin(live, MIC_LIVE_TIMEOUT_MS, () => new Error("mic not live"), signal).catch((err) => {
+          if (signal?.aborted) throw err;
+        });
       },
       () => {
         this.processor?.disconnect();
@@ -166,7 +191,7 @@ export class WavRecorder {
     if (this.chunks.length === 0) {
       throw new Error(translate(getLang(), "practice.noMicAudio"));
     }
-    if (this.maxRms < SILENT_RMS) {
+    if (!hasSpeech(this.blockRms)) {
       throw new SilentRecordingError();
     }
 

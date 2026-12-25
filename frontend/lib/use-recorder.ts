@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { SILENT_RMS, WavRecorder } from "@/lib/wav-recorder";
+import { WavRecorder } from "@/lib/wav-recorder";
 
 // Azure's REST API for short audio takes at most 60 s; stop a little before that.
 export const MAX_ANSWER_SECONDS = 55;
@@ -85,7 +85,7 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
       const s = Math.floor(elapsed);
       setSecs(s);
       setLevel(recorder.level);
-      setQuiet(elapsed >= 3 && recorder.maxLevel < SILENT_RMS);
+      setQuiet(elapsed >= 3 && !recorder.heardSpeech);
       if (s >= maxSeconds) {
         try {
           const wav = stop();

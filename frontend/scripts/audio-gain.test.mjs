@@ -1,7 +1,7 @@
 // Quiet-speech boost and silence trim (lib/audio-gain.ts). Run: npm run test:audio
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boostQuiet, loudestBlockRms, trimSilence } from "../lib/audio-gain.ts";
+import { boostQuiet, hasSpeech, loudestBlockRms, trimSilence } from "../lib/audio-gain.ts";
 
 const RATE = 16000;
 const tone = (amp, secs = 1) => Float32Array.from({ length: Math.round(RATE * secs) }, (_, i) => amp * Math.sin((2 * Math.PI * 300 * i) / RATE));
@@ -40,10 +40,47 @@ function answer(speechAmp, noiseAmp, speechSecs = 1) {
 test("soft speech is raised to a normal level", () => {
   const soft = tone(0.0071); // block RMS ~0.005: quiet, but above the silence limit (0.004)
   const out = boostQuiet(soft, RATE);
-  assert.ok(Math.abs(loudestBlockRms(out, 1600) / loudestBlockRms(soft, 1600) - 16) < 0.01, "capped at +24 dB");
+  assert.ok(Math.abs(loudestBlockRms(out, 1600) - 0.125) < 0.002, "raised all the way to the target level");
   assert.ok(peak(out) <= 0.95);
+  const verySoft = tone(0.0021); // RMS ~0.0015 (-56 dBFS): a whisper-quiet voice
+  const vs = boostQuiet(verySoft, RATE);
+  assert.ok(Math.abs(loudestBlockRms(vs, 1600) / loudestBlockRms(verySoft, 1600) - 40) < 0.02, "capped at +32 dB");
   const mid = boostQuiet(tone(0.05), RATE);
   assert.ok(Math.abs(loudestBlockRms(mid, 1600) - 0.125) < 0.002, "raised to the target level");
+});
+
+// Block levels as the recorder sees them (~85 ms blocks): `rmsOf(x)` per 1365-sample block.
+const blocks = (x, size = 1365) => {
+  const out = [];
+  for (let s = 0; s + size <= x.length; s += size) {
+    let sum = 0;
+    for (let i = s; i < s + size; i++) sum += x[i] * x[i];
+    out.push(Math.sqrt(sum / size));
+  }
+  return out;
+};
+
+test("hasSpeech: a quiet voice that stands out from a quiet room counts (was rejected before)", () => {
+  // Measured case: soft speech peaking near 0.002 block RMS in a quiet room (~0.0003).
+  const quiet = answer(0.0028, 0.0003, 2);
+  assert.ok(Math.max(...blocks(quiet)) < 0.004, "below the old fixed limit");
+  assert.equal(hasSpeech(blocks(quiet)), true);
+  // A normal voice still counts, also in a noisy room.
+  assert.equal(hasSpeech(blocks(answer(0.05, 0.01, 2))), true);
+});
+
+test("hasSpeech: a silent mic, steady noise, one click and digital silence do not count", () => {
+  assert.equal(hasSpeech(blocks(noise(0.0015, 4))), false, "silent mic (measured ~0.0015)");
+  assert.equal(hasSpeech(blocks(noise(0.003, 4))), false, "steady fan noise under the fixed limit");
+  const click = join(noise(0.0003, 2), noise(0.003, 0.05), noise(0.0003, 2));
+  assert.equal(hasSpeech(blocks(click)), false, "one click (one block) is not speech");
+  assert.equal(hasSpeech(new Array(40).fill(0)), false, "digital silence");
+  assert.equal(hasSpeech([]), false);
+  // Leading digital silence (a mic still starting) is not taken as the room.
+  const startGap = [0, 0, 0, ...blocks(noise(0.0015, 3))];
+  assert.equal(hasSpeech(startGap), false);
+  // Too quiet in absolute terms, even in a dead-silent room.
+  assert.equal(hasSpeech(blocks(answer(0.0007, 0.00005, 2))), false, "under -62 dBFS");
 });
 
 test("one click does not stop the boost, and nothing goes past the limit", () => {
