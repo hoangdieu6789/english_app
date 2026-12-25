@@ -52,7 +52,7 @@ export function BandGoalForm({ goals, onSaved, compact }: { goals?: Goals; onSav
         <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text-secondary)" }}>
           {t("progress.form.current")} {measured > 0 ? t("progress.form.measured") : t("progress.form.estimated")}
           {measured > 0 ? (
-            <span style={{ font: "700 var(--text-lg)/1.3 var(--font-display)", color: "var(--ds-text)", padding: "6px 0" }}>{measured.toFixed(1)}</span>
+            <span style={{ font: "700 var(--text-lg)/1.3 var(--font-display)", color: "var(--ds-text)", minHeight: "var(--ds-control-h-md)", display: "flex", alignItems: "center" }}>{measured.toFixed(1)}</span>
           ) : (
             select(self, setSelf, t("progress.form.unknown"), t("progress.form.current"))
           )}

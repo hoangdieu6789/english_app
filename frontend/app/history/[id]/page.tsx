@@ -13,6 +13,7 @@ import { scoreColor } from "@/lib/score-color";
 import { useI18n } from "@/lib/i18n";
 import { formatDateTime, taskLabel } from "@/lib/task-labels";
 import { Icon } from "@/components/icon";
+import { Loading, SkeletonCard } from "@/components/skeleton";
 
 const IELTS = ["part1", "part2", "part3"];
 
@@ -32,15 +33,20 @@ export default function AttemptPage() {
   return (
     <AppShell width={860}>
       <div className="fade" style={{ maxWidth: 860, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
-        <Link href="/history" style={{ fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600, textDecoration: "none" }}>
-          <Icon name="back" style={{ marginRight: 6 }} />
-          {t("history.back")}
+        <Link href="/history" className="ds-back">
+          <Icon name="back" />
+          <span>{t("history.back")}</span>
         </Link>
-        {q.isLoading && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>}
-        {q.isError && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("history.notFound")}</div>}
+        {q.isLoading && (
+          <Loading style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <SkeletonCard lines={2} height={150} />
+            <SkeletonCard lines={3} height={170} />
+          </Loading>
+        )}
+        {q.isError && <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("history.notFound")}</div>}
         {a && (
           <>
-            <div className="ds-card" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="ds-card ds-section">
               <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
                 <span style={{ padding: "1px 8px", borderRadius: 99, background: "var(--ds-primary-50)", color: "var(--ds-primary)", fontWeight: 600 }}>
                   {taskLabel(t, a.taskType)}
@@ -57,9 +63,9 @@ export default function AttemptPage() {
               )}
             </div>
 
-            <div className="ds-card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="ds-card ds-section">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("common.youSaid")}</div>
+                <h2 className="ds-section-title">{t("common.youSaid")}</h2>
                 <audio controls src={resolveAudioUrl(a.audioUrl)} style={{ height: 32 }} />
               </div>
               <div style={{ fontSize: "var(--text-base)", lineHeight: 1.7 }}>{a.recognizedText || t("common.notRecognized")}</div>

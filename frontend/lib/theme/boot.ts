@@ -49,6 +49,36 @@ export function isDark(mode: ThemeMode, now: number, systemDark: boolean, geo: G
   return h < 6 || h >= 18;
 }
 
+/**
+ * Accent palette (colour theme), the same in light and dark: "purple" is the Boltwise default.
+ * The tokens live in app/globals.css under [data-palette="..."] (checked by scripts/check-ui.mjs).
+ */
+export type Palette = "purple" | "ocean" | "forest" | "sunset";
+export const PALETTES: Palette[] = ["purple", "ocean", "forest", "sunset"];
+export const PALETTE_KEY = "speakup.palette";
+/** "high" | "normal"; no saved value follows the OS (prefers-contrast: more). */
+export const CONTRAST_KEY = "speakup.contrast";
+
+/** A saved palette value, or the default for anything unknown. */
+export function readPalette(raw: string | null): Palette {
+  return raw === "ocean" || raw === "forest" || raw === "sunset" ? raw : "purple";
+}
+
+/** High contrast: the learner's saved choice wins; with none, follow the OS setting. */
+export function isHighContrast(raw: string | null, prefersMore: boolean): boolean {
+  if (raw === "high") return true;
+  if (raw === "normal") return false;
+  return prefersMore;
+}
+
+/** Puts the palette and contrast on <html> (data-palette, data-contrast). */
+export function paintAccent(root: HTMLElement, palette: Palette, high: boolean) {
+  if (palette === "purple") root.removeAttribute("data-palette");
+  else root.setAttribute("data-palette", palette);
+  if (high) root.setAttribute("data-contrast", "high");
+  else root.removeAttribute("data-contrast");
+}
+
 function boot() {
   try {
     const raw = localStorage.getItem("speakup.theme");
@@ -60,10 +90,15 @@ function boot() {
     } catch {}
     const dark = isDark(mode, Date.now(), matchMedia("(prefers-color-scheme: dark)").matches, geo);
     document.documentElement.classList.toggle("dark", dark);
+    paintAccent(
+      document.documentElement,
+      readPalette(localStorage.getItem("speakup.palette")),
+      isHighContrast(localStorage.getItem("speakup.contrast"), matchMedia("(prefers-contrast: more)").matches),
+    );
   } catch {}
 }
 
 /** The inline <head> script (rendered by app/layout.tsx). */
 export function bootScript(): string {
-  return `${sunTimes.toString()}\n${isDark.toString()}\n(${boot.toString()})();`;
+  return [sunTimes, isDark, readPalette, isHighContrast, paintAccent].map((f) => f.toString()).join("\n") + `\n(${boot.toString()})();`;
 }

@@ -59,4 +59,10 @@ export const dashboard = {
   "dashboard.week.none": "tuần này chưa có bài nào",
   "dashboard.week.lastValue": "Tuần trước: {value}",
   "dashboard.week.empty": "Hai tuần gần đây chưa có bài nào. Nói vài câu là bảng này sẽ có số liệu.",
+  "dashboard.empty.weakTitle": "Chưa có từ khó nào",
+  "dashboard.empty.weakBody": "Ghi âm vài câu, những từ bạn nói chưa chuẩn sẽ hiện ở đây để luyện lại.",
+  "dashboard.empty.allGoodTitle": "Không có từ nào cần sửa",
+  "dashboard.empty.trendTitle": "Biểu đồ của bạn bắt đầu từ đây",
+  "dashboard.empty.trendBody": "Luyện trong hai tuần khác nhau để thấy đường độ chính xác của bạn.",
+  "dashboard.empty.start": "Ghi âm câu đầu tiên",
 };

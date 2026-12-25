@@ -60,4 +60,10 @@ export const dashboard: Record<keyof typeof source, string> = {
   "dashboard.week.none": "nothing yet this week",
   "dashboard.week.lastValue": "Last week: {value}",
   "dashboard.week.empty": "No answers in the last two weeks yet. Record a few and this card fills in.",
+  "dashboard.empty.weakTitle": "No tricky words yet",
+  "dashboard.empty.weakBody": "Record a few answers and the words you miss show up here, ready to practise.",
+  "dashboard.empty.allGoodTitle": "Nothing to fix",
+  "dashboard.empty.trendTitle": "Your chart starts here",
+  "dashboard.empty.trendBody": "Practise in two different weeks to see your accuracy line.",
+  "dashboard.empty.start": "Record your first answer",
 };

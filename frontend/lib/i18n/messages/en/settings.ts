@@ -24,4 +24,13 @@ export const settings: Record<keyof typeof source, string> = {
   "settings.voice.failed": "Could not save the voice. Please try again.",
   "settings.account.title": "Account",
   "settings.account.email": "Email",
+  "settings.mode.label": "Light or dark",
+  "settings.palette.label": "Colour",
+  "settings.palette.purple": "Wizard purple",
+  "settings.palette.ocean": "Ocean",
+  "settings.palette.forest": "Forest",
+  "settings.palette.sunset": "Sunset",
+  "settings.palette.hint": "Changes the colour of buttons, links and highlights. Works in light and dark.",
+  "settings.contrast.label": "High contrast",
+  "settings.contrast.hint": "Darker text, stronger borders and underlined links. Until you choose, it follows your device's contrast setting.",
 };

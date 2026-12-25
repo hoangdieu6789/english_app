@@ -18,6 +18,27 @@ function block(selector) {
 const light = block(":root");
 const dark = { ...light, ...block(".dark") };
 
+// Every accent palette x normal / high contrast x light / dark (lib/theme/boot.ts PALETTES).
+const bootSrc = readFileSync(join(root, "lib/theme/boot.ts"), "utf8");
+const PALETTES = JSON.parse((bootSrc.match(/PALETTES: Palette\[\] = (\[[^\]]*\])/) || [])[1] || "[]");
+if (PALETTES[0] !== "purple" || PALETTES.length < 2) throw new Error("could not read PALETTES from lib/theme/boot.ts");
+const hcLight = block(':root[data-contrast="high"]');
+const hcDark = block(':root.dark[data-contrast="high"]');
+const THEMES = [];
+const LEAKS = [];
+// A dark block must set every token its light block sets, or the light value leaks into dark.
+for (const k of Object.keys(hcLight)) if (!(k in hcDark)) LEAKS.push(`high contrast: ${k} is set for light but not for dark`);
+for (const p of PALETTES) {
+  const pl = p === "purple" ? {} : block(`[data-palette="${p}"]`);
+  const pd = p === "purple" ? {} : block(`.dark[data-palette="${p}"]`);
+  for (const k of Object.keys(pl)) if (!(k in pd)) LEAKS.push(`palette ${p}: ${k} is set for light but not for dark`);
+  for (const hc of [false, true]) {
+    const tag = `${p}${hc ? "+high-contrast" : ""}`;
+    THEMES.push([`light ${tag}`, { ...light, ...pl, ...(hc ? hcLight : {}) }]);
+    THEMES.push([`dark ${tag}`, { ...dark, ...pl, ...(hc ? hcLight : {}), ...pd, ...(hc ? hcDark : {}) }]);
+  }
+}
+
 function hex(theme, name) {
   let v = theme[name];
   for (let i = 0; v && v.startsWith("var(") && i < 5; i++) v = theme[v.slice(4, -1)];
@@ -43,6 +64,7 @@ PAIRS.push(
   ["--ds-text", "--ds-primary-50", 4.5], // streak chip
   ["--ds-text", "--ds-pw-flash", 4.5], // password text during the reveal flash
   ["--ds-primary-contrast", "--ds-primary", 4.5], // button text
+  ["--ds-primary-contrast", "--ds-primary-hover", 4.5], // button text on hover
   ["--ds-primary", "--ds-primary-100", 4.5], // avatar initials
   ["--ds-success", "--ds-success-bg", 4.5],
   ["--ds-warning", "--ds-warning-bg", 4.5],
@@ -68,9 +90,10 @@ PAIRS.push(
   ["--ds-game-ink", "--ds-game-gold", 4.5],
 );
 
-let failed = 0;
+let failed = LEAKS.length;
+for (const l of LEAKS) console.log(`FAIL ${l}`);
 // Hero panels: text on both ends of the --ds-hero-bg gradient.
-for (const [name, theme] of [["light", light], ["dark", dark]]) {
+for (const [name, theme] of THEMES) {
   const stops = (theme["--ds-hero-bg"] || "").match(/#[0-9a-f]{6}/gi) || [];
   if (stops.length < 2) {
     failed++;
@@ -86,7 +109,7 @@ for (const [name, theme] of [["light", light], ["dark", dark]]) {
     }
   }
 }
-for (const [name, theme] of [["light", light], ["dark", dark]]) {
+for (const [name, theme] of THEMES) {
   for (const [fg, bg, min] of PAIRS) {
     const r = ratio(hex(theme, fg), hex(theme, bg));
     if (r < min) {
@@ -143,5 +166,5 @@ if (!reduced) {
   console.log("FAIL no prefers-reduced-motion rule in globals.css");
 }
 
-console.log(failed ? `\n${failed} problem(s)` : `check-ui: OK (${PAIRS.length} color pairs x 2 themes, no raw colors, px fonts or stray icons)`);
+console.log(failed ? `\n${failed} problem(s)` : `check-ui: OK (${PAIRS.length} color pairs x ${THEMES.length} themes, no raw colors, px fonts or stray icons)`);
 process.exit(failed ? 1 : 0);

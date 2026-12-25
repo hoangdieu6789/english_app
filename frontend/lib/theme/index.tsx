@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { GEO_KEY, THEME_KEY, isDark, sunTimes, type Geo, type ThemeMode } from "./boot";
+import { CONTRAST_KEY, GEO_KEY, PALETTE_KEY, THEME_KEY, isDark, isHighContrast, paintAccent, readPalette, sunTimes, type Geo, type Palette, type ThemeMode } from "./boot";
 
 
-export type { ThemeMode, Geo } from "./boot";
+export type { ThemeMode, Geo, Palette } from "./boot";
+export { PALETTES } from "./boot";
 
 // The learner's theme lives in localStorage (per device). React reads it with
 // useSyncExternalStore (no setState in effects); writes notify the subscribers.
@@ -15,7 +16,7 @@ function emit() {
 function subscribe(cb: () => void) {
   listeners.add(cb);
   const onStorage = (e: StorageEvent) => {
-    if (e.key === THEME_KEY || e.key === GEO_KEY) cb();
+    if (e.key === THEME_KEY || e.key === GEO_KEY || e.key === PALETTE_KEY || e.key === CONTRAST_KEY) cb();
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -58,6 +59,8 @@ export function applyTheme(mode: ThemeMode, fade = false) {
 export function useThemeSync() {
   const mode = useThemeMode();
   const geo = useSyncExternalStore(subscribe, readGeoRaw, () => "");
+  const palette = usePalette();
+  const contrastRaw = useSyncExternalStore(subscribe, readContrastRaw, () => "");
   useEffect(() => {
     applyTheme(mode);
     const media = matchMedia("(prefers-color-scheme: dark)");
@@ -69,6 +72,68 @@ export function useThemeSync() {
       if (timer) window.clearInterval(timer);
     };
   }, [mode, geo]);
+  // Palette and contrast (another tab, or the OS contrast setting when none is saved).
+  useEffect(() => {
+    const more = matchMedia("(prefers-contrast: more)");
+    const paint = () => paintAccent(document.documentElement, palette, isHighContrast(contrastRaw || null, more.matches));
+    paint();
+    more.addEventListener("change", paint);
+    return () => more.removeEventListener("change", paint);
+  }, [palette, contrastRaw]);
+}
+
+function readPaletteNow(): Palette {
+  return readPalette(localStorage.getItem(PALETTE_KEY));
+}
+
+function readContrastRaw(): string {
+  return localStorage.getItem(CONTRAST_KEY) ?? "";
+}
+
+/** The saved accent palette ("purple" by default). */
+export function usePalette(): Palette {
+  return useSyncExternalStore(subscribe, readPaletteNow, () => "purple");
+}
+
+/** Saves the accent palette and paints it now (colors fade like a theme change). */
+export function setPalette(p: Palette) {
+  localStorage.setItem(PALETTE_KEY, p);
+  fadeColors();
+  paintAccent(document.documentElement, p, document.documentElement.getAttribute("data-contrast") === "high");
+  emit();
+}
+
+function subscribeContrastMedia(cb: () => void) {
+  const unsub = subscribe(cb);
+  const more = matchMedia("(prefers-contrast: more)");
+  more.addEventListener("change", cb);
+  return () => {
+    unsub();
+    more.removeEventListener("change", cb);
+  };
+}
+
+/** True when high contrast is on (saved choice, or the OS setting when none is saved). */
+export function useHighContrast(): boolean {
+  return useSyncExternalStore(
+    subscribeContrastMedia,
+    () => isHighContrast(readContrastRaw() || null, matchMedia("(prefers-contrast: more)").matches),
+    () => false,
+  );
+}
+
+/** Saves the high-contrast choice (it then wins over the OS setting). */
+export function setHighContrast(on: boolean) {
+  localStorage.setItem(CONTRAST_KEY, on ? "high" : "normal");
+  fadeColors();
+  paintAccent(document.documentElement, readPaletteNow(), on);
+  emit();
+}
+
+function fadeColors() {
+  const root = document.documentElement;
+  root.classList.add("ds-theme-fade");
+  window.setTimeout(() => root.classList.remove("ds-theme-fade"), 260);
 }
 
 export function useThemeMode(): ThemeMode {
