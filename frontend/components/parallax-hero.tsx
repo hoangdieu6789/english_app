@@ -2,20 +2,19 @@
 
 // The home greeting panel with a layered scene behind the text (docs/design-system.md,
 // "3D depth"): a far glow, voice-wave hills and a few sparks, drawn from palette tokens.
-// Layers with data-depth move with the mouse (and, on touch phones that do not ask for
-// permission, with the phone's tilt): the front layers move more. An element with
-// data-parallax="tilt" turns instead of moving (the 3D goal ring). Text never moves.
+// Layers with data-depth move with the mouse (and, on touch phones other than iOS, with the
+// phone's tilt): the front layers move more. An element with data-parallax="tilt" turns instead
+// of moving (the 3D goal ring); one with data-parallax="coin" follows the centre of the ring's
+// coin (the goal count, a flat layer, stays centred on it). Text never moves otherwise.
 // Cost: passive listeners, at most one rAF per frame, a few transform writes (composited).
 // Reduced motion or high contrast: no movement (high contrast also hides the decoration).
 
 import { useEffect, useRef, type ComponentPropsWithoutRef } from "react";
-import { orientationOffset, parallaxShift, pointerOffset } from "@/lib/depth";
+import { coinShift, isIOS, orientationOffset, parallaxShift, pointerOffset, screenTilt } from "@/lib/depth";
 import { depthIsStill } from "@/components/tilt-card";
 
 /** Largest turn (deg) of a data-parallax="tilt" element at depth 1. */
 const TURN_MAX_DEG = 12;
-
-type OrientationCtor = { requestPermission?: unknown };
 
 export function ParallaxHero({ className = "", children, ...rest }: ComponentPropsWithoutRef<"section">) {
   const ref = useRef<HTMLElement>(null);
@@ -23,13 +22,13 @@ export function ParallaxHero({ className = "", children, ...rest }: ComponentPro
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const items = Array.from(el.querySelectorAll<HTMLElement>("[data-depth]"));
+    const items = Array.from(el.querySelectorAll<HTMLElement>("[data-depth], [data-parallax=coin]"));
     let frame = 0;
     let px = 0;
     let py = 0;
     let pointer = false;
     let off = { x: 0, y: 0 };
-    let baseBeta: number | null = null;
+    let base: { x: number; y: number } | null = null; // phone tilt that reads as centre
 
     const paint = () => {
       frame = 0;
@@ -37,10 +36,17 @@ export function ParallaxHero({ className = "", children, ...rest }: ComponentPro
       const o = depthIsStill() ? { x: 0, y: 0 } : off;
       for (const it of items) {
         const d = Number(it.dataset.depth) || 0;
-        if (it.dataset.parallax === "tilt") {
-          const rx = Math.round(-o.y * d * TURN_MAX_DEG * 100) / 100 || 0;
-          const ry = Math.round(o.x * d * TURN_MAX_DEG * 100) / 100 || 0;
-          it.style.transform = rx || ry ? `rotateX(${rx}deg) rotateY(${ry}deg)` : "";
+        const kind = it.dataset.parallax;
+        if (kind === "tilt" || kind === "coin") {
+          const k = kind === "coin" ? 1 : d;
+          const rx = Math.round(-o.y * k * TURN_MAX_DEG * 100) / 100 || 0;
+          const ry = Math.round(o.x * k * TURN_MAX_DEG * 100) / 100 || 0;
+          if (kind === "tilt") {
+            it.style.transform = rx || ry ? `rotateX(${rx}deg) rotateY(${ry}deg)` : "";
+          } else {
+            const c = coinShift(rx, ry, it.offsetWidth);
+            it.style.transform = `translate(${c.x}px, ${c.y}px)`;
+          }
         } else {
           const s = parallaxShift(o, d);
           it.style.transform = s.x || s.y ? `translate3d(${s.x}px, ${s.y}px, 0)` : "";
@@ -69,26 +75,38 @@ export function ParallaxHero({ className = "", children, ...rest }: ComponentPro
       schedule();
     };
 
-    // Phone tilt: only where no permission prompt is needed (not iOS Safari) and only on
-    // touch screens; listened to only while the panel is on screen.
-    const Ctor = (window as unknown as { DeviceOrientationEvent?: OrientationCtor }).DeviceOrientationEvent;
-    const canOrient = !!Ctor && typeof Ctor.requestPermission !== "function" && matchMedia("(hover: none)").matches;
+    // Phone tilt: touch screens only, never a permission prompt, listened to only while the
+    // panel is on screen. iOS / iPadOS sends no events until requestPermission() (a prompt), so
+    // it is skipped there. (Chromium has requestPermission too but does not need it, so its
+    // presence is not a test.) The way the phone is held when the panel comes on screen, or
+    // when the screen turns, reads as centre; landscape swaps the axes.
+    const canOrient =
+      "DeviceOrientationEvent" in window && matchMedia("(hover: none)").matches && !isIOS(navigator.userAgent, navigator.maxTouchPoints);
+    const angle = () => screen.orientation?.angle ?? 0;
     const onOrient = (e: DeviceOrientationEvent) => {
       if (pointer || e.beta == null || e.gamma == null || depthIsStill()) return;
-      if (baseBeta == null) baseBeta = e.beta;
-      off = orientationOffset(e.beta, e.gamma, baseBeta);
+      const a = angle();
+      if (base == null) base = screenTilt(e.beta, e.gamma, a);
+      off = orientationOffset(e.beta, e.gamma, base, a);
       el.dataset.parallax = "orient";
       schedule();
+    };
+    const recentre = () => {
+      base = null;
     };
     let listening = false;
     const io = canOrient
       ? new IntersectionObserver(([entry]) => {
-          if (entry.isIntersecting && !listening) window.addEventListener("deviceorientation", onOrient, { passive: true });
+          if (entry.isIntersecting && !listening) {
+            recentre();
+            window.addEventListener("deviceorientation", onOrient, { passive: true });
+          }
           if (!entry.isIntersecting && listening) window.removeEventListener("deviceorientation", onOrient);
           listening = entry.isIntersecting;
         })
       : null;
     io?.observe(el);
+    if (canOrient) screen.orientation?.addEventListener("change", recentre);
 
     const opts = { passive: true } as const;
     el.addEventListener("pointermove", onMove, opts);
@@ -99,6 +117,7 @@ export function ParallaxHero({ className = "", children, ...rest }: ComponentPro
       el.removeEventListener("pointerleave", onLeave);
       el.removeEventListener("pointercancel", onLeave);
       window.removeEventListener("deviceorientation", onOrient);
+      screen.orientation?.removeEventListener("change", recentre);
       io?.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
@@ -112,11 +131,13 @@ export function ParallaxHero({ className = "", children, ...rest }: ComponentPro
   );
 }
 
-// Four-point spark, centred on 0,0.
-const SPARK = "M0 -7 L1.8 -1.8 L7 0 L1.8 1.8 L0 7 L-1.8 1.8 L-7 0 L-1.8 -1.8Z";
+// Four-point spark, centred on 0,0. Also used by the sparks around the goal ring.
+export const SPARK = "M0 -7 L1.8 -1.8 L7 0 L1.8 1.8 L0 7 L-1.8 1.8 L-7 0 L-1.8 -1.8Z";
 
 /** The decoration behind the hero text: back (glow) to front (sparks). Colours: globals.css.
- *  .ph-wide items are hidden on phones, where the text runs under them. */
+ *  The near sparks sit left of the ring and are hidden on phones, where the text runs under
+ *  them. The sparks next to the ring live with it (components/goal-ring-3d.tsx), placed in ring
+ *  units, so they never move behind it on any screen size. */
 function HeroScene() {
   return (
     <div className="ph-scene" aria-hidden>
@@ -127,14 +148,11 @@ function HeroScene() {
           <path className="ph-wave-b" d="M0 160 C 210 126 360 188 610 156 S 960 124 1200 160 V200 H0Z" />
         </svg>
       </div>
-      <div className="ph-layer ph-near" data-depth="1">
+      <div className="ph-layer ph-near ph-wide" data-depth="1">
         <svg viewBox="0 0 240 160" preserveAspectRatio="xMidYMid meet" focusable="false">
-          <path className="ph-spark ph-wide" d={SPARK} transform="translate(30 34) scale(1.1)" />
-          <path className="ph-spark" d={SPARK} transform="translate(212 22) scale(0.75)" />
-          <path className="ph-spark ph-spark-soft ph-wide" d={SPARK} transform="translate(196 132) scale(0.9)" />
-          <circle className="ph-dot ph-wide" cx="64" cy="128" r="3.5" />
-          <circle className="ph-dot" cx="226" cy="84" r="2.5" />
-          <circle className="ph-dot ph-wide" cx="12" cy="92" r="2" />
+          <path className="ph-spark" d={SPARK} transform="translate(30 34) scale(1.1)" />
+          <circle className="ph-dot" cx="64" cy="128" r="3.5" />
+          <circle className="ph-dot" cx="12" cy="92" r="2" />
         </svg>
       </div>
     </div>

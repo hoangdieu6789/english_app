@@ -280,7 +280,7 @@ export default function DashboardPage() {
             </button>
           </div>
           <div className="dash-hero-ring">
-            <GoalRing3D done={done} goal={goal} label={t("dashboard.hero.today")} ariaLabel={t("dashboard.hero.ringLabel", { done, goal })} />
+            <GoalRing3D done={done} goal={goal} label={t("dashboard.hero.today")} ariaLabel={t("dashboard.hero.ringLabel", { done, goal })} userId={me.data?.id} />
           </div>
         </ParallaxHero>
 

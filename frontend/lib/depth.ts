@@ -5,6 +5,8 @@
 
 /** Largest tilt of any card, in degrees. */
 export const TILT_MAX_DEG = 6;
+/** Largest tilt of a card that is not a link (a section): smaller, so it does not look clickable. */
+export const TILT_SECTION_DEG = 3;
 /** Largest distance (px) a card edge may move toward or away from the viewer while tilting. */
 export const TILT_MAX_LIFT_PX = 14;
 
@@ -76,13 +78,104 @@ export function pointerOffset(x: number, y: number, box: { left: number; top: nu
 }
 
 /**
- * Device tilt as -1…1 on each axis. gamma = left/right (-90…90), beta = front/back, measured
- * from the angle the phone had when the page started listening (baseBeta), so a phone held at
- * 50° reads as centre. ±range degrees reach the edge.
+ * Device tilt (beta = front/back, gamma = left/right, in degrees) in the screen's own axes:
+ * x = right edge down, y = top edge toward the viewer. `angle` is screen.orientation.angle
+ * (0 portrait, 90 / 270 landscape, 180 upside down): in landscape the two axes swap.
  */
-export function orientationOffset(beta: number | null, gamma: number | null, baseBeta: number, range = 20): { x: number; y: number } {
+export function screenTilt(beta: number, gamma: number, angle = 0): { x: number; y: number } {
+  const a = (((Math.round(angle / 90) * 90) % 360) + 360) % 360;
+  const z = (v: number) => v || 0; // no -0
+  if (a === 90) return { x: z(beta), y: z(-gamma) };
+  if (a === 180) return { x: z(-gamma), y: z(-beta) };
+  if (a === 270) return { x: z(-beta), y: z(gamma) };
+  return { x: z(gamma), y: z(beta) };
+}
+
+/**
+ * Device tilt as -1…1 on each screen axis, measured from `base` (screenTilt() of the first
+ * reading after the panel came on screen or the screen turned), so the way the learner holds
+ * the phone reads as centre. ±range degrees reach the edge.
+ */
+export function orientationOffset(
+  beta: number | null,
+  gamma: number | null,
+  base: { x: number; y: number },
+  angle = 0,
+  range = 20,
+): { x: number; y: number } {
   if (beta == null || gamma == null) return { x: 0, y: 0 };
-  return { x: clamp(gamma / range, -1, 1), y: clamp((beta - baseBeta) / range, -1, 1) };
+  const t = screenTilt(beta, gamma, angle);
+  const r = (v: number) => clamp(v / range, -1, 1) || 0;
+  return { x: r(t.x - base.x), y: r(t.y - base.y) };
+}
+
+/**
+ * True on iOS / iPadOS, where device orientation events only arrive after
+ * DeviceOrientationEvent.requestPermission() (a prompt). We never prompt, so we skip it there.
+ * (Chromium also has requestPermission now, but it does not need it: it is not a usable test.)
+ */
+export function isIOS(userAgent: string, maxTouchPoints: number): boolean {
+  return /iP(hone|ad|od)/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
+}
+
+/** Resting pose of the 3D goal ring (deg) and the depth (px, negative = away) of its coin. */
+export const RING_REST = { rx: 14, ry: -20 } as const;
+export const RING_COIN_Z = -6;
+export const RING_PERSPECTIVE = 520;
+
+type Rotations = Array<["x" | "y", number]>;
+
+/** A point (px from the box centre; CSS axes: x right, y down, z toward the viewer) after CSS
+ *  rotations (applied like a transform list, outermost first) and a perspective, on screen. */
+function project(p: [number, number, number], rotations: Rotations, perspective: number): [number, number] {
+  let [x, y, z] = p;
+  for (let i = rotations.length - 1; i >= 0; i--) {
+    const [axis, deg] = rotations[i];
+    const a = (deg * Math.PI) / 180;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    if (axis === "x") [y, z] = [c * y - s * z, s * y + c * z];
+    else [x, z] = [c * x + s * z, -s * x + c * z];
+  }
+  const k = perspective / (perspective - z);
+  return [x * k, y * k];
+}
+
+/**
+ * Where a flat disc (radius px, at depth z px, facing the viewer before the rotations) shows on
+ * screen: the centre of its outline's bounding box, in px from the box centre. That is where the
+ * eye puts the middle of the turned coin (perspective makes it differ from the projected centre
+ * point). rotations: [["x", 14], ["y", -20]] = rotateX(14deg) rotateY(-20deg).
+ */
+export function projectedDiscCentre(radius: number, z: number, rotations: Rotations, perspective = RING_PERSPECTIVE): { x: number; y: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < 72; i++) {
+    const t = (i * Math.PI) / 36;
+    const [x, y] = project([radius * Math.cos(t), radius * Math.sin(t), z], rotations, perspective);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  const round = (v: number) => Math.round(v * 100) / 100 || 0;
+  return { x: round((minX + maxX) / 2), y: round((minY + maxY) / 2) };
+}
+
+/** The coin's radius as a share of the ring box (globals.css .g3d-coin: inset 9%). */
+export const RING_COIN_SHARE = 0.41;
+
+/** Screen offset (px) of the goal ring's coin centre for a parallax turn (rx, ry in deg), for a
+ *  ring box of ringPx. The goal count (a flat layer) moves by this to stay centred on the coin. */
+export function coinShift(rx: number, ry: number, ringPx = 136): { x: number; y: number } {
+  return projectedDiscCentre(ringPx * RING_COIN_SHARE, RING_COIN_Z, [
+    ["x", RING_REST.rx],
+    ["y", RING_REST.ry],
+    ["x", rx],
+    ["y", ry],
+  ]);
 }
 
 /** Move (px) of a parallax layer at depth 0 (back) … 1 (front) for an offset of -1…1. */
@@ -103,6 +196,11 @@ export function ringGeometry(fill: number, size: number, stroke: number): { r: n
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   return { r, c, offset: c * (1 - clamp(fill, 0, 1)) };
+}
+
+/** localStorage key of the last goal-ring spin day, per learner (two learners can share a browser). */
+export function goalSpinKey(userId: string): string {
+  return `speakup.goalSpin.${userId}`;
 }
 
 /**
