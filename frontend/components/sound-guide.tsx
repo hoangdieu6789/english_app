@@ -135,8 +135,8 @@ export function SoundGuideDialog({ phoneme, onClose }: { phoneme: string | null;
     const root = document.documentElement;
     const before = root.style.overflow;
     const gutter = root.style.scrollbarGutter;
-    // Keep the scrollbar's space so the page does not shift sideways while it is hidden.
-    root.style.scrollbarGutter = "stable";
+    // Keep the scrollbar's space (only if there is one) so the page does not shift sideways.
+    if (root.scrollHeight > root.clientHeight) root.style.scrollbarGutter = "stable";
     root.style.overflow = "hidden";
     return () => {
       root.style.overflow = before;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentType } from "react";
+import { useState, type ComponentType, type CSSProperties } from "react";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
 import { hasSoundGuide, phonemeToIpa } from "@/lib/phonemes";
@@ -12,6 +12,7 @@ import { hasSoundGuide, phonemeToIpa } from "@/lib/phonemes";
 // (on Practice that loses the scored result). Here a failure only shows a message next to the
 // button. Turbopack caches a failed chunk load for the life of the page, so the fix is a reload.
 type DialogProps = { phoneme: string | null; onClose: () => void };
+const VISUALLY_HIDDEN: CSSProperties = { position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 };
 let loaded: ComponentType<DialogProps> | null = null;
 let loading: Promise<ComponentType<DialogProps>> | null = null;
 function loadGuide(): Promise<ComponentType<DialogProps>> {
@@ -69,13 +70,16 @@ export function SoundHelpButton({ phoneme, compact = false, withSound = false }:
         aria-label={label}
         aria-haspopup="dialog"
         aria-busy={busy || undefined}
-        title={label}
+        title={failed ? t("sounds.loadFailed") : label}
+        style={failed ? { color: "var(--ds-danger)" } : undefined}
       >
         <Icon name="mouth" />
         {!compact && <span>{withSound ? label : t("sounds.howTo")}</span>}
       </button>
       {failed && (
-        <span role="alert" style={{ color: "var(--ds-text-secondary)", fontSize: "var(--text-sm)" }}>
+        // Compact buttons sit in fixed-size slots (the Practice result): the message is then only
+        // read out and shown as the tooltip, so it cannot squeeze the slot or widen the page.
+        <span role="alert" style={compact ? VISUALLY_HIDDEN : { color: "var(--ds-text-secondary)", fontSize: "var(--text-sm)" }}>
           {t("sounds.loadFailed")}
         </span>
       )}
