@@ -730,9 +730,144 @@ export const DOT_TOUCH = 1;
  * delta = hit distance - point distance (negative: in front of the point).
  */
 export function dotHitOk(hitPart: string, delta: number, ownPart: string, ownAhead: number): boolean {
-  const row = (id: string) => id.replace(/\d+$/, "");
-  if (row(hitPart) === row(ownPart)) return delta > -ownAhead;
+  if (partRow(hitPart) === partRow(ownPart)) return delta > -ownAhead;
   return delta >= -DOT_TOUCH && delta <= DOT_BEHIND;
+}
+
+/** The row of a part: every tooth of a row counts as one part (upperTooth0..6 -> upperTooth). */
+export function partRow(id: string): string {
+  return id.replace(/\d+$/, "");
+}
+
+/** The first part a ray through a pixel of a dot meets (delta: its distance - the point's), or null (background). */
+export type DotHit = { part: string; delta: number } | null;
+
+/** Rays through the middle of the dot (a 3 x 3 grid 0.5 px apart) and 1 px around it must all
+ *  meet its OWN part: the dot's middle is never on another part (a dot moved onto the tongue, the
+ *  lower teeth, a thin seam between two parts...). */
+export const DOT_CORE_PX = 1;
+/** Rays on a ring this far out (the 8 px dot): its own part, a part touching it, or a part in
+ *  contact with it (dotContacts). */
+export const DOT_RING_PX = 3.5;
+/** A part in contact with the label's part (the lower lip under the upper teeth for f v) may be
+ *  this far behind the point at the ring: it is the part the steps name it touching. */
+export const DOT_CONTACT_BEHIND = 16;
+const CORE: [number, number][] = [
+  [0, 0],
+  [DOT_CORE_PX, 0],
+  [-DOT_CORE_PX, 0],
+  [0, DOT_CORE_PX],
+  [0, -DOT_CORE_PX],
+  [0.5, 0],
+  [-0.5, 0],
+  [0, 0.5],
+  [0, -0.5],
+  [0.5, 0.5],
+  [-0.5, 0.5],
+  [0.5, -0.5],
+  [-0.5, -0.5],
+];
+const RING: [number, number][] = Array.from({ length: 8 }, (_, k) => [DOT_RING_PX * Math.cos((k * Math.PI) / 4), DOT_RING_PX * Math.sin((k * Math.PI) / 4)]);
+/** Where a dot may go (px from its point) when it does not fit there: 2 px, then 4 px, straight and diagonal. */
+export const DOT_MOVES: [number, number][] = [[0, 0]];
+for (const d of [2, 4]) {
+  const k = d * Math.SQRT1_2;
+  DOT_MOVES.push([0, -d], [0, d], [-d, 0], [d, 0], [-k, -k], [k, -k], [-k, k], [k, k]);
+}
+
+/** Is a ray's first hit the label's own part (or the same tooth row), not more than ownAhead in front of the point? */
+export function dotOnOwn(hit: DotHit, ownPart: string, ownAhead: number): boolean {
+  return !!hit && partRow(hit.part) === partRow(ownPart) && hit.delta > -ownAhead;
+}
+
+/** Is a ray on the dot's ring fine: dotHitOk, or a part in contact with the label's part (dotContacts)? */
+export function dotRingOk(hit: DotHit, ownPart: string, ownAhead: number, contacts: readonly string[]): boolean {
+  if (!hit) return false;
+  if (dotHitOk(hit.part, hit.delta, ownPart, ownAhead)) return true;
+  return contacts.includes(partRow(hit.part)) && hit.delta >= -DOT_TOUCH && hit.delta <= DOT_CONTACT_BEHIND;
+}
+
+/** The parts (rows) in contact with a label's part for this pose (what the steps say touches it). */
+export function dotContacts(f: ModelFacts, ownPart: string): string[] {
+  const out: string[] = [];
+  switch (partRow(ownPart)) {
+    case "upperTooth":
+      if (f.teethOnLip) out.push("jaw"); // f v: the upper teeth on the lower lip
+      if (f.tipBetweenTeeth) out.push("tongue", "lowerTooth");
+      break;
+    case "tongue":
+      if (f.tipBetweenTeeth) out.push("upperTooth", "lowerTooth");
+      if (f.tipContact) out.push("upper");
+      if (f.backContact) out.push("velum");
+      break;
+    case "upper":
+      if (f.lipsClosed) out.push("jaw");
+      if (f.tipContact) out.push("tongue");
+      break;
+    case "velum":
+      if (f.backContact) out.push("tongue");
+      break;
+  }
+  return out;
+}
+
+/**
+ * Where a label's dot can go. cast(dx, dy): the first hit through the pixel (dx, dy) px from the
+ * label point. core: the first move whose middle rays (DOT_CORE_PX) all meet the label's own part;
+ * ring: the first move that also has every ring ray fine (dotRingOk), or null. With full false
+ * only the core is checked (cheap: while the model moves) and ring is null.
+ * moves: the order to try (the spot the dot was at first keeps it still).
+ */
+export function findDotSpot(
+  cast: (dx: number, dy: number) => DotHit,
+  ownPart: string,
+  opts: { ownAhead: number; contacts: readonly string[]; full: boolean; moves?: readonly [number, number][] },
+): { core: [number, number] | null; ring: [number, number] | null } {
+  let core: [number, number] | null = null;
+  for (const [nx, ny] of opts.moves ?? DOT_MOVES) {
+    if (!CORE.every(([ox, oy]) => dotOnOwn(cast(nx + ox, ny + oy), ownPart, opts.ownAhead))) continue;
+    core ??= [nx, ny];
+    if (!opts.full) break;
+    if (RING.every(([ox, oy]) => dotRingOk(cast(nx + ox, ny + oy), ownPart, opts.ownAhead, opts.contacts))) return { core, ring: [nx, ny] };
+  }
+  return { core, ring: null };
+}
+
+/** Moves to try for a dot, the one it was at first (deduped). */
+export function dotMoves(first: [number, number] | undefined): [number, number][] {
+  if (!first) return DOT_MOVES;
+  return [first, ...DOT_MOVES.filter(([x, y]) => Math.abs(x - first[0]) > 0.01 || Math.abs(y - first[1]) > 0.01)];
+}
+
+/** Two dots nearer than this (px) are hard to tell apart: the less important one moves along its part. */
+export const DOT_APART = 8;
+
+/** A label's dot after a check: shown, where (px from its point), and how many full checks in a row
+ *  found only its middle on its part (a shown dot hides after DOT_FAILS of them: no flicker). */
+export type DotState = { shown: boolean; spot: [number, number]; fails: number };
+export const DOT_FAILS = 2;
+
+/**
+ * What a check decides for one label (pure; the scene casts the rays).
+ * - middle not on its own part anywhere: hidden at once (never a dot on another part);
+ * - middle and ring fine: shown there;
+ * - middle fine, ring not: shown when the label matters most for the sound (labelPriority first:
+ *   the teeth for f v), or for up to DOT_FAILS - 1 more checks when it was shown (not on a
+ *   forced check: a new sound or a jump of the view); else hidden.
+ * In a cheap check (full false: the ring is not known) a shown label stays shown where its middle
+ * fits; a hidden one shows only when it matters most.
+ */
+export function decideDot(found: { core: [number, number] | null; ring: [number, number] | null }, prev: DotState | undefined, opts: { full: boolean; first: boolean; forced: boolean }): DotState {
+  if (!found.core) return { shown: false, spot: [0, 0], fails: 0 };
+  if (!opts.full) {
+    const keep = opts.first || (!!prev?.shown && !opts.forced);
+    return { shown: keep, spot: found.core, fails: prev?.fails ?? 0 };
+  }
+  if (found.ring) return { shown: true, spot: found.ring, fails: 0 };
+  if (opts.first) return { shown: true, spot: found.core, fails: 0 };
+  const fails = (prev?.shown ? prev.fails : DOT_FAILS) + 1;
+  if (prev?.shown && !opts.forced && fails < DOT_FAILS) return { shown: true, spot: found.core, fails };
+  return { shown: false, spot: [0, 0], fails: 0 };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -830,6 +965,42 @@ export function segmentsCross(p1: [number, number], p2: [number, number], q1: [n
   const o = (a: [number, number], b: [number, number], c: [number, number]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
   return o(q1, q2, p1) * o(q1, q2, p2) < 0 && o(p1, p2, q1) * o(p1, p2, q2) < 0;
 }
+/** How long a piece of the segment p1-p2 runs inside a rect (0: it misses it or only touches its edge). */
+export function segmentInRect(p1: [number, number], p2: [number, number], r: Rect): number {
+  // Liang-Barsky: clip the segment to the rect shrunk by a hair.
+  const e = 0.5;
+  const [x0, y0] = p1;
+  const dx = p2[0] - x0;
+  const dy = p2[1] - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const edges: [number, number][] = [
+    [-dx, x0 - (r.left + e)],
+    [dx, r.left + r.w - e - x0],
+    [-dy, y0 - (r.top + e)],
+    [dy, r.top + r.h - e - y0],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return 0;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return 0;
+  }
+  return (t1 - t0) * Math.hypot(dx, dy);
+}
+/** Does the segment p1-p2 pass through the inside of a rect (not just touch its edge)? */
+export function segmentHitsRect(p1: [number, number], p2: [number, number], r: Rect): boolean {
+  return segmentInRect(p1, p2, r) > 0;
+}
+/** A leader shorter than this is not drawn (components/mouth-3d-scene.ts). */
+export const LEADER_MIN = 5;
+/** layoutTexts: cost per px of a leader under another label's text (more makes texts hop: 1.5 already
+ *  moved one 144 px in a degree in the turning test). */
+const LEADER_UNDER_COST = 1;
 
 /**
  * Places the label texts in a W x H box. Each text starts at its offset from its point, kept
@@ -841,7 +1012,8 @@ export function segmentsCross(p1: [number, number], p2: [number, number], q1: [n
  * texts are placed again, so a text is never drawn on top of another one.
  * prev: last frame's result. Between two free spots about as near, a text keeps the one nearer
  * to where it was (no flipping from above to below while the model turns). Crossing leaders
- * cost a lot instead of swapping two texts outright (a swap made texts jump ~130 px in one degree).
+ * cost a lot instead of swapping two texts outright (a swap made texts jump ~130 px in one degree);
+ * a leader running under another text costs a little per px (the texts are drawn above it).
  */
 export function layoutTexts(items: TextIn[], W: number, H: number, yaw: number, priority: LabelId[], prev: TextOut[] = []): TextOut[] {
   const pad = TEXT_PAD;
@@ -900,7 +1072,15 @@ export function layoutTexts(items: TextIn[], W: number, H: number, yaw: number, 
           if (wasL !== null && wasT !== null) cost += (Math.abs(left - wasL) * 1.2 + Math.abs(top - wasT)) * 0.3;
           for (const d of shown) if (rectsOverlap(r, { left: d.x - TEXT_DOT, top: d.y - TEXT_DOT, w: TEXT_DOT * 2, h: TEXT_DOT * 2 })) cost += 400;
           const end = leaderEnd({ x: a.x, y: a.y, ...r });
-          for (const b of done) if (segmentsCross([a.x, a.y], end, [b.x, b.y], leaderEnd(b))) cost += 150;
+          const drawn = Math.hypot(end[0] - a.x, end[1] - a.y) >= LEADER_MIN;
+          for (const b of done) {
+            const bEnd = leaderEnd(b);
+            if (segmentsCross([a.x, a.y], end, [b.x, b.y], bEnd)) cost += 150;
+            // A leader under another text (the texts are drawn above every leader, so it looks
+            // cut): a cost for every px of it under the text (it grows smoothly: no jumps).
+            if (drawn) cost += segmentInRect([a.x, a.y], end, b) * LEADER_UNDER_COST;
+            if (Math.hypot(bEnd[0] - b.x, bEnd[1] - b.y) >= LEADER_MIN) cost += segmentInRect([b.x, b.y], bEnd, r) * LEADER_UNDER_COST;
+          }
           if (cost < bestCost) [best, bestCost] = [r, cost];
         }
       }

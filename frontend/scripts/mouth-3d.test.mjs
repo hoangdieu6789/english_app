@@ -8,12 +8,15 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 // lib/mouth-3d.ts imports "./mouth-shapes" (no extension, like the app): resolve it to the .ts file.
+// components/mouth-3d-dots.ts imports "@/lib/..." (the app's alias for the frontend folder).
+const FRONTEND = new URL("..", import.meta.url);
 registerHooks({
   resolve(spec, ctx, next) {
+    if (spec.startsWith("@/")) spec = new URL(spec.slice(2), FRONTEND).href;
     try {
       return next(spec, ctx);
     } catch (err) {
-      if (spec.startsWith(".") && !spec.endsWith(".ts")) return next(`${spec}.ts`, ctx);
+      if ((spec.startsWith(".") || spec.startsWith("file:")) && !spec.endsWith(".ts")) return next(`${spec}.ts`, ctx);
       throw err;
     }
   },
@@ -26,6 +29,9 @@ const { sounds: viSounds } = await import("../lib/i18n/messages/vi/sounds.ts");
 const { sounds: enSounds } = await import("../lib/i18n/messages/en/sounds.ts");
 const { tips: viTips } = await import("../lib/i18n/messages/vi/tips.ts");
 const { tips: enTips } = await import("../lib/i18n/messages/en/tips.ts");
+const THREE = await import("three");
+const D = await import("../components/mouth-3d-dots.ts");
+const { slab } = await import("../components/mouth-3d-slab.ts");
 const { MOUTH_SOUNDS, UPPER_INCISOR_TIP, UPPER_TOOTH, RIDGE, blendPose, jawOutline, lowerIncisorTip, lowerToothPoints, mouthSound, poseOf, roofY, sampleSmooth, shapeFacts, tonguePoints, upperOutline } = S;
 const { buildModel, clampView, cameraDir, cutOutline, DEFAULT_VIEW, insideOutline, LABEL_CLEAR, LABEL_INSIDE, LABEL_PART, LABEL_W, LATERAL_DROP, lipShape, lookAt, openingAt, outlineMargin, PITCH_RANGE, presetOf, teethInnerW, TIP_REACH, VIEW_PRESETS, viewForDrag, viewForKey, YAW_RANGE } = M;
 
@@ -498,6 +504,218 @@ test("label dots: a ray through the dot is fine on its own part, a touching part
   assert.ok(ok("upper", 0.5, "tongue"), "a part the tongue touches (tip on the ridge)");
   assert.ok(!ok("lowerTooth5", 32, "tongue"), "a tooth far behind: the dot hangs over the edge of the tongue");
   assert.ok(!ok("head", -40, "upper"), "the face in front of the ridge");
+});
+
+test("label dots: a dot's middle must be on its own part; a touching part is fine only on the ring (review: Teeth dot on the tongue)", () => {
+  // The middle of the Teeth dot on the tongue just behind the point: dotHitOk takes it (a touching
+  // part), the middle check does not.
+  assert.ok(M.dotHitOk("tongue", 0.5, "upperTooth0", 8));
+  assert.ok(!M.dotOnOwn({ part: "tongue", delta: 0.5 }, "upperTooth0", 8));
+  assert.ok(M.dotOnOwn({ part: "upperTooth3", delta: 0.2 }, "upperTooth0", 8), "any upper tooth");
+  assert.ok(!M.dotOnOwn({ part: "lowerTooth0", delta: 0 }, "upperTooth0", 8), "the lower teeth are another row");
+  assert.ok(!M.dotOnOwn(null, "tongue", 8), "background");
+  // A cast: the label's own part only left of x = -1.5; a touching part elsewhere.
+  const cast = (dx) => (dx < -1.5 ? { part: "upperTooth0", delta: 0 } : { part: "tongue", delta: 0.5 });
+  const found = M.findDotSpot(cast, "upperTooth0", { ownAhead: 8, contacts: [], full: true });
+  assert.ok(found.core && found.core[0] + 1 < -1.5, `moved onto its own part: ${found.core}`);
+  // Nowhere on its own part: no spot at all (it hides), whatever touches it.
+  const none = M.findDotSpot(() => ({ part: "tongue", delta: 0 }), "upperTooth0", { ownAhead: 8, contacts: ["tongue"], full: true });
+  assert.deepEqual(none, { core: null, ring: null });
+  // The ring may be a part in contact (the lower lip 12 units behind the upper teeth for f v).
+  const lip = (dx, dy) => (Math.hypot(dx, dy) < 2 ? { part: "upperTooth0", delta: 0 } : { part: "jaw", delta: 12 });
+  assert.equal(M.findDotSpot(lip, "upperTooth0", { ownAhead: 8, contacts: [], full: true }).ring, null, "12 behind: past DOT_BEHIND");
+  assert.deepEqual(M.findDotSpot(lip, "upperTooth0", { ownAhead: 8, contacts: ["jaw"], full: true }).ring, [0, 0], "in contact: fine");
+  assert.deepEqual(M.dotContacts(M.modelFacts(pose("f")), "upperTooth0"), ["jaw"]);
+  assert.deepEqual(M.dotContacts(M.modelFacts(pose("v")), "upperTooth0"), ["jaw"]);
+  assert.ok(!M.dotContacts(M.modelFacts(pose("iy")), "upperTooth0").includes("jaw"));
+  // 2 px and diagonal moves come before 4 px ones.
+  assert.ok(M.DOT_MOVES.some(([x, y]) => Math.abs(x) > 1 && Math.abs(y) > 1 && Math.hypot(x, y) < 2.5), "a 2 px diagonal move");
+  for (let i = 1; i < M.DOT_MOVES.length; i++) assert.ok(Math.hypot(...M.DOT_MOVES[i]) >= Math.hypot(...M.DOT_MOVES[i - 1]) - 1e-9, "nearest moves first");
+});
+
+test("label dots: hide only after two failed checks; at once when the middle is off its part; the top label stays", () => {
+  const ringFail = { core: [0, 0], ring: null };
+  const fine = { core: [0, 0], ring: [0, 0] };
+  const off = { core: null, ring: null };
+  const o = { full: true, first: false, forced: false };
+  let st = M.decideDot(fine, undefined, o);
+  assert.ok(st.shown);
+  st = M.decideDot(ringFail, st, o);
+  assert.ok(st.shown && st.fails === 1, "one failed check: still shown");
+  assert.ok(!M.decideDot(ringFail, st, o).shown, "two in a row: hidden");
+  assert.ok(M.decideDot(fine, st, o).shown && M.decideDot(fine, st, o).fails === 0, "a good check resets the count");
+  assert.ok(!M.decideDot(off, { shown: true, spot: [0, 0], fails: 0 }, o).shown, "middle off its part: hidden at once");
+  assert.ok(!M.decideDot(ringFail, { shown: true, spot: [0, 0], fails: 0 }, { ...o, forced: true }).shown, "a new sound keeps nothing");
+  assert.ok(!M.decideDot(ringFail, undefined, o).shown, "a hidden label does not show on a failed ring");
+  assert.ok(M.decideDot(ringFail, undefined, { ...o, first: true }).shown, "the label that matters most is not hidden by the ring alone");
+  assert.ok(!M.decideDot(off, undefined, { ...o, first: true }).shown, "...but never with its middle off its part");
+  // Cheap check (while moving): shown labels stay where their middle fits; hidden ones wait.
+  assert.ok(M.decideDot({ core: [2, 0], ring: null }, { shown: true, spot: [0, 0], fails: 0 }, { ...o, full: false }).shown);
+  assert.ok(!M.decideDot({ core: [0, 0], ring: null }, { shown: false, spot: [0, 0], fails: 0 }, { ...o, full: false }).shown);
+});
+
+test("label dots: two dots nearer than 8 px: the less important one moves along its part", () => {
+  const rays = { cast: () => ({ part: "tongue", distance: 100 }) };
+  const labels = [
+    { id: "tongueTip", x: 100, y: 100, part: "tongue", dist: 100 },
+    { id: "teeth", x: 102, y: 101, part: "tongue", dist: 100 },
+  ];
+  const out = D.checkDots(rays, labels, { priority: ["tongueTip", "teeth", "lips", "ridge", "softPalate"], facts: M.modelFacts(pose("t")), full: true, forced: true, prev: new Map() });
+  const a = out.get("tongueTip");
+  const b = out.get("teeth");
+  assert.deepEqual(a.spot, [0, 0], "the more important dot stays");
+  const gap = Math.hypot(102 + b.spot[0] - 100, 101 + b.spot[1] - 100);
+  assert.ok(gap >= M.DOT_APART, `apart: ${gap.toFixed(1)} px`);
+  assert.ok(Math.hypot(...b.spot) <= 6.01, "moved only a little");
+});
+
+// The real meshes and the real rays (three.js runs without WebGL for this): the scene's label check.
+const W360 = 316;
+const H360 = 236.5;
+const GRAY = new Proxy({}, { get: () => new THREE.Color("gray") });
+function rig(ph, i = 0) {
+  const sh = shape(ph, i);
+  const m = buildModel(poseOf(sh), sh.air, sh.voiced);
+  const root = new THREE.Group();
+  const parts = new THREE.Group();
+  D.placeRoot(root, parts);
+  root.add(parts);
+  const mat = new THREE.MeshStandardMaterial();
+  const meshes = m.parts.map((p) => {
+    const d = slab(p, GRAY, p.layer);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(d.pos, 3));
+    g.setIndex(d.idx);
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.userData.part = p.id;
+    parts.add(mesh);
+    return mesh;
+  });
+  root.updateMatrixWorld(true);
+  return { sh, m, parts, meshes };
+}
+function viewCheck(r, view, W = W360, H = H360) {
+  const cam = new THREE.PerspectiveCamera(D.FOV, W / H, 10, 2000);
+  D.aimCamera(cam, view);
+  const labels = r.m.labels.map((l) => {
+    const v = new THREE.Vector3(...l.at);
+    r.parts.localToWorld(v);
+    const dist = v.distanceTo(cam.position);
+    v.project(cam);
+    return { id: l.id, x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H, part: l.part, dist };
+  });
+  const rays = new D.DotRays();
+  rays.prepare(cam, r.parts, r.meshes, W, H, labels);
+  const dots = D.checkDots(rays, labels, { priority: M.labelPriority(S.shapeFacts(r.sh)), facts: r.m.facts, full: true, forced: true, prev: new Map() });
+  // What three.js's own Raycaster sees at a pixel (independent of DotRays).
+  const rc = new THREE.Raycaster();
+  const first = (px, py) => {
+    const q = new THREE.Vector3((px / W) * 2 - 1, -(py / H) * 2 + 1, 0.5).unproject(cam).sub(cam.position).normalize();
+    rc.set(cam.position, q);
+    return rc.intersectObjects(r.meshes, false)[0] ?? null;
+  };
+  return { cam, labels, rays, dots, first };
+}
+
+test("label dots: DotRays meets the same part at the same distance as three.js's Raycaster", () => {
+  let seed = 3;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  let n = 0;
+  for (const [ph, view] of [["dh", { yaw: 60, pitch: 22 }], ["f", { yaw: 0, pitch: 0 }], ["k", { yaw: 90, pitch: 4 }], ["uw", { yaw: -25, pitch: 35 }]]) {
+    const c = viewCheck(rig(ph), view);
+    c.labels.forEach((l, i) => {
+      for (let k = 0; k < 60; k++) {
+        const px = l.x + (rnd() - 0.5) * 20;
+        const py = l.y + (rnd() - 0.5) * 20;
+        const a = c.rays.cast(i, px, py);
+        const h = c.first(px, py);
+        assert.equal(a?.part ?? null, h?.object.userData.part ?? null, `${ph} ${l.id} at ${px.toFixed(2)}, ${py.toFixed(2)}`);
+        if (a) assert.ok(Math.abs(a.distance - h.distance) < 1e-3);
+        n++;
+      }
+    });
+  }
+  assert.ok(n >= 1000);
+});
+
+test("label dots (review): Teeth shows for f v in the Side view at 360 px, its middle on the teeth", () => {
+  for (const ph of ["f", "v"]) {
+    const r = rig(ph);
+    assert.equal(M.labelPriority(S.shapeFacts(r.sh))[0], "teeth", `${ph}: the teeth matter most`);
+    const c = viewCheck(r, { yaw: 0, pitch: 0 });
+    const st = c.dots.get("teeth");
+    assert.ok(st.shown, `${ph}: Teeth hidden in the Side view`);
+    const l = c.labels.find((x) => x.id === "teeth");
+    const h = c.first(l.x + st.spot[0], l.y + st.spot[1]);
+    assert.match(h.object.userData.part, /^upperTooth/, `${ph}: the dot's middle is on ${h.object.userData.part}`);
+  }
+});
+
+test("label dots (review): a shown dot's middle is on its own part (3 x 3 sub-pixel grid, three.js rays), every sound", () => {
+  const views = [
+    { yaw: 60, pitch: 22 }, // the review case: /ð/ Teeth on the tongue
+    { yaw: 0, pitch: 0 },
+    { yaw: 40, pitch: 12 },
+    { yaw: 90, pitch: 4 },
+    { yaw: 56, pitch: 35 },
+    { yaw: -25, pitch: -20 },
+  ];
+  const bad = [];
+  let shown = 0;
+  for (const s of MOUTH_SOUNDS) {
+    const r = rig(s.phoneme);
+    for (const view of views) {
+      const c = viewCheck(r, view);
+      for (const l of c.labels) {
+        const st = c.dots.get(l.id);
+        if (!st.shown) continue;
+        shown++;
+        let own = 0;
+        for (const gx of [-1 / 3, 0, 1 / 3]) {
+          for (const gy of [-1 / 3, 0, 1 / 3]) {
+            const h = c.first(l.x + st.spot[0] + gx, l.y + st.spot[1] + gy);
+            if (h && M.partRow(h.object.userData.part) === M.partRow(l.part)) own++;
+          }
+        }
+        if (own < 5) bad.push(`${s.phoneme} ${view.yaw}/${view.pitch} ${l.id}`);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(shown > MOUTH_SOUNDS.length * views.length * 3, `most labels show (${shown})`);
+});
+
+test("label texts: segmentHitsRect; layoutTexts keeps leaders from running under other texts", () => {
+  const r = { left: 10, top: 10, w: 20, h: 10 };
+  assert.ok(M.segmentHitsRect([0, 15], [40, 15], r), "straight through");
+  assert.ok(!M.segmentHitsRect([0, 0], [40, 0], r), "above it");
+  assert.ok(!M.segmentHitsRect([0, 10], [40, 10], r), "along its edge");
+  assert.ok(M.segmentHitsRect([0, 0], [20, 15], r), "into it");
+  assert.ok(!M.segmentHitsRect([0, 0], [9, 9], r), "short of it");
+  // Leaders under another text, over the packed cases of the test above: 157 000 px of them
+  // without the cost (layoutTexts), about 108 000 with it.
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const [W, H] = [316, 236];
+  let under = 0;
+  for (let n = 0; n < 3000; n++) {
+    const yaw = -25 + rnd() * 125;
+    const spread = 4 + rnd() * 60;
+    const cx = rnd() * W;
+    const cy = rnd() * H;
+    const pts = Object.fromEntries(LABEL_IDS.map((id) => [id, [Math.min(W, Math.max(0, cx + (rnd() - 0.5) * spread)), Math.min(H, Math.max(0, cy + (rnd() - 0.5) * spread))]]));
+    const w = Object.fromEntries(LABEL_IDS.map((id) => [id, 40 + rnd() * 70]));
+    const ph = MOUTH_SOUNDS[n % MOUTH_SOUNDS.length].phoneme;
+    const vis = M.layoutTexts(items(pts, w), W, H, yaw, prio(ph)).filter((b) => !b.hidden);
+    for (const a of vis) {
+      const end = M.leaderEnd(a);
+      if (Math.hypot(end[0] - a.x, end[1] - a.y) < M.LEADER_MIN) continue;
+      for (const b of vis) if (b !== a) under += M.segmentInRect([a.x, a.y], end, b);
+    }
+  }
+  assert.ok(under < 125000, `leaders under texts: ${under.toFixed(0)} px`);
 });
 
 // ---------------------------------------------------------------------------------------------

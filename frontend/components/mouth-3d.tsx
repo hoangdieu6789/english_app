@@ -21,12 +21,12 @@ const PRESETS: PresetId[] = ["side", "threeQuarter", "front"];
 /** A touch drag turns the model only after this many px sideways; an up-down swipe scrolls the page. */
 const TOUCH_SLOP = 8;
 
-/** A label: its point, a leader line and the text (the scene places the text and draws the leader). */
+/** A label: its point and the text (the scene places the text). Its leader line is in a layer of
+ *  its own under every label (data-leader), so no leader is ever drawn over another label's text. */
 function Label({ id, text }: { id: LabelId; text: string }) {
   return (
     <div className="mouth3d-label" data-part={id} data-hidden="true">
       <span className="mouth3d-dot" />
-      <span className="mouth3d-leader" />
       <span className="mouth3d-text">{text}</span>
     </div>
   );
@@ -167,9 +167,11 @@ export default function Mouth3D({ pose, shape, description, reduced, onUnavailab
         .mouth3d-label { position: absolute; left: 0; top: 0; transition: opacity 0.15s; }
         .mouth3d-label[data-hidden="true"] { opacity: 0; }
         .mouth3d-dot { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--ds-text); border: 2px solid var(--ds-surface); }
-        .mouth3d-leader { position: absolute; left: 0; top: 0; width: 0; height: 2px; margin-top: -1px; transform-origin: 0 50%; background: var(--ds-text-secondary); }
+        .mouth3d-leaders { position: absolute; inset: 0; }
+        .mouth3d-leader { position: absolute; left: 0; top: 0; width: 0; height: 2px; margin-top: -1px; transform-origin: 0 50%; background: var(--ds-text-secondary); transition: opacity 0.15s; }
+        .mouth3d-leader[data-hidden="true"] { opacity: 0; }
         .mouth3d-text { position: absolute; left: 0; top: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; font-size: var(--text-xs); font-weight: 700; line-height: 1.5; color: var(--ds-text); background: var(--ds-surface); border: 1px solid var(--ds-border); box-shadow: var(--ds-shadow-sm); }
-        @media (prefers-reduced-motion: reduce) { .mouth3d-label { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { .mouth3d-label, .mouth3d-leader { transition: none; } }
       `}</style>
       <div
         ref={box}
@@ -186,6 +188,11 @@ export default function Mouth3D({ pose, shape, description, reduced, onUnavailab
         onPointerCancel={endDrag}
       >
         <div ref={labelBox} className="mouth3d-labels" aria-hidden style={{ display: labels && !lost ? undefined : "none" }}>
+          <div className="mouth3d-leaders">
+            {LABEL_IDS.map((id) => (
+              <span key={id} className="mouth3d-leader" data-leader={id} data-hidden="true" />
+            ))}
+          </div>
           {LABEL_IDS.map((id) => (
             <Label key={id} id={id} text={t(`sounds.part.${id}` as MessageKey)} />
           ))}

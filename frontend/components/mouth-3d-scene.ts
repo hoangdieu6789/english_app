@@ -10,8 +10,10 @@
 // dispose() frees every geometry and material and gives the context back at once.
 
 import * as THREE from "three";
-import { DOT_BEHIND, LOOK_AT, buildModel, cameraDir, dotHitOk, labelPriority, layoutTexts, leaderEnd, lookAt, type LabelId, type Marker, type Material, type Model, type P3, type Part, type TextIn, type TextOut, type View } from "@/lib/mouth-3d";
+import { LEADER_MIN, buildModel, labelPriority, layoutTexts, leaderEnd, type DotState, type LabelId, type Marker, type Model, type P3, type TextIn, type TextOut, type View } from "@/lib/mouth-3d";
 import { shapeFacts, type Pose, type Pt, type Shape } from "@/lib/mouth-shapes";
+import { DotRays, FOV, aimCamera, checkDots, placeRoot, type DotLabel } from "./mouth-3d-dots";
+import { slab, type Palette, type SlabData } from "./mouth-3d-slab";
 
 /** Theme colours (any CSS colour; read from the design tokens by the React side). */
 export type MouthColors = {
@@ -30,14 +32,14 @@ export type MouthColors = {
 };
 
 export const MAX_DPR = 2;
-const FOV = 30;
-const STRAIGHT = 14; // rings along the straight side of a slab (closer together near the cut)
-const ROUND = 6; // rings around its rounded edge
-const RINGS = STRAIGHT + ROUND;
-const LAYER_STEP = 0.08; // how far a cut face sits in front of the one painted before it
 const MARK_W = -1.2; // markers float just in front of the cut
 const TWEEN_MS = 380;
+/** While the model moves, the labels are checked at most this often (only the middle of each dot). */
 const OCCLUSION_MS = 200;
+/** The model is still (no turn, no new pose) this long: a full check (rings too). */
+const IDLE_MS = 250;
+/** While it moves, every FULL_EVERY-th check is a full one anyway (a label can come back mid-drag). */
+const FULL_EVERY = 3;
 
 /** Any CSS colour -> a THREE.Color (the browser parses it: hex, rgb(), oklch(), color-mix()...). */
 function cssColor(ctx: CanvasRenderingContext2D | null, value: string, fallback = "gray"): THREE.Color {
@@ -49,8 +51,6 @@ function cssColor(ctx: CanvasRenderingContext2D | null, value: string, fallback 
   const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
   return c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
 }
-
-type Palette = Record<Material | "line" | "air" | "nose" | "voice" | "block" | "ink", THREE.Color>;
 
 function palette(colors: MouthColors): Palette {
   const cv = document.createElement("canvas");
@@ -84,128 +84,6 @@ function palette(colors: MouthColors): Palette {
 // ---------------------------------------------------------------------------------------------
 // Geometry builders
 // ---------------------------------------------------------------------------------------------
-
-/** Signed area of an outline (u, v). */
-function area(o: Pt[]): number {
-  let a = 0;
-  for (let i = 0; i < o.length; i++) {
-    const [x1, y1] = o[i];
-    const [x2, y2] = o[(i + 1) % o.length];
-    a += x1 * y2 - x2 * y1;
-  }
-  return a / 2;
-}
-
-/** Drops points that sit on top of the one before (they break the triangulation); keeps the depths paired. */
-function clean(o: Pt[], depth: number[]): { o: Pt[]; depth: number[] } {
-  const out: Pt[] = [];
-  const d: number[] = [];
-  o.forEach((p, i) => {
-    const q = out[out.length - 1];
-    if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.05) {
-      out.push(p);
-      d.push(depth[i] ?? depth[0]);
-    }
-  });
-  while (out.length > 3 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) <= 0.05) {
-    out.pop();
-    d.pop();
-  }
-  return { o: out, depth: d };
-}
-
-/**
- * A rounded slab for a part: the cut face (flat, its own vertices so it stays crisp), RINGS rings
- * around the rounded side, and the far cap. Positions are model space (x, y down, w); the scene
- * root turns model space into world space.
- */
-type SlabData = { pos: Float32Array; col: Float32Array; idx: number[]; edge: Float32Array };
-
-function slab(part: Part, pal: Palette, layer: number): SlabData {
-  const { o, depth } = clean(part.outline, part.depth);
-  const ccw = area(o) > 0;
-  const n = o.length;
-  // Inward normal at each point (average of the two edge normals).
-  const inward: Pt[] = o.map((p, i) => {
-    const a = o[(i - 1 + n) % n];
-    const b = o[(i + 1) % n];
-    let dx = b[0] - a[0];
-    let dy = b[1] - a[1];
-    const len = Math.hypot(dx, dy) || 1;
-    dx /= len;
-    dy /= len;
-    // For a positive area, (dy, -dx) points out of the outline.
-    return ccw ? [-dy, dx] : [dy, -dx];
-  });
-  const from = part.from ?? 0;
-  const verts = n * (RINGS + 2);
-  const pos = new Float32Array(verts * 3);
-  const col = new Float32Array(verts * 3);
-  const base = pal[part.material];
-  const cutBase = pal[part.cut ?? (part.material === "skin" ? "section" : part.material)];
-  const tint = part.tint ? pal[part.tint.material] : null;
-  const c = new THREE.Color();
-  const put = (vi: number, u: number, v: number, w: number, cut: boolean) => {
-    const [x, y, z] = part.place(u, v, w);
-    pos[vi * 3] = x;
-    pos[vi * 3 + 1] = y;
-    pos[vi * 3 + 2] = cut ? z - layer * LAYER_STEP : z;
-    c.copy(cut ? cutBase : base);
-    // The cut face keeps one colour (long triangles would smear a tint), except the gum on teeth.
-    if (tint && part.tint && (!cut || part.tint.cut)) c.lerp(tint, Math.max(0, Math.min(1, part.tint.weight(u, v, w))));
-    col[vi * 3] = c.r;
-    col[vi * 3 + 1] = c.g;
-    col[vi * 3 + 2] = c.b;
-  };
-  // 0: the cut face; 1..RINGS+1: rings from the cut (j = 0) to the far edge (j = RINGS).
-  for (let k = 0; k < n; k++) put(k, o[k][0], o[k][1], from, true);
-  // A straight side (even rings, so the lips and their corners have points all across), then a
-  // quarter-round edge of radius r (inward by r, deeper by r).
-  for (let j = 0; j <= RINGS; j++) {
-    for (let k = 0; k < n; k++) {
-      const d = depth[k];
-      const r = Math.min(part.round, Math.max(0, d - from) * 0.95);
-      const flat = Math.max(0, d - from - r);
-      let off = 0;
-      let w: number;
-      if (j <= STRAIGHT) w = from + flat * (j / STRAIGHT) ** 1.6;
-      else {
-        const phi = ((j - STRAIGHT) / ROUND) * (Math.PI / 2);
-        off = r * (1 - Math.cos(phi));
-        w = from + flat + r * Math.sin(phi);
-      }
-      put(n * (j + 1) + k, o[k][0] + inward[k][0] * off, o[k][1] + inward[k][1] * off, w, false);
-    }
-  }
-  // Triangles: the cut face and the far cap share one triangulation of the outline.
-  const tris = THREE.ShapeUtils.triangulateShape(o.map(([x, y]) => new THREE.Vector2(x, y)), []);
-  const idx: number[] = [];
-  // Winding from the outline itself (model space is right-handed): a triangle with a positive
-  // area in (u, v) faces +w, so it is turned round to face the open side (w < 0). For the side,
-  // (edge along the outline) x (into the head) points out of the outline when its area is positive.
-  let triArea = 0;
-  for (const [a, b, cc] of tris) triArea += (o[b][0] - o[a][0]) * (o[cc][1] - o[a][1]) - (o[b][1] - o[a][1]) * (o[cc][0] - o[a][0]);
-  const flipCut = triArea > 0;
-  const far = n * (RINGS + 1);
-  for (const [a, b, cc] of tris) {
-    if (flipCut) idx.push(a, cc, b, far + a, far + b, far + cc);
-    else idx.push(a, b, cc, far + a, far + cc, far + b);
-  }
-  const flipSide = !ccw;
-  for (let j = 0; j < RINGS; j++) {
-    const r0 = n * (j + 1);
-    const r1 = n * (j + 2);
-    for (let k = 0; k < n; k++) {
-      const k1 = (k + 1) % n;
-      if (flipSide) idx.push(r0 + k, r1 + k, r0 + k1, r0 + k1, r1 + k, r1 + k1);
-      else idx.push(r0 + k, r0 + k1, r1 + k, r0 + k1, r1 + k1, r1 + k);
-    }
-  }
-  // The outline of the cut face, a hair in front of it (like the 2D strokes).
-  const edge = new Float32Array(n * 3);
-  for (let k = 0; k < n; k++) edge.set([pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2] - 0.05], k * 3);
-  return { pos, col, idx, edge };
-}
 
 /** Puts slab data into a geometry: in place when the size is the same (no new GPU buffers). */
 function fill(geo: THREE.BufferGeometry, d: SlabData) {
@@ -392,30 +270,7 @@ function markerPieces(m: Marker): Piece[] {
 // The scene
 // ---------------------------------------------------------------------------------------------
 
-type LabelEl = { el: HTMLElement; at: P3; part: string };
-
-/** A label shows only when the first thing in front of its point is its own part, at most this
- *  far in front (side units): the points sit just under the cut face (LABEL_W), and seen from the
- *  front the lip / teeth / tongue tip points are a few units behind the front surface. */
-const OWN_HIT_AHEAD = 8;
-/** The dot must also sit on its part a few px around its middle (lib/mouth-3d.ts dotHitOk): no
- *  dot half over a silhouette edge or half over the part in front (the lower teeth before the
- *  tongue tip). When it is not, the dot may move up to NUDGE_PX onto its part before it hides. */
-const RING_PX = 2;
-const RING: [number, number][] = [
-  [RING_PX, 0],
-  [-RING_PX, 0],
-  [0, RING_PX],
-  [0, -RING_PX],
-];
-const NUDGE_PX = 4;
-const NUDGE: [number, number][] = [
-  [0, 0],
-  [0, -NUDGE_PX],
-  [0, NUDGE_PX],
-  [-NUDGE_PX, 0],
-  [NUDGE_PX, 0],
-];
+type LabelEl = { el: HTMLElement; leader: HTMLElement | null; at: P3; part: string };
 
 export class MouthScene {
   onContextLost?: () => void;
@@ -438,7 +293,8 @@ export class MouthScene {
   private lost = false;
   private disposed = false;
   private labels = new Map<LabelId, LabelEl>();
-  private raycaster = new THREE.Raycaster();
+  /** Not used by the scene (it casts with DotRays): for QA scripts that check the dots in a browser. */
+  readonly raycaster = new THREE.Raycaster();
   private dpr: number;
   private hemi = new THREE.HemisphereLight("white", "gray", 1.5);
   private mats: ReturnType<MouthScene["makeMaterials"]>;
@@ -446,11 +302,18 @@ export class MouthScene {
   /** The marker meshes, kept from frame to frame (an animation updates their buffers in place). */
   private markSlots: { kind: Piece["kind"]; mesh: THREE.Mesh }[] = [];
   private dprQuery: MediaQueryList | null = null;
-  /** When the label occlusion was last worked out (it is checked at most every OCCLUSION_MS while moving). */
+  /** When the labels were last checked (at most every OCCLUSION_MS while moving); 0: check now, a
+   *  full check that keeps nothing from before (a new sound, a new size). */
   private occlusionAt = 0;
-  private occluded = new Map<LabelId, boolean>();
-  /** How far (px) each dot was moved onto its part at the last check. */
-  private nudge = new Map<LabelId, [number, number]>();
+  /** Each label's dot after the last check (shown, moved how far onto its part). */
+  private dots = new Map<LabelId, DotState>();
+  private rays = new DotRays();
+  /** When the view or the pose last changed; settled: a full check was done since. */
+  private lastMove = 0;
+  private settled = false;
+  private cheapRun = 0;
+  /** The shape before the current one (a moving sound flips between two: no new sound). */
+  private prevShape: Shape | null = null;
   /** Where the texts were placed last frame (layoutTexts keeps them there when it can). */
   private lastTexts: TextOut[] = [];
   private settle = 0;
@@ -471,10 +334,8 @@ export class MouthScene {
 
     // Model space (x right = toward the back of the head, y down, w into the head) -> world
     // (y up, the open side of the cut toward +z): turn half a turn around x.
-    this.root.rotation.x = Math.PI;
+    placeRoot(this.root, this.parts, this.marks);
     this.root.add(this.parts, this.marks);
-    this.parts.position.set(-LOOK_AT[0], -LOOK_AT[1], -LOOK_AT[2]);
-    this.marks.position.copy(this.parts.position);
     this.scene.add(this.root);
 
     // Soft light: sky/ground fill plus a key light that moves with the camera (same look from
@@ -513,6 +374,7 @@ export class MouthScene {
     this.dpr = dpr;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.size.w, this.size.h, false);
+    this.occlusionAt = 0;
     this.requestRender();
   }
 
@@ -527,16 +389,21 @@ export class MouthScene {
     if (!this.labelBox || !this.model) return;
     for (const l of this.model.labels) {
       const el = this.labelBox.querySelector<HTMLElement>(`[data-part="${l.id}"]`);
-      if (el) this.labels.set(l.id, { el, at: l.at, part: l.part });
+      const leader = this.labelBox.querySelector<HTMLElement>(`[data-leader="${l.id}"]`);
+      if (el) this.labels.set(l.id, { el, leader, at: l.at, part: l.part });
     }
   }
 
   setPose(pose: Pose, shape: Shape) {
+    // A new sound: check which labels show at once, keeping nothing from the last sound. A moving
+    // sound (a new blended pose each frame, flipping between its two shapes) is checked as the
+    // model moves (no full check every frame, and no label flickering on and off).
+    if (shape !== this.shape && shape !== this.prevShape) this.occlusionAt = 0;
+    if (shape !== this.shape) this.prevShape = this.shape;
     this.pose = pose;
     this.shape = shape;
     this.priority = labelPriority(shapeFacts(shape));
-    // The parts moved: check which labels show at once (not up to OCCLUSION_MS later).
-    this.occlusionAt = 0;
+    this.moved();
     this.rebuild();
     this.requestRender();
   }
@@ -556,6 +423,7 @@ export class MouthScene {
 
   /** Turns the camera; animate eases there (off with reduced motion). */
   setView(view: View, animate: boolean) {
+    this.moved();
     if (animate && !this.lost) {
       this.tween = { from: { ...this.view }, to: view, start: performance.now() };
     } else {
@@ -572,7 +440,14 @@ export class MouthScene {
     this.renderer.setSize(this.size.w, this.size.h, false);
     this.camera.aspect = this.size.w / this.size.h;
     this.camera.updateProjectionMatrix();
+    this.occlusionAt = 0;
     this.requestRender();
+  }
+
+  /** The view or the pose changed: the labels are checked again (a full check once it is still). */
+  private moved() {
+    this.lastMove = performance.now();
+    this.settled = false;
   }
 
   /** Frees every mesh in a group (geometries only: the materials are shared, see disposeMaterials). */
@@ -699,83 +574,63 @@ export class MouthScene {
     if (more) this.requestRender();
   };
 
-  /** Distance that fits the mouth region (about the 2D side view's frame) at any aspect. */
   private placeCamera() {
-    const half = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    // From the front only half a face shows (it is cut down the middle): come closer.
-    const front = Math.sin(THREE.MathUtils.degToRad(Math.max(0, Math.min(90, this.view.yaw))));
-    const needH = 90 - 22 * front; // half height to show (side units): nose to voice box
-    const needW = 98 - 40 * front;
-    const dist = Math.max(needH / half, needW / (half * this.camera.aspect));
-    const [dx, dy, dw] = cameraDir(this.view);
-    const [lx, ly, lw] = lookAt(this.view);
-    // Model -> world: (x - L, -(y - L), -(w - L)).
-    const target = new THREE.Vector3(lx - LOOK_AT[0], -(ly - LOOK_AT[1]), -(lw - LOOK_AT[2]));
-    this.camera.position.set(target.x + dx * dist, target.y - dy * dist, target.z - dw * dist);
-    this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(target);
-    this.camera.updateMatrixWorld();
+    aimCamera(this.camera, this.view);
   }
 
   /**
-   * Moves the HTML labels to their points. A label shows only when the first part a ray from the
-   * camera meets on the way to its point is the label's own part (LABEL_PART), close to the point:
-   * a label whose point is behind another part (the lower teeth in front of the tongue tip, the
-   * face in front of the ridge) fades out instead of marking the wrong part.
+   * Moves the HTML labels to their points. A label shows only when the middle of its dot is on the
+   * label's own part (components/mouth-3d-dots.ts checkDots): a label whose point is behind
+   * another part (the lower teeth in front of the tongue tip, the face in front of the ridge)
+   * hides instead of marking the wrong part; a dot over the edge of its part moves a few px onto it.
+   * Cost: checked at most every OCCLUSION_MS while the model moves, only the middle of each dot
+   * (most of the time); the rings too once it is still (and on a new sound or size).
    */
   private placeLabels() {
-    if (this.labels.size === 0) return;
-    const meshes = this.parts.children.filter((o) => (o as THREE.Mesh).isMesh);
-    const v = new THREE.Vector3();
-    // Ray casts are the costly part of a frame: at most every OCCLUSION_MS; a skipped check is
-    // done by one more frame when the time is up.
+    if (this.labels.size === 0 || !this.model) return;
     const now = performance.now();
-    const wait = OCCLUSION_MS - (now - this.occlusionAt);
-    const check = wait <= 0;
-    if (check) this.occlusionAt = now;
-    else if (!this.settle) {
+    const forced = this.occlusionAt === 0;
+    const moving = !!this.tween || now - this.lastMove < IDLE_MS;
+    const check = forced || (!this.settled && now - this.occlusionAt >= OCCLUSION_MS);
+    const v = new THREE.Vector3();
+    const cam = this.camera.position;
+    const items: DotLabel[] = [];
+    for (const [id, { at, part }] of this.labels) {
+      v.set(at[0], at[1], at[2]);
+      this.parts.localToWorld(v);
+      const dist = v.distanceTo(cam);
+      v.project(this.camera);
+      items.push({ id, x: (v.x * 0.5 + 0.5) * this.size.w, y: (-v.y * 0.5 + 0.5) * this.size.h, part, dist });
+    }
+    if (check) {
+      this.occlusionAt = now;
+      const full = forced || !moving || ++this.cheapRun % FULL_EVERY === 0;
+      const meshes = this.parts.children.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh);
+      this.rays.prepare(this.camera, this.parts, meshes, this.size.w, this.size.h, items);
+      this.dots = checkDots(this.rays, items, { priority: this.priority, facts: this.model.facts, full, forced, prev: this.dots });
+      // Still, and no shown label waiting for a second failed check: nothing to check until it moves.
+      if (full && !moving) this.settled = [...this.dots.values()].every((d) => d.fails === 0);
+    }
+    if (!this.settled && !this.settle) {
+      // One more frame when the next check is due (after a drag, a full check once it is still).
+      const wait = Math.max(OCCLUSION_MS - (now - this.occlusionAt), moving ? IDLE_MS - (now - this.lastMove) : 0);
       this.settle = window.setTimeout(() => {
         this.settle = 0;
         this.requestRender();
       }, wait + 16);
     }
     const shown: { id: LabelId; el: HTMLElement; x: number; y: number }[] = [];
-    for (const [id, { el, at, part }] of this.labels) {
-      v.set(at[0], at[1], at[2]);
-      this.parts.localToWorld(v);
-      const cam = this.camera.position;
-      const dist = v.distanceTo(cam);
-      const world = v.clone();
-      v.project(this.camera);
-      let x = (v.x * 0.5 + 0.5) * this.size.w;
-      let y = (-v.y * 0.5 + 0.5) * this.size.h;
-      if (check) {
-        const first = (dir: THREE.Vector3) => {
-          this.raycaster.set(cam, dir);
-          this.raycaster.far = dist + DOT_BEHIND + 1;
-          return this.raycaster.intersectObjects(meshes, false)[0];
-        };
-        // The point itself: its own part first, close to it.
-        const hit = first(world.sub(cam).normalize());
-        const own = !!hit && hit.object.userData.part === part && hit.distance > dist - OWN_HIT_AHEAD;
-        // The dot: rays through its middle and a ring of pixels around it; else a spot a few px away.
-        const fits = ([nx, ny]: [number, number]) =>
-          (nx === 0 && ny === 0 ? RING : [[0, 0] as [number, number], ...RING]).every(([ox, oy]) => {
-            const q = new THREE.Vector3(((x + nx + ox) / this.size.w) * 2 - 1, -((y + ny + oy) / this.size.h) * 2 + 1, v.z).unproject(this.camera);
-            const h = first(q.sub(cam).normalize());
-            return !!h && dotHitOk(h.object.userData.part, h.distance - dist, part, OWN_HIT_AHEAD);
-          });
-        const spot = own ? NUDGE.find(fits) : undefined;
-        this.occluded.set(id, !spot);
-        this.nudge.set(id, spot ?? [0, 0]);
-      }
-      const hidden = this.occluded.get(id) ?? true;
-      const [nx, ny] = this.nudge.get(id) ?? [0, 0];
-      x += nx;
-      y += ny;
+    for (const it of items) {
+      const { el, leader } = this.labels.get(it.id) as LabelEl;
+      const d = this.dots.get(it.id);
+      const x = it.x + (d?.spot[0] ?? 0);
+      const y = it.y + (d?.spot[1] ?? 0);
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-      if (hidden) el.dataset.hidden = "true";
-      else shown.push({ id, el, x, y });
+      if (d?.shown) shown.push({ id: it.id, el, x, y });
+      else {
+        el.dataset.hidden = "true";
+        if (leader) leader.dataset.hidden = "true";
+      }
     }
     this.placeTexts(shown);
   }
@@ -791,11 +646,13 @@ export class MouthScene {
     const items: TextIn[] = [];
     for (const s of shown) {
       const text = s.el.querySelector<HTMLElement>(".mouth3d-text");
+      const leader = this.labels.get(s.id)?.leader ?? null;
       if (!text || !text.offsetWidth) {
         s.el.dataset.hidden = "false";
+        if (leader) leader.dataset.hidden = "true";
         continue;
       }
-      els.set(s.id, { el: s.el, text, leader: s.el.querySelector<HTMLElement>(".mouth3d-leader") });
+      els.set(s.id, { el: s.el, text, leader });
       items.push({ id: s.id, x: s.x, y: s.y, w: text.offsetWidth, h: text.offsetHeight });
     }
     this.lastTexts = layoutTexts(items, this.size.w, this.size.h, this.view.yaw, this.priority, this.lastTexts);
@@ -803,14 +660,17 @@ export class MouthScene {
       const e = els.get(b.id);
       if (!e) continue;
       e.el.dataset.hidden = b.hidden ? "true" : "false";
+      // The leaders are in their own layer under every label (components/mouth-3d.tsx): a text is
+      // never crossed by another label's leader.
+      const [nx, ny] = leaderEnd(b);
+      const len = Math.hypot(nx - b.x, ny - b.y);
+      if (e.leader) e.leader.dataset.hidden = b.hidden || len < LEADER_MIN ? "true" : "false";
       if (b.hidden) continue;
       e.text.style.left = `${(b.left - b.x).toFixed(1)}px`;
       e.text.style.top = `${(b.top - b.y).toFixed(1)}px`;
-      if (!e.leader) continue;
-      const [nx, ny] = leaderEnd(b);
-      const len = Math.hypot(nx - b.x, ny - b.y);
-      e.leader.style.width = `${len < 5 ? 0 : len.toFixed(1)}px`;
-      e.leader.style.transform = `rotate(${((Math.atan2(ny - b.y, nx - b.x) * 180) / Math.PI).toFixed(1)}deg)`;
+      if (!e.leader || len < LEADER_MIN) continue;
+      e.leader.style.width = `${len.toFixed(1)}px`;
+      e.leader.style.transform = `translate(${b.x.toFixed(1)}px, ${b.y.toFixed(1)}px) rotate(${((Math.atan2(ny - b.y, nx - b.x) * 180) / Math.PI).toFixed(1)}deg)`;
     }
   }
 

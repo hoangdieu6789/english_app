@@ -12,6 +12,7 @@ Page `/sounds` (nav: "Mouth shapes" / "Khẩu hình"). It shows how to say every
 | `components/mouth-diagram.tsx` | Draws the front view (lips, teeth, tongue) and the side cut (lips, teeth, tongue, soft palate, air, voice). Two tabs: "2D pictures" (default) and "3D model". |
 | `lib/mouth-3d.ts` | The 3D model as plain numbers: a half head cut down the middle, built from the same `Pose` as the 2D views (the cut face is the 2D side view), contact facts, lips from the front, camera rules. No three.js; tested. |
 | `components/mouth-3d.tsx`, `components/mouth-3d-scene.ts` | The 3D tab (controls, labels, screen-reader text) and the three.js scene. Loaded only when the 3D tab is opened. |
+| `components/mouth-3d-slab.ts`, `components/mouth-3d-dots.ts` | The rounded slab of each part, and the label-dot check (rays, where each dot goes). No DOM: `npm run test:mouth3d` builds the same meshes and runs the same check. |
 | `components/sound-guide.tsx` | The detail (`SoundGuide`) and the dialog (`SoundGuideDialog`, native `<dialog>`, a bottom sheet under 600px with safe-area padding; scroll lock while open; closing it stops the audio). |
 | `components/sound-help-button.tsx` | The "How to say it" button (`SoundHelpButton`). Light: it loads the guide and dialog with `next/dynamic` on the first press (prefetch on hover / focus), so Practice, History and Pairs do not load the guide text up front. |
 | `app/sounds/page.tsx` | Grid of all sounds by group, search, `?s=<phoneme>` opens a sound. |
@@ -49,16 +50,27 @@ The "How to say it" button sits next to weak sounds in the Practice result, in t
   dashed line).
 - Labels: each one sits on a part (`LABEL_PART`), just under the cut face, inside that part's outline and
   clear of every part painted in front of it (tested for every pose). The scene shows a label only when
-  the first part a ray from the camera meets is the label's own part; otherwise it fades out (the tongue
-  tip from the front, the ridge behind the face). The dot must also sit on its part 2 px around its
-  middle (`dotHitOk`: no part in front, no edge of the part under the dot); if not, it may move up to
-  4 px onto its part, else it fades. The check runs at once after a sound change.
+  the middle of its dot is on the label's own part (`findDotSpot`: rays through a 3 x 3 grid 0.5 px
+  apart and 1 px around the middle all meet that part; any tooth of the row counts for the teeth).
+  Otherwise the dot may move 2 or 4 px (straight or diagonal) onto its part, else it fades (the tongue
+  tip from the front, the ridge behind the face). Only the ring around the dot (3.5 px, the 8 px dot)
+  may meet a part that touches it or is in contact with it (`dotContacts`: the lower lip under the
+  upper teeth for f v). The label that matters most for the sound (`labelPriority`) is not hidden by
+  the ring alone. A shown label hides after two failed checks in a row, at once if its middle is off
+  its part. Two dots nearer than 8 px: the less important one moves a little along its part.
+- Label check cost (`components/mouth-3d-dots.ts`): `DotRays` projects the triangles to the screen once
+  per check and keeps those near each dot (same hits as three.js's ray caster, tested). While the model
+  moves: a check at most every 200 ms, only the middle of each dot (every 3rd check a full one); a
+  full check once it is still for 250 ms, and at once on a new sound (not on every frame of a moving
+  sound). With the CPU slowed 4x: no task over 50 ms while dragging or during a moving sound.
 - Label texts: `layoutTexts` in `lib/mouth-3d.ts` (pure, tested). From the top down each text takes the
   free spot nearest to its offset: never on another text, inside the box, off every point if it can be,
-  leaders not crossing. If a text finds no spot, the label that matters least for the sound hides
+  leaders not crossing nor running under another text (the texts are drawn above every leader: the
+  leaders are in their own layer). If a text finds no spot, the label that matters least for the sound hides
   (`labelPriority`: the part its steps and description name most, e.g. the tongue tip for t d θ).
   The side and front offset tables blend over 16° around yaw 56, so texts slide instead of jumping.
-  Checked in the browser at 360 px (41 sounds, about 20,000 views): no text on another.
+  Checked in the browser at 360 px and 1100 px (41 sounds x 225 views each): no text on another, no
+  shown dot with its middle on another part.
 - Vietnamese part names are the words the steps, tips and descriptions use ("Lợi trên", "Vòm mềm");
   a test keeps them the same.
 - Parts are rounded slabs pushed sideways from their 2D outline (head, upper lip and palate, jaw, tongue,
