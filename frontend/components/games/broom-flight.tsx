@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { choices, points, shuffle, type Answer, type GameCard } from "@/lib/games/core";
+import { nextRingMs } from "@/lib/games/feel";
 import type { GameDeck } from "@/lib/games-api";
 import { useGame, useGameLoop, useQuit, useReportEnd } from "./game-frame";
 import { useFx, useFxEvents } from "./fx";
@@ -18,7 +19,6 @@ const HEARTS = 3;
 const LANES = 3;
 const FIRST_MS = 7_000;
 const MIN_MS = 3_200;
-const SPEED_UP = 0.94;
 const RIGHT_WAIT_MS = 700;
 const WRONG_WAIT_MS = 1_400;
 
@@ -61,10 +61,11 @@ function pass(s: S): S {
   const base: S = { ...s, round: { ...r, t: r.dur, result: right ? "right" : "wrong", resultLane: lane }, answers: [...s.answers, { wordId: r.card.id, correct: right }] };
   if (right) {
     const pts = points(s.combo);
-    return { ...base, score: s.score + pts, combo: s.combo + 1, dur: Math.max(MIN_MS, s.dur * SPEED_UP), wait: RIGHT_WAIT_MS, ev: { n: evN, type: "right", points: pts, combo: s.combo + 1 } };
+    return { ...base, score: s.score + pts, combo: s.combo + 1, dur: nextRingMs(s.dur, true, MIN_MS, FIRST_MS), wait: RIGHT_WAIT_MS, ev: { n: evN, type: "right", points: pts, combo: s.combo + 1 } };
   }
   const missed = s.missed.some((c) => c.id === r.card.id) ? s.missed : [...s.missed, r.card];
-  return { ...base, missed, combo: 0, hearts: s.hearts - 1, wait: WRONG_WAIT_MS, ev: { n: evN, type: "wrong", points: 0, combo: 0 } };
+  // A wrong ring slows the next sets a little (nextRingMs), so one slip does not snowball.
+  return { ...base, missed, combo: 0, hearts: s.hearts - 1, dur: nextRingMs(s.dur, false, MIN_MS, FIRST_MS), wait: WRONG_WAIT_MS, ev: { n: evN, type: "wrong", points: 0, combo: 0 } };
 }
 
 function reduce(s: S, a: A, deck: GameDeck): S {
@@ -115,6 +116,7 @@ export function BroomFlight({ deck }: { deck: GameDeck }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<BroomScene | null>(null);
   const [noGl, setNoGl] = useState(false);
+  const [glLost, setGlLost] = useState(false);
   const swipe = useRef<number | null>(null);
   const round = s.round;
 
@@ -129,6 +131,8 @@ export function BroomFlight({ deck }: { deck: GameDeck }) {
         return;
       }
       const sc = new BroomScene(canvas.current, sceneColors(box.current), { round: 0, words: [], gate: 0, lane: 1, result: "", resultLane: 1, speed: 1, paused: false, reduced: false });
+      sc.onContextLost = () => setGlLost(true);
+      sc.onContextRestored = () => setGlLost(false);
       scene.current = sc;
       ro = new ResizeObserver(([e]) => sc.resize(Math.max(1, e.contentRect.width), Math.max(1, e.contentRect.height)));
       ro.observe(box.current);
@@ -157,7 +161,8 @@ export function BroomFlight({ deck }: { deck: GameDeck }) {
     });
   });
 
-  useGameLoop((dt) => dispatch({ type: "tick", dt }), !paused && !s.over && !noGl);
+  // The rings wait while the 3D view is lost (GPU reset): the learner cannot see them.
+  useGameLoop((dt) => dispatch({ type: "tick", dt }), !paused && !s.over && !noGl && !glLost);
   useQuit(() => dispatch({ type: "quit" }));
   useReportEnd(s.over, { score: s.score, answers: s.answers, missed: s.missed });
   useFxEvents(s.ev, (ev) => {
@@ -222,6 +227,11 @@ export function BroomFlight({ deck }: { deck: GameDeck }) {
       <div ref={box} className="game-broom-view game-night" onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
         <canvas ref={canvas} className="game-broom-canvas" aria-hidden />
         {noGl && <p className="game-broom-nogl">{t("games.broom.noWebgl")}</p>}
+        {glLost && (
+          <p className="game-broom-nogl" role="status">
+            {t("games.broom.glLost")}
+          </p>
+        )}
         <div className="game-broom-lanes" role="group" aria-label={t("games.broom.lanes")}>
           {Array.from({ length: LANES }, (_, i) => {
             const w = round?.words[i]?.word ?? "";

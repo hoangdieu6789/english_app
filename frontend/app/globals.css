@@ -1837,6 +1837,7 @@ a:hover {
 .lantern-cap { fill: var(--ds-game-castle); }
 .game-lantern-word {
   position: relative;
+  white-space: nowrap; /* near the right edge the lantern would shrink and break the word */
   font: 800 var(--text-base) / 1.1 var(--font-display);
   color: var(--ds-game-ink);
 }
@@ -1862,6 +1863,24 @@ a:hover {
   100% { transform: scale(0.2) translateY(-40px); opacity: 0; }
 }
 .game-water[data-reduced] .game-lantern { position: relative; }
+/* Key number on each lantern (keys 1-5); hidden on touch-only screens. */
+.game-lantern-key {
+  position: absolute;
+  top: -4px;
+  left: -2px;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ds-game-night-2);
+  color: var(--ds-game-gold);
+  font: 700 var(--text-xs) / 1 var(--font-sans);
+  box-shadow: 0 0 0 2px var(--ds-game-gold);
+}
+@media (hover: none) and (pointer: coarse) {
+  .game-lantern-key { display: none; }
+}
 
 /* Spell Match (Word Match) */
 .game-match.game-spellbook {
@@ -2021,6 +2040,83 @@ a:hover {
   background: linear-gradient(90deg, var(--ds-game-gold), var(--ds-game-ember));
   color: var(--ds-game-ink);
   box-shadow: 0 0 14px var(--ds-game-glow);
+}
+
+/* "5 in a row!" toast over the board at combo milestones (game-frame.tsx ComboToast).
+   Reduced motion: no pop or fade; it simply stays until the next answer. */
+.game-combo-toast-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 68px;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.game-combo-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: var(--ds-radius-full);
+  background: linear-gradient(90deg, var(--ds-game-gold), var(--ds-game-ember));
+  color: var(--ds-game-ink);
+  font: 800 var(--text-lg) / 1.1 var(--font-display);
+  box-shadow: 0 0 18px var(--ds-game-glow), 0 3px 0 var(--ds-game-parchment-edge);
+  animation: game-toast 1.4s var(--ds-ease-bounce) forwards;
+}
+.game-combo-toast[data-hot] { font-size: var(--text-xl); }
+.game-combo-toast[data-reduced] { animation: none; }
+@keyframes game-toast {
+  0% { transform: scale(0.5); opacity: 0; }
+  14% { transform: scale(1.12); opacity: 1; }
+  24% { transform: scale(1); }
+  78% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-10px); opacity: 0; }
+}
+
+/* End screen: headline, the score counting up, a "new best" badge and stat chips. */
+.game-end-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.game-end-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font: 800 var(--text-4xl) / 1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text);
+}
+.game-end-best {
+  padding: 4px 12px;
+  border-radius: var(--ds-radius-full);
+  border: 1px solid var(--ds-success-border);
+  background: var(--ds-success-bg);
+  color: var(--ds-success);
+  font: 800 var(--text-sm) / 1.4 var(--font-sans);
+  animation: game-spell-ok 0.5s var(--ds-ease-bounce) 0.7s both;
+}
+.game-end-best[data-reduced] { animation: none; }
+.game-end-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.game-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @media (max-width: 640px) {

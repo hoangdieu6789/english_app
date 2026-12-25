@@ -50,6 +50,8 @@ const init = (): S => ({ queue: [], round: null, rise: FIRST_RISE_MS, wait: 0, h
 const progress = (r: Round, b: Bubble) => Math.max(0, (r.t - b.delay * r.rise) / r.rise);
 const rightBubble = (r: Round) => r.bubbles.find((b) => b.card.id === r.card.id)!;
 const roundMs = (r: Round) => r.rise * (1 + rightBubble(r).delay);
+/** Lanterns from left to right: the DOM order, the order of keys 1-5 and of the reduced-motion row. */
+const byLane = (r: Round) => [...r.bubbles].sort((a, b) => a.lane - b.lane);
 
 function nextRound(s: S, deck: GameDeck, narrow: boolean): S {
   let queue = s.queue;
@@ -145,6 +147,21 @@ export function BubblePop({ deck }: { deck: GameDeck }) {
       fx.shake(0.5);
     }
   });
+  // Keys 1-5 catch the lanterns from left to right (the number is on each lantern).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!round || round.over || paused || e.altKey || e.ctrlKey || e.metaKey) return;
+      const i = Number(e.key) - 1;
+      const b = byLane(round)[i];
+      if (!Number.isInteger(i) || !b) return;
+      if (!reduced && progress(round, b) >= 1) return; // already gone
+      e.preventDefault();
+      dispatch({ type: "pop", id: b.card.id });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [round, paused, reduced]);
+
   useEffect(() => {
     setHud({
       score: s.score,
@@ -169,7 +186,7 @@ export function BubblePop({ deck }: { deck: GameDeck }) {
         style={{ "--lane": `${100 / (round?.bubbles.length || BUBBLES)}%` } as React.CSSProperties}
       >
         <span className="game-moon" aria-hidden />
-        {round?.bubbles.map((b) => {
+        {round && byLane(round).map((b, i) => {
           const p = progress(round, b);
           const answer = round.over && b.card.id === round.card.id;
           if (!reduced && p >= 1 && !answer) return null;
@@ -194,6 +211,7 @@ export function BubblePop({ deck }: { deck: GameDeck }) {
               onClick={() => !paused && dispatch({ type: "pop", id: b.card.id })}
             >
               <LanternShape />
+              <kbd className="game-lantern-key">{i + 1}</kbd>
               <span className="game-lantern-word">{b.card.word}</span>
             </button>
           );

@@ -6,16 +6,14 @@ import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
 import { gameInfo } from "@/lib/games/catalog";
-import { fetchDeck, fetchLevel, gamesQuery, type GameId, type LevelDeck } from "@/lib/games-api";
+import { fetchDeck, fetchLevel, gamesQuery, type GameDeck, type GameId } from "@/lib/games-api";
 import { GameFrame } from "./game-frame";
-import { WordMatch } from "./word-match";
-import { Meteor } from "./meteor";
-import { BubblePop } from "./bubble-pop";
-import { LevelClimb } from "./level-climb";
-import { BroomFlight } from "./broom-flight";
 
-/** One game's page: title, then the shared frame with the game's board. */
-export function GamePage({ id }: { id: GameId }) {
+/**
+ * One game's page: title, then the shared frame with the game's board. Each route passes its
+ * own board (app/games/<id>/page.tsx), so a game page only downloads the code of its game.
+ */
+export function GamePage({ id, board }: { id: GameId; board: (deck: GameDeck) => React.ReactNode }) {
   const { t } = useI18n();
   const info = gameInfo(id);
   const { data } = useQuery(gamesQuery);
@@ -36,19 +34,7 @@ export function GamePage({ id }: { id: GameId }) {
           </div>
         </div>
         <GameFrame game={id} howTo={info.howTo} best={best} myWords={data?.myWords} load={(deck) => (id === "level-climb" || !deck ? fetchLevel() : fetchDeck(deck))}>
-          {(deck) =>
-            id === "word-match" ? (
-              <WordMatch deck={deck} />
-            ) : id === "meteor" ? (
-              <Meteor deck={deck} />
-            ) : id === "bubble-pop" ? (
-              <BubblePop deck={deck} />
-            ) : id === "broom-flight" ? (
-              <BroomFlight deck={deck} />
-            ) : (
-              <LevelClimb deck={deck as LevelDeck} />
-            )
-          }
+          {board}
         </GameFrame>
       </div>
     </AppShell>
