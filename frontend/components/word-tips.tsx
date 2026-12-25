@@ -9,6 +9,7 @@ import { scoreColor } from "@/lib/score-color";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { useRecorder } from "@/lib/use-recorder";
 import { Icon } from "@/components/icon";
+import { SoundHelpButton } from "@/components/sound-guide";
 
 const MAX_WORDS = 8;
 const WEAK = 60; // accuracy below this needs work
@@ -125,8 +126,11 @@ function WordTip({ w }: { w: WordScore }) {
             </div>
           )}
           {weak.map((p, i) => (
-            <div key={i} style={{ fontSize: "var(--text-sm)", lineHeight: 1.6, color: "var(--ds-text-secondary)" }}>
-              <b style={{ color: scoreColor(p.score) }}>{phonemeToIpa(p.phoneme)}</b> ({Math.round(p.score)}/100): {phonemeTip(t, p.phoneme, p.last)}
+            <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap", fontSize: "var(--text-sm)", lineHeight: 1.6, color: "var(--ds-text-secondary)" }}>
+              <span style={{ flex: "1 1 240px" }}>
+                <b style={{ color: scoreColor(p.score) }}>{phonemeToIpa(p.phoneme)}</b> ({Math.round(p.score)}/100): {phonemeTip(t, p.phoneme, p.last)}
+              </span>
+              <SoundHelpButton phoneme={p.phoneme} />
             </div>
           ))}
           {weak.length === 0 && w.errorType === "omission" && (

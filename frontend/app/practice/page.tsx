@@ -12,6 +12,7 @@ import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
 import { ShadowCompare } from "@/components/shadow-compare";
 import { WordTips } from "@/components/word-tips";
+import { SoundHelpButton } from "@/components/sound-guide";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
 import { submitPronunciationAttempt, resolveAudioUrl, type PronunciationAttempt } from "@/lib/pronunciation-api";
@@ -25,6 +26,9 @@ import { Icon, IconTile } from "@/components/icon";
 
 type RecState = "idle" | "recording" | "processing" | "result" | "error";
 type Mode = "shadowing" | IeltsPart;
+
+// Sounds scored below this (the red band, lib/score-color.ts) get a "How to say it" button.
+const WEAK_SOUND = 70;
 
 const MODES: { id: Mode; label: MessageKey }[] = [
   { id: "shadowing", label: "common.task.shadowing" },
@@ -192,6 +196,8 @@ export default function PracticePage() {
       score: Math.round(p.score),
       color: scoreColor(p.score),
     })) ?? [];
+
+  const anyWeak = phonemes.some((p) => p.score < WEAK_SOUND);
 
   const segBtnBase: React.CSSProperties = {
     border: "none",
@@ -482,6 +488,8 @@ export default function PracticePage() {
                               <div style={{ height: "100%", borderRadius: 99, background: p.color, width: `${p.score}%` }} />
                             </div>
                             <span style={{ fontSize: "var(--text-xs)", fontWeight: 600, width: 30, textAlign: "right", color: p.color }}>{p.score}</span>
+                            {/* a fixed slot, so every bar keeps the same length */}
+                            {anyWeak && <span style={{ width: 44, flex: "none", display: "inline-flex" }}>{p.score < WEAK_SOUND && <SoundHelpButton phoneme={p.sym} compact />}</span>}
                           </div>
                         ))}
                       </div>
@@ -578,7 +586,10 @@ export default function PracticePage() {
                             }}
                           >
                             <span style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{p.sym}</span>
-                            <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: p.color }}>{p.score}</span>
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                              <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: p.color }}>{p.score}</span>
+                              {p.score < WEAK_SOUND && <SoundHelpButton phoneme={p.sym} compact />}
+                            </span>
                           </div>
                         ))}
                       </div>

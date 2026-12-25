@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
+import { SoundHelpButton } from "@/components/sound-guide";
 import { useI18n } from "@/lib/i18n";
 import { stopTts, takeTtsTurn, ttsSrc } from "@/lib/listening-api";
 import { CONTRASTS, listenRounds, listenScore, orderByWeakness, sayItems, targetSoundScore, type Contrast, type ListenRound, type Sound } from "@/lib/minimal-pairs";
@@ -421,6 +422,13 @@ export default function PairsPage() {
   const drillRef = useRef<HTMLElement>(null);
   const contrast = ordered.find((x) => x.contrast.id === picked)?.contrast ?? ordered[0].contrast;
 
+  // A link like /pairs?c=th-s (from the mouth-shape guide) opens that pair.
+  useEffect(() => {
+    const c = new URLSearchParams(window.location.search).get("c");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the pair is read once from the URL
+    if (c && CONTRASTS.some((x) => x.id === c)) setPicked(c);
+  }, []);
+
   function select(id: string) {
     setPicked(id);
     drillRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -456,6 +464,10 @@ export default function PairsPage() {
               </span>
               <span>{contrast.tip[lang]}</span>
             </p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+              <SoundHelpButton key={`a-${contrast.id}`} phoneme={contrast.a.phoneme} withSound />
+              <SoundHelpButton key={`b-${contrast.id}`} phoneme={contrast.b.phoneme} withSound />
+            </div>
           </div>
           <div style={{ display: "flex", minWidth: 0 }}>
             <div role="tablist" className="ds-tabs" style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>

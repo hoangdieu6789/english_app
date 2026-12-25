@@ -37,6 +37,7 @@ import {
   Minus,
   Monitor,
   Moon,
+  Mouth,
   NotebookPen,
   Pause,
   PenLine,
@@ -98,6 +99,7 @@ export const ICONS = {
   progress: ChartLine,
   games: Gamepad2,
   pairs: AudioLines,
+  mouth: Mouth, // mouth-shape guide (/sounds, "How to say it")
   mockTest: ClipboardCheck,
   more: Ellipsis,
   settings: Settings,

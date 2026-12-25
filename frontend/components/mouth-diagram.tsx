@@ -1,0 +1,276 @@
+"use client";
+
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Icon } from "@/components/icon";
+import { useI18n, type MessageKey } from "@/lib/i18n";
+import { blendPose, cycleBlend, frontGeometry, poseOf, shapeFacts, sideGeometry, type MouthSound, type Pose, type Shape } from "@/lib/mouth-shapes";
+
+// Schematic mouth pictures drawn from lib/mouth-shapes.ts (no hand-drawn picture per sound):
+// the lips from the front and a side cut (lips, teeth, tongue, soft palate, air, voice).
+// Colors are theme tokens; the game-world tokens (same in light and dark) give the teeth,
+// tongue and the dark inside of the mouth one look in both themes.
+const C = {
+  tissue: "var(--ds-surface-muted)",
+  line: "var(--ds-text-muted)",
+  lips: "var(--ds-pink)",
+  lipLine: "var(--ds-text-secondary)",
+  inside: "var(--ds-game-castle)",
+  teeth: "var(--ds-game-star)",
+  tongue: "var(--ds-game-bad)",
+  tongueLine: "var(--ds-game-bad-ink)",
+  air: "var(--ds-info)",
+  nose: "var(--ds-primary)",
+  voice: "var(--ds-warning)",
+  block: "var(--ds-danger)",
+};
+
+const REDUCED = "(prefers-reduced-motion: reduce)";
+const VISUALLY_HIDDEN: React.CSSProperties = { position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 };
+
+/** True when the learner asked the system for less motion (live). */
+export function useReducedMotion(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia(REDUCED);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(REDUCED).matches,
+    () => false,
+  );
+}
+
+/** A unique id that is safe inside url(#...). */
+function useSvgId(prefix: string): string {
+  return prefix + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+}
+
+/** The facts of a shape as words (also the screen-reader label of the pictures). */
+export function useShapeWords(shape: Shape): string[] {
+  const { t } = useI18n();
+  const f = shapeFacts(shape);
+  const words = [t(`sounds.desc.lips.${f.lips}` as MessageKey), t(`sounds.desc.jaw.${f.jaw}` as MessageKey), t(`sounds.desc.tongue.${f.tongue}` as MessageKey)];
+  if (f.back) words.push(t(`sounds.desc.back.${f.back}` as MessageKey));
+  words.push(t(`sounds.desc.air.${f.air}` as MessageKey), t(`sounds.desc.voice.${f.voice}` as MessageKey));
+  return words;
+}
+
+/** crop: only the lips (thumbnails); the full box keeps room for the widest open mouth. */
+export function FrontView({ pose, label, width = 176, crop = false }: { pose: Pose; label?: string; width?: number | string; crop?: boolean }) {
+  const g = frontGeometry(pose);
+  const clip = useSvgId("mouth-open");
+  const teeth = (r: { x: number; y: number; w: number; h: number } | null) =>
+    r && (
+      <g>
+        <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={2.5} fill={C.teeth} stroke={C.line} strokeWidth={0.6} />
+        {[0.25, 0.5, 0.75].map((k) => (
+          <line key={k} x1={r.x + r.w * k} y1={r.y} x2={r.x + r.w * k} y2={r.y + r.h} stroke={C.line} strokeWidth={0.4} />
+        ))}
+      </g>
+    );
+  return (
+    <svg viewBox={crop ? "8 6 144 90" : "0 0 160 100"} width={width} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} style={{ display: "block", maxWidth: "100%", height: "auto" }}>
+      {g.opening && (
+        <>
+          <defs>
+            <clipPath id={clip}>
+              <path d={g.opening} />
+            </clipPath>
+          </defs>
+          <path d={g.opening} fill={C.inside} />
+          <g clipPath={`url(#${clip})`}>
+            {g.tongue && !g.tongue.overTeeth && <ellipse cx={g.tongue.cx} cy={g.tongue.cy} rx={g.tongue.rx} ry={g.tongue.ry} fill={C.tongue} />}
+            {teeth(g.upperTeeth)}
+            {teeth(g.lowerTeeth)}
+            {g.tongue && g.tongue.overTeeth && <ellipse cx={g.tongue.cx} cy={g.tongue.cy} rx={g.tongue.rx} ry={g.tongue.ry} fill={C.tongue} stroke={C.tongueLine} strokeWidth={0.6} />}
+          </g>
+        </>
+      )}
+      <path d={g.lips} fill={C.lips} fillRule="evenodd" stroke={C.lipLine} strokeWidth={0.8} />
+      {/* f v: the top teeth rest on the lower lip, so they are drawn over it */}
+      {pose.teethOnLip > 0.5 && g.upperTeeth && teeth(g.upperTeeth)}
+      {g.seam && <path d={g.seam} fill="none" stroke={C.lipLine} strokeWidth={1.4} strokeLinecap="round" />}
+    </svg>
+  );
+}
+
+export function SideView({ pose, shape, label, width = 260 }: { pose: Pose; shape: Shape; label?: string; width?: number | string }) {
+  const g = sideGeometry(pose, shape.air);
+  const arrow = useSvgId("mouth-arrow");
+  const arrowNose = useSvgId("mouth-arrow-nose");
+  const [lx, ly] = g.larynx;
+  return (
+    <svg viewBox="0 18 200 182" width={width} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} style={{ display: "block", maxWidth: "100%", height: "auto" }}>
+      <defs>
+        <marker id={arrow} viewBox="0 0 10 10" refX={6} refY={5} markerWidth={5} markerHeight={5} orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 Z" fill={C.air} />
+        </marker>
+        <marker id={arrowNose} viewBox="0 0 10 10" refX={6} refY={5} markerWidth={5} markerHeight={5} orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 Z" fill={C.nose} />
+        </marker>
+      </defs>
+      <path d={g.head} fill={C.tissue} stroke={C.line} strokeWidth={1} strokeLinejoin="round" />
+      <path d={g.jaw} fill={C.tissue} stroke={C.line} strokeWidth={1} strokeLinejoin="round" />
+      <path d={g.tongue} fill={C.tongue} stroke={C.tongueLine} strokeWidth={1} />
+      <path d={g.lowerTooth} fill={C.teeth} stroke={C.line} strokeWidth={0.8} />
+      <path d={g.upper} fill={C.tissue} stroke={C.line} strokeWidth={1} strokeLinejoin="round" />
+      <path d={g.upperTooth} fill={C.teeth} stroke={C.line} strokeWidth={0.8} />
+      <path d={g.velum} fill="none" stroke={C.line} strokeWidth={8.5} strokeLinecap="round" />
+      <path d={g.velum} fill="none" stroke={C.tissue} strokeWidth={6.5} strokeLinecap="round" />
+      {g.nose && <path d={g.nose} fill="none" stroke={C.nose} strokeWidth={2} strokeDasharray="5 3" markerEnd={`url(#${arrowNose})`} />}
+      {g.air && <path d={g.air} fill="none" stroke={C.air} strokeWidth={2} strokeDasharray={shape.air === "lateral" ? "2 3" : undefined} strokeLinecap="round" markerEnd={`url(#${arrow})`} />}
+      {g.noise && <path d={g.noise} fill="none" stroke={C.air} strokeWidth={1.5} strokeLinecap="round" />}
+      {g.block && <circle cx={g.block[0]} cy={g.block[1]} r={3.2} fill="none" stroke={C.block} strokeWidth={1.6} />}
+      {/* Vocal folds: a buzzing zigzag when the voice is on, two still lines when it is off. */}
+      {shape.voiced ? (
+        <path d={`M${lx - 12} ${ly} l3 -4 l3 8 l3 -8 l3 8 l3 -8 l3 8 l3 -8 l3 4`} fill="none" stroke={C.voice} strokeWidth={1.8} strokeLinejoin="round" />
+      ) : (
+        <path d={`M${lx - 12} ${ly} h8 M${lx + 4} ${ly} h8`} fill="none" stroke={C.line} strokeWidth={1.8} strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}
+
+function Legend({ shape }: { shape: Shape }) {
+  const { t } = useI18n();
+  const item = (key: string, sample: React.ReactNode, text: string) => (
+    <li key={key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <svg viewBox="0 0 24 12" width={24} height={12} aria-hidden>
+        {sample}
+      </svg>
+      <span>{text}</span>
+    </li>
+  );
+  const items = [item("air", <path d="M1 6 H19 M15 2 L21 6 L15 10" fill="none" stroke={C.air} strokeWidth={2} />, t("sounds.legend.air"))];
+  if (shape.nasal) items.push(item("nose", <path d="M1 6 H19 M15 2 L21 6 L15 10" fill="none" stroke={C.nose} strokeWidth={2} strokeDasharray="4 2" />, t("sounds.legend.nose")));
+  if (shape.air === "stop" || shape.air === "nasal") items.push(item("block", <circle cx={12} cy={6} r={4} fill="none" stroke={C.block} strokeWidth={1.6} />, t("sounds.legend.block")));
+  items.push(
+    shape.voiced
+      ? item("voice", <path d="M1 6 l3 -4 l3 8 l3 -8 l3 8 l3 -8 l3 8 l3 -4" fill="none" stroke={C.voice} strokeWidth={1.8} />, t("sounds.legend.voiceOn"))
+      : item("voice", <path d="M2 6 h8 M14 6 h8" fill="none" stroke={C.line} strokeWidth={1.8} />, t("sounds.legend.voiceOff")),
+  );
+  return <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "6px 16px", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{items}</ul>;
+}
+
+/** One shape: the front and side views with a caption (screen readers get the facts). */
+function ShapePair({ shape, pose, caption, inRow = false, decorative = false }: { shape: Shape; pose: Pose; caption?: string; inRow?: boolean; decorative?: boolean }) {
+  const { t } = useI18n();
+  const facts = useShapeWords(shape).join(", ");
+  const label = (view: string) => (decorative ? undefined : t("sounds.diagram", { view, facts }));
+  return (
+    <figure style={{ margin: 0, display: "flex", flexDirection: "column", gap: 8, alignItems: "center", minWidth: 0, flex: inRow ? "1 1 270px" : undefined }}>
+      {caption && <figcaption style={{ fontWeight: 700, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{caption}</figcaption>}
+      <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "center", flexWrap: "wrap", width: "100%" }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, flex: "1 1 100px", maxWidth: 190 }}>
+          <FrontView pose={pose} width="100%" label={label(t("sounds.front"))} />
+          <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }} aria-hidden>
+            {t("sounds.front")}
+          </span>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, flex: "1 1 160px", maxWidth: 260 }}>
+          <SideView pose={pose} shape={shape} width="100%" label={label(t("sounds.side"))} />
+          <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }} aria-hidden>
+            {t("sounds.side")}
+          </span>
+        </div>
+      </div>
+    </figure>
+  );
+}
+
+const CYCLE_MS = 3200; // hold start, move, hold end, move back
+const AUTO_CYCLES = 3;
+
+/**
+ * The full picture for a sound. One shape: front + side. Two shapes (diphthongs, glides,
+ * affricates): an animation between them with a pause button; with reduced motion the two
+ * shapes are shown side by side instead.
+ */
+export function MouthDiagram({ sound }: { sound: MouthSound }) {
+  const { t } = useI18n();
+  const reduced = useReducedMotion();
+  const [a, b] = sound.shapes;
+  const [playing, setPlaying] = useState(true);
+  const [blend, setBlend] = useState(0);
+
+  useEffect(() => {
+    if (!b || reduced || !playing) return;
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const cycles = (now - start) / CYCLE_MS;
+      if (cycles >= AUTO_CYCLES) {
+        setBlend(0);
+        setPlaying(false);
+        return;
+      }
+      setBlend(cycleBlend(cycles));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [b, reduced, playing]);
+
+  const startWords = useShapeWords(a).join(", ");
+  const endWords = useShapeWords(b ?? a).join(", ");
+  const glide = sound.group === "approximant" && !!b;
+  const endCaption = glide ? t("sounds.glideEnd") : t("sounds.end");
+
+  if (!b) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <ShapePair shape={a} pose={poseOf(a)} />
+        <Legend shape={a} />
+      </div>
+    );
+  }
+
+  if (reduced) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("sounds.moves")}</p>
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+          <ShapePair shape={a} pose={poseOf(a)} caption={`1. ${t("sounds.start")}`} inRow />
+          <ShapePair shape={b} pose={poseOf(b)} caption={`2. ${endCaption}`} inRow />
+        </div>
+        <Legend shape={a} />
+      </div>
+    );
+  }
+
+  const pose = blendPose(poseOf(a), poseOf(b), blend);
+  const shown = blend < 0.5 ? a : b;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
+        <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", flex: "1 1 220px" }}>{t("sounds.moves")}</p>
+        <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => setPlaying((p) => !p)} aria-pressed={playing}>
+          <Icon name={playing ? "pause" : "play"} />
+          <span>{playing ? t("sounds.pause") : t("sounds.play")}</span>
+        </button>
+      </div>
+      {/* Which shape is showing: a fixed row (no layout jump), the current step highlighted. */}
+      <ol aria-hidden style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "4px 16px", fontSize: "var(--text-sm)" }}>
+        {[`1. ${t("sounds.start")}`, `2. ${endCaption}`].map((label, i) => {
+          const on = (blend >= 0.5) === (i === 1);
+          return (
+            <li key={i} style={{ fontWeight: on ? 700 : 500, color: on ? "var(--ds-primary)" : "var(--ds-text-muted)" }}>
+              {label}
+            </li>
+          );
+        })}
+      </ol>
+      <ShapePair shape={shown} pose={pose} decorative />
+      {/* Screen readers get both shapes in words instead of the moving picture. */}
+      <p style={VISUALLY_HIDDEN}>
+        {`1. ${t("sounds.start")}: ${startWords}. 2. ${endCaption}: ${endWords}.`}
+      </p>
+      <Legend shape={a} />
+    </div>
+  );
+}
+
+/** A small front view (the start shape) for lists of sounds. Decorative: the card has the text. */
+export function MouthThumb({ sound, width = 88 }: { sound: MouthSound; width?: number }) {
+  return <FrontView pose={poseOf(sound.shapes[0])} width={width} crop />;
+}
