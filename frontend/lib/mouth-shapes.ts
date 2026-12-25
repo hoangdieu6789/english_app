@@ -465,27 +465,80 @@ export function jawOutline(p: Pose): Pt[] {
   return [...sampleSmooth(smooth, false), smooth[smooth.length - 1], ...straight, ...q];
 }
 
-export function sideGeometry(p: Pose, air: Airflow): SideGeometry {
-  const head = "M30 0 L28 22 Q14 42 16 50 Q18 56 28 56 L60 50 Q110 38 150 46 Q164 52 164 68 L164 200 L200 200 L200 0 Z";
+/** The upper lip, from under the nose, its front, its lowest point, back to the gum (smooth curve). */
+export function upperLipPoints(p: Pose): Pt[] {
   const { ulb, ulf } = p;
-  // Upper lip from under the nose, its front, its lowest point, back to the gum, then the palate
-  // shelf (roof of the mouth below, floor of the nose above).
-  const lip = smoothPath([[28, 57], [ulf[0] + 2.5, 70], ulf, ulb, [ulb[0] + 9, ulb[1] - 4], [47, 81], [53, 79]]);
-  const upper = `${lip} ${PALATE.map((q) => `L${fmt(q)}`).join(" ")} L126 62 Q100 57 40 58 Z`;
-  const [v0, v1, v2] = velumCurve(p.velum);
-  const velum = `M${fmt(v0)} Q${fmt(v1)} ${fmt(v2)}`;
+  return [[28, 57], [ulf[0] + 2.5, 70], ulf, ulb, [ulb[0] + 9, ulb[1] - 4], [47, 81], [53, 79]];
+}
 
-  const jp = jawParts(p);
-  const jaw = `${smoothPath(jp.smooth)} ${jp.straight.map((q) => `L${fmt(q)}`).join(" ")} Q${fmt(jp.qc)} ${fmt(jp.qEnd)} Z`;
-  const J = (q: Pt) => jawPoint(q, p.jaw);
+/** Back of the palate shelf, its top (floor of the nose) as a quadratic curve to the front. */
+const SHELF_BACK: Pt = [126, 62];
+const SHELF_TOP: [Pt, Pt] = [[100, 57], [40, 58]];
 
-  const upperTooth = "M53 78 L49.5 92 Q50 94.5 52.5 94 L59.5 80 Z";
-  const lt = [J([55, 92]), J([58.5, 92.5]), J([61.5, 105]), J([53, 106])];
-  const lowerTooth = `M${fmt(lt[0])} Q${fmt([lt[0][0] + 1.5, lt[0][1] - 1.5])} ${fmt(lt[1])} L${fmt(lt[2])} L${fmt(lt[3])} Z`;
+/** Upper lip + palate shelf as a closed polygon (the same outline sideGeometry draws). */
+export function upperOutline(p: Pose): Pt[] {
+  const lip = upperLipPoints(p);
+  const q: Pt[] = [];
+  for (let i = 1; i <= 8; i++) q.push(quad(SHELF_BACK, SHELF_TOP[0], SHELF_TOP[1], i / 8));
+  return [...sampleSmooth(lip, false), lip[lip.length - 1], ...PALATE, SHELF_BACK, ...q];
+}
 
+/** The static head (nose, nasal cavity roof, back wall of the throat): [start, ...segments]. */
+type HeadSeg = { L: Pt } | { Q: [Pt, Pt] };
+const HEAD_START: Pt = [30, 0];
+const HEAD_SEGS: HeadSeg[] = [
+  { L: [28, 22] },
+  { Q: [[14, 42], [16, 50]] },
+  { Q: [[18, 56], [28, 56]] },
+  { L: [60, 50] },
+  { Q: [[110, 38], [150, 46]] },
+  { Q: [[164, 52], [164, 68]] },
+  { L: [PHARYNX_X, 200] },
+  { L: [200, 200] },
+  { L: [200, 0] },
+];
+
+/** The static head outline as a closed polygon (quadratic parts sampled). */
+export function headOutline(per = 8): Pt[] {
+  const out: Pt[] = [HEAD_START];
+  let at = HEAD_START;
+  for (const s of HEAD_SEGS) {
+    if ("L" in s) out.push((at = s.L));
+    else {
+      for (let i = 1; i <= per; i++) out.push(quad(at, s.Q[0], s.Q[1], i / per));
+      at = s.Q[1];
+    }
+  }
+  return out;
+}
+
+/** Upper front tooth outline (static) and the lower front tooth (rides on the jaw), side view. */
+export const UPPER_TOOTH: Pt[] = [[53, 78], [49.5, 92], ...[0.25, 0.5, 0.75, 1].map((t) => quad([49.5, 92], [50, 94.5], [52.5, 94], t)), [59.5, 80]];
+const LOWER_TOOTH_REST: Pt[] = [[55, 92], [58.5, 92.5], [61.5, 105], [53, 106]];
+export function lowerToothPoints(p: Pose): Pt[] {
+  return LOWER_TOOTH_REST.map((q) => jawPoint(q, p.jaw));
+}
+
+/** The point where the lower front tooth tip is. */
+export const lowerIncisorTip = (jaw: number): Pt => jawPoint([55, 92], jaw);
+
+export type AirRoute = {
+  /** Air path through the mouth (or up the throat only, for nasals). */
+  pts: Pt[];
+  /** Air path out of the nose (nasal sounds), else []. */
+  nose: Pt[];
+  block: Pt | null;
+  larynx: Pt;
+  /** Where the stop burst is drawn (in front of the lips), the hiss (at the teeth) or the breath (throat). */
+  burst: Pt | null;
+  hiss: Pt | null;
+  breath: Pt | null;
+};
+
+/** Where the air goes for a pose (the side view and the 3D model draw the same route). */
+export function airRoute(p: Pose, air: Airflow): AirRoute {
+  const { ulb } = p;
   const tpts = tonguePoints(p);
-  const tongue = smoothPath(tpts, true);
-
   // Air: from the voice box up the throat (between the tongue root and the back wall), then in
   // the middle of the gap between the tongue and the roof, out between the lips.
   const larynx: Pt = [152, 188];
@@ -506,7 +559,6 @@ export function sideGeometry(p: Pose, air: Airflow): SideGeometry {
   const out: Pt = p.teethOnLip > 0.5 ? [30, 92] : [lipMid[0] - 12, lipMid[1]];
   const throat: Pt[] = [[throatX + 2, 180], [throatX, 140], [throatX - 4, 104], [VELUM_ROOT[0] - 2, (roofY(VELUM_ROOT[0] - 2, 0) ?? 68) + 9]];
   let airPts: Pt[] = [...throat, ...oral, atTeeth, out];
-  let noise = "";
   let block: Pt | null = null;
   if (air === "stop" || air === "nasal") {
     const back = p.body[1] <= (roofY(p.body[0], 0) ?? 0) + 1.5;
@@ -522,19 +574,55 @@ export function sideGeometry(p: Pose, air: Airflow): SideGeometry {
     }
     if (air === "nasal") airPts = [[throatX + 2, 180], [throatX, 140]];
   }
-  if (air === "stop") {
+  const nose: Pt[] = air === "nasal" ? [[throatX + 2, 180], [throatX + 2, 130], [156, 76], [142, 54], [100, 49], [52, 53], [22, 62]] : [];
+  return {
+    pts: airPts,
+    nose,
+    block,
+    larynx,
+    burst: air === "stop" ? out : null,
+    hiss: air === "friction" ? [atTeeth[0] - 4, atTeeth[1]] : null,
+    breath: air === "glottal" ? [throatX, 172] : null,
+  };
+}
+
+export function sideGeometry(p: Pose, air: Airflow): SideGeometry {
+  let head = `M${fmt(HEAD_START)}`;
+  for (const s of HEAD_SEGS) head += "L" in s ? ` L${fmt(s.L)}` : ` Q${fmt(s.Q[0])} ${fmt(s.Q[1])}`;
+  head += " Z";
+  // Upper lip, then the palate shelf (roof of the mouth below, floor of the nose above).
+  const lip = smoothPath(upperLipPoints(p));
+  const upper = `${lip} ${PALATE.map((q) => `L${fmt(q)}`).join(" ")} L${fmt(SHELF_BACK)} Q${fmt(SHELF_TOP[0])} ${fmt(SHELF_TOP[1])} Z`;
+  const [v0, v1, v2] = velumCurve(p.velum);
+  const velum = `M${fmt(v0)} Q${fmt(v1)} ${fmt(v2)}`;
+
+  const jp = jawParts(p);
+  const jaw = `${smoothPath(jp.smooth)} ${jp.straight.map((q) => `L${fmt(q)}`).join(" ")} Q${fmt(jp.qc)} ${fmt(jp.qEnd)} Z`;
+
+  const upperTooth = "M53 78 L49.5 92 Q50 94.5 52.5 94 L59.5 80 Z";
+  const lt = lowerToothPoints(p);
+  const lowerTooth = `M${fmt(lt[0])} Q${fmt([lt[0][0] + 1.5, lt[0][1] - 1.5])} ${fmt(lt[1])} L${fmt(lt[2])} L${fmt(lt[3])} Z`;
+
+  const tongue = smoothPath(tonguePoints(p), true);
+
+  const r = airRoute(p, air);
+  let noise = "";
+  if (r.burst) {
     // A small burst in front of the lips when the closure opens.
-    const [x, y] = out;
+    const [x, y] = r.burst;
     noise = `M${r1(x + 4)} ${r1(y - 6)} l-5 -3 M${r1(x + 3)} ${r1(y)} l-6 0 M${r1(x + 4)} ${r1(y + 6)} l-5 3`;
   }
-  if (air === "friction") {
+  if (r.hiss) {
     // Hiss where the gap is narrow (teeth, lips).
-    const [x, y] = [atTeeth[0] - 4, atTeeth[1]];
+    const [x, y] = r.hiss;
     noise = `M${r1(x)} ${r1(y - 4)} q-3 -2 -6 0 q-3 2 -6 0 M${r1(x)} ${r1(y + 4)} q-3 -2 -6 0 q-3 2 -6 0`;
   }
-  if (air === "glottal") noise = `M${r1(throatX - 6)} 176 q3 -3 6 0 q3 3 6 0 M${r1(throatX - 6)} 169 q3 -3 6 0 q3 3 6 0`;
-  const nose = air === "nasal" ? smoothPath([[throatX + 2, 180], [throatX + 2, 130], [156, 76], [142, 54], [100, 49], [52, 53], [22, 62]]) : "";
-  return { head, upper, velum, jaw, upperTooth, lowerTooth, tongue, air: smoothPath(airPts), noise, nose, block, larynx };
+  if (r.breath) {
+    const tx = r.breath[0];
+    noise = `M${r1(tx - 6)} 176 q3 -3 6 0 q3 3 6 0 M${r1(tx - 6)} 169 q3 -3 6 0 q3 3 6 0`;
+  }
+  const nose = r.nose.length ? smoothPath(r.nose) : "";
+  return { head, upper, velum, jaw, upperTooth, lowerTooth, tongue, air: smoothPath(r.pts), noise, nose, block: r.block, larynx: r.larynx };
 }
 
 export type FrontGeometry = {
