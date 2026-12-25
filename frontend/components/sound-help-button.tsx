@@ -77,8 +77,9 @@ export function SoundHelpButton({ phoneme, compact = false, withSound = false }:
         {!compact && <span>{withSound ? label : t("sounds.howTo")}</span>}
       </button>
       {failed && (
-        // Compact buttons sit in fixed-size slots (the Practice result): the message is then only
-        // read out and shown as the tooltip, so it cannot squeeze the slot or widen the page.
+        // On failure the icon turns the danger colour. Compact buttons sit in fixed-size slots (the
+        // Practice result): the message is then only read out and shown as the tooltip, so it
+        // cannot squeeze the slot or widen the page. Other buttons also show it as text.
         <span role="alert" style={compact ? VISUALLY_HIDDEN : { color: "var(--ds-text-secondary)", fontSize: "var(--text-sm)" }}>
           {t("sounds.loadFailed")}
         </span>
