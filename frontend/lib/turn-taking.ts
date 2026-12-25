@@ -173,6 +173,16 @@ export class TurnDetector {
     return this.state;
   }
 
+  /** Is there a live block under `level` in the first FLOOR_SKIP_SECONDS after the mic went live
+   * (the sign of a mic fading in)? */
+  private fadeLow(level: number): boolean {
+    for (const b of this.blocks) {
+      if (b.start >= this.firstLive + FLOOR_SKIP_SECONDS - EPS) break;
+      if (b.live && b.rms < level) return true;
+    }
+    return false;
+  }
+
   /** Room level: a low percentile of the live blocks of the last ROOM_WINDOW_SECONDS (and, with
    * `skip`, not from the first `skip` seconds after the first live block). */
   private roomEstimate(skip = 0): number | null {
@@ -275,8 +285,9 @@ export class TurnDetector {
       if (room == null || this.startIndex == null || floor == null || estimate <= room || estimate >= floor * ROOM_JUMP) this.room = estimate;
       // A mic fading in can leave the room (set before the start) far under the floor, and it
       // would never rise again. If clean room was heard after the fade, before the start, the
-      // floor is that room: lift the room to it.
-      else if (floor != null && this.room != null && this.room < floor && this.startIndex != null &&
+      // floor is that room: lift the room to it. Only when there really was a fade (a block under
+      // floor / ROOM_JUMP in the first FLOOR_SKIP_SECONDS), so normal turns are left as they are.
+      else if (floor != null && this.room != null && this.room < floor && this.startIndex != null && this.fadeLow(floor / ROOM_JUMP) &&
         this.blocks[this.startIndex].start >= this.firstLive + FLOOR_SKIP_SECONDS + 0.25) this.room = Math.min(estimate, floor);
     }
 
