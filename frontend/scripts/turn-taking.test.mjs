@@ -374,3 +374,19 @@ test("long fluent soft speech (20 s, no pauses) is not cut mid-answer by a creep
   assert.equal(r.end, "silence");
   assert.ok(r.at >= speechEnd + SILENCE - BLOCK, `ended at ${r.at?.toFixed(2)} s, speech until ${speechEnd.toFixed(2)} s`);
 });
+
+test("a fan that switches on at the end of the answer (noise entering the room in steps) does not hold the turn", () => {
+  // Found by review: with +-30 % jitter the fan's noise entered the room estimate in two steps;
+  // measuring the jump from the current room left the room stuck under the noise (max at 55 s).
+  let seed = 5;
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const env = REAL[0].n;
+  const last = env.findLastIndex((v) => v >= 0.1);
+  const lead = Math.round(1 / BLOCK);
+  const n = [...new Array(lead).fill(0), ...env.slice(0, last + 1)];
+  const quiet = n.map((v) => Math.hypot(v * 0.01, 0.0003 * (0.7 + 0.6 * rand())));
+  const fan = Array.from({ length: Math.round(40 / BLOCK) }, () => 0.003 * (0.7 + 0.6 * rand()));
+  const r = run([...quiet, ...fan]);
+  assert.equal(r.end, "silence", `ended as ${r.end} at ${r.at?.toFixed(2)} s`);
+  assert.ok(r.at < n.length * BLOCK + 25, `ended at ${r.at?.toFixed(2)} s`);
+});

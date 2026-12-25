@@ -7,8 +7,11 @@
 // - Every block since the mic went live is kept. The room level is a low percentile
 //   (ROOM_PERCENTILE) of the blocks of the last ROOM_WINDOW_SECONDS, so one dip between two
 //   syllables is not taken as the room for long when the learner is already talking as the mic
-//   goes live. Before the turn starts the room follows that window (also up, e.g. a fan); after
-//   the start it only goes down (the window then fills with speech).
+//   goes live. Before the turn starts the room follows that window (down and up). After the
+//   start it still follows it down at once, but up only when the estimate is ROOM_JUMP times
+//   the lowest room since the start (a fan or the browser's AGC turning the noise up): the
+//   window also fills with the learner's own soft speech, and a room that crept up with it
+//   would count quieter phrases as silence and cut a long fluent answer.
 // - When the room goes down, the kept blocks are checked again with the new thresholds: a start
 //   that was missed is found afterwards, and the silence counts from the last block that is
 //   speech by the new threshold.
@@ -116,6 +119,8 @@ export class TurnDetector {
   private elapsed = 0;
   private blocks: Block[] = [];
   private room: number | null = null;
+  // Lowest room since the turn started (the base for ROOM_JUMP).
+  private floorRoom: number | null = null;
   // Index of the first block of the run that started the turn (null before; never unset).
   private startIndex: number | null = null;
   // The first block of the answer (startIndex or a little before it).
@@ -250,7 +255,12 @@ export class TurnDetector {
     const estimate = this.roomEstimate();
     if (estimate != null) {
       const room = this.room;
-      if (room == null || this.startIndex == null || estimate <= room || estimate >= room * ROOM_JUMP) this.room = estimate;
+      // The jump is measured from the lowest room since the start, not from the current room: a
+      // fan's noise enters the window in steps, and after a first partial step the rest would be
+      // under 1.5x of the raised room, leaving it stuck under the noise (turn held to 55 s).
+      if (this.startIndex != null) this.floorRoom = Math.min(this.floorRoom ?? estimate, room ?? estimate, estimate);
+      const floor = this.floorRoom;
+      if (room == null || this.startIndex == null || floor == null || estimate <= room || estimate >= floor * ROOM_JUMP) this.room = estimate;
     }
 
     // All kept blocks are checked again each time (at most ~650 in 55 s): when the room goes
