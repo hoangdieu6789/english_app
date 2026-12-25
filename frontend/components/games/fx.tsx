@@ -44,20 +44,22 @@ function tokenColors(el: Element) {
 }
 
 /** Draws one frame of particles and beams; returns whether anything is left to draw. */
-function drawFrame(c: HTMLCanvasElement | null, parts: { current: Particle[] }, beams: { current: Beam[] }): boolean {
+/** dt: ms since the last frame, so sparks move at the same speed at 30, 60 or 120 Hz. */
+function drawFrame(c: HTMLCanvasElement | null, parts: { current: Particle[] }, beams: { current: Beam[] }, frameMs: number): boolean {
   const g = c?.getContext("2d");
   if (!c || !g) return false;
   const w = c.clientWidth;
   const h = c.clientHeight;
   g.clearRect(0, 0, w, h);
   g.globalCompositeOperation = "lighter";
-  const dt = 16;
+  const dt = Math.min(50, frameMs);
+  const k60 = dt / 16; // per-frame factors below were tuned at 60 Hz
   parts.current = parts.current.filter((p) => (p.life += dt) < p.max);
   for (const p of parts.current) {
     p.x += p.vx * dt * 0.06;
     p.y += p.vy * dt * 0.06;
-    p.vy += p.shape === "smoke" ? -0.02 : 0.06; // sparks fall, smoke rises
-    p.vx *= 0.985;
+    p.vy += (p.shape === "smoke" ? -0.02 : 0.06) * k60; // sparks fall, smoke rises
+    p.vx *= 0.985 ** k60;
     const k = 1 - p.life / p.max;
     g.globalAlpha = p.shape === "smoke" ? k * 0.35 : k;
     g.fillStyle = p.color;
@@ -122,6 +124,7 @@ export function FxLayer({ children, sound, reduced }: { children: React.ReactNod
   const parts = useRef<Particle[]>([]);
   const beams = useRef<Beam[]>([]);
   const raf = useRef(0);
+  const timers = useRef(new Set<number>());
   const colors = useRef<ReturnType<typeof tokenColors> | null>(null);
   const soundRef = useRef(sound);
   const reducedRef = useRef(reduced);
@@ -143,9 +146,12 @@ export function FxLayer({ children, sound, reduced }: { children: React.ReactNod
       c.getContext("2d")?.setTransform(dpr, 0, 0, dpr, 0, 0);
     });
     ro.observe(el);
+    const pending = timers.current;
     return () => {
       ro.disconnect();
       cancelAnimationFrame(raf.current);
+      pending.forEach((id) => window.clearTimeout(id));
+      pending.clear();
     };
   }, []);
 
@@ -162,8 +168,11 @@ export function FxLayer({ children, sound, reduced }: { children: React.ReactNod
 
   const run = useCallback(() => {
     if (raf.current) return;
-    const loop = () => {
-      raf.current = drawFrame(canvas.current, parts, beams) ? requestAnimationFrame(loop) : 0;
+    let last = performance.now();
+    const loop = (now: number) => {
+      const ms = now - last;
+      last = now;
+      raf.current = drawFrame(canvas.current, parts, beams, ms) ? requestAnimationFrame(loop) : 0;
     };
     raf.current = requestAnimationFrame(loop);
   }, []);
@@ -212,7 +221,11 @@ export function FxLayer({ children, sound, reduced }: { children: React.ReactNod
         // Keep the whole label inside the board (labels near an edge would be cut off).
         const half = el.offsetWidth / 2 + 4;
         el.style.left = `${Math.min(Math.max(p.x, half), box.clientWidth - half)}px`;
-        window.setTimeout(() => el.remove(), 1000);
+        const id = window.setTimeout(() => {
+          el.remove();
+          timers.current.delete(id);
+        }, 1000);
+        timers.current.add(id);
       },
       shake(strength = 1) {
         const el = stage.current;
