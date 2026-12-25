@@ -155,6 +155,17 @@
   --ds-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ds-ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ds-dur: 180ms;
+
+  /* Spacing scale (4px steps). Cards use --ds-card-pad (smaller on phones). */
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-5: 20px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+  --ds-card-pad: 22px;
+  --ds-page-gap: 20px; /* between cards on a page */
 }
 
 .dark {
@@ -231,6 +242,123 @@
   --ds-shadow-xl: 0 20px 36px rgba(0, 0, 0, 0.5);
 }
 
+/*
+ * Accent palettes (Settings > Theme > Colour; lib/theme/boot.ts puts data-palette on <html>
+ * before the first paint). A palette only changes the accent: buttons, links, the active icon,
+ * the hero wash. Surfaces, text and status colors stay. Any element with data-palette shows that
+ * palette inside it (the swatches in Settings use this). Light blocks first, then dark ones
+ * (".dark X" wins). scripts/check-ui.mjs checks every pair for every palette, light and dark.
+ */
+[data-palette="ocean"] {
+  --ds-primary: #0a6385;
+  --ds-primary-hover: #08536f;
+  --ds-primary-active: #06455d;
+  --ds-primary-edge: #053a4f;
+  --ds-primary-contrast: #ffffff;
+  --ds-hero-bg: linear-gradient(150deg, #fbf3d9 0%, #e4f1f6 100%);
+  --ds-auth-glow: radial-gradient(circle at 70% 70%, rgba(10, 99, 133, 0.12), transparent 60%);
+}
+[data-palette="forest"] {
+  --ds-primary: #1d6a4f;
+  --ds-primary-hover: #17583f;
+  --ds-primary-active: #124934;
+  --ds-primary-edge: #0f3e2c;
+  --ds-primary-contrast: #ffffff;
+  --ds-hero-bg: linear-gradient(150deg, #fbf3d9 0%, #e6f2ea 100%);
+  --ds-auth-glow: radial-gradient(circle at 70% 70%, rgba(29, 106, 79, 0.12), transparent 60%);
+}
+[data-palette="sunset"] {
+  --ds-primary: #ad3550;
+  --ds-primary-hover: #922b43;
+  --ds-primary-active: #7a2338;
+  --ds-primary-edge: #6b1e31;
+  --ds-primary-contrast: #ffffff;
+  --ds-hero-bg: linear-gradient(150deg, #fbf3d9 0%, #fbe7e4 100%);
+  --ds-auth-glow: radial-gradient(circle at 70% 70%, rgba(173, 53, 80, 0.12), transparent 60%);
+}
+.dark [data-palette="ocean"],
+.dark[data-palette="ocean"] {
+  --ds-primary: #7cc8f8;
+  --ds-primary-hover: #9ad6fa;
+  --ds-primary-active: #b4e2fc;
+  --ds-primary-edge: #2c6a8f;
+  --ds-primary-contrast: #21222c;
+  --ds-hero-bg: linear-gradient(150deg, #30323f 0%, #2a2c38 100%);
+  --ds-auth-glow: radial-gradient(circle at 70% 70%, rgba(124, 200, 248, 0.14), transparent 60%);
+}
+.dark [data-palette="forest"],
+.dark[data-palette="forest"] {
+  --ds-primary: #6fdcae;
+  --ds-primary-hover: #8ee5c0;
+  --ds-primary-active: #a9ecd0;
+  --ds-primary-edge: #2a7a5a;
+  --ds-primary-contrast: #21222c;
+  --ds-hero-bg: linear-gradient(150deg, #30323f 0%, #2a2c38 100%);
+  --ds-auth-glow: radial-gradient(circle at 70% 70%, rgba(111, 220, 174, 0.14), transparent 60%);
+}
+.dark [data-palette="sunset"],
+.dark[data-palette="sunset"] {
+  --ds-primary: #ff9fb4;
+  --ds-primary-hover: #ffb5c5;
+  --ds-primary-active: #ffc8d4;
+  --ds-primary-edge: #a3485e;
+  --ds-primary-contrast: #21222c;
+  --ds-hero-bg: linear-gradient(150deg, #30323f 0%, #2a2c38 100%);
+  --ds-auth-glow: radial-gradient(circle at 70% 70%, rgba(255, 159, 180, 0.14), transparent 60%);
+}
+/* Swatches need the default palette too, whatever <html> has. */
+[data-palette="purple"] {
+  --ds-primary: #644ac9;
+  --ds-primary-edge: #3e2a8c;
+  --ds-primary-contrast: #ffffff;
+}
+.dark [data-palette="purple"] {
+  --ds-primary: #bd93f9;
+  --ds-primary-edge: #5b3f9e;
+  --ds-primary-contrast: #21222c;
+}
+
+/*
+ * High contrast (Settings > Theme; data-contrast="high" on <html>, or the OS asks for more
+ * contrast and the learner has not chosen). Darker text, stronger borders and edges, plainer
+ * surfaces. It does not touch the accent, so it works with every palette.
+ */
+:root[data-contrast="high"] {
+  --ds-surface-subtle: #fffdf5;
+  --ds-surface: #ffffff;
+  --ds-surface-muted: #f1ecd6;
+  --ds-text: #1d1b24;
+  --ds-text-secondary: #2c2932;
+  --ds-text-muted: #3d3934;
+  --ds-border: #8f8667;
+  --ds-border-strong: #5f5846;
+  --ds-border-subtle: #c9c0a2;
+  --ds-card-edge: #8f8667;
+  --ds-hero-text: #1d1b24;
+  --ds-hero-text-muted: #3d3934;
+}
+:root.dark[data-contrast="high"] {
+  --ds-surface-subtle: #191a21;
+  --ds-surface: #121318;
+  --ds-surface-muted: #26283a;
+  --ds-text: #ffffff;
+  --ds-text-secondary: #ededf2;
+  --ds-text-muted: #d4d4dc;
+  --ds-border: #7a7f9e;
+  --ds-border-strong: #a9b0d4;
+  --ds-border-subtle: #4e5270;
+  --ds-card-edge: #000000;
+  --ds-hero-text: #ffffff;
+  --ds-hero-text-muted: #dcdce4;
+}
+:root[data-contrast="high"] :focus-visible {
+  outline-width: 4px;
+}
+:root[data-contrast="high"] .app-content a:not(.ds-btn):not(.ds-card):not([class*="ls-"]) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 @keyframes wave {
   0%, 100% { transform: scaleY(0.18); }
   50% { transform: scaleY(1); }
@@ -280,10 +408,13 @@ body {
   color: var(--ds-text);
 }
 
-/* Theme change: colors fade for 200ms (set by the theme switch only, off with reduced motion). */
-html.ds-theme-fade,
-html.ds-theme-fade * {
-  transition: background-color 200ms var(--ds-ease), border-color 200ms var(--ds-ease), color 200ms var(--ds-ease) !important;
+/* Theme change: colors fade for 200ms (set by the theme switch only, off with reduced motion:
+   the global reduced-motion rule cannot win here, this selector is more specific). */
+@media (prefers-reduced-motion: no-preference) {
+  html.ds-theme-fade,
+  html.ds-theme-fade * {
+    transition: background-color 200ms var(--ds-ease), border-color 200ms var(--ds-ease), color 200ms var(--ds-ease) !important;
+  }
 }
 
 a {
@@ -441,6 +572,241 @@ a:hover {
   outline: none;
   border-color: var(--ds-focus);
   box-shadow: var(--ds-focus-ring);
+}
+
+/* Read by screen readers only. */
+.ds-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Loading: skeletons in the shape of the content (components/skeleton.tsx) ----
+   They appear after a short delay (fast loads show nothing), then pulse softly (opacity only).
+   Reduced motion: no delay, no pulse. */
+.ds-skeleton {
+  display: block;
+  background: var(--ds-surface-hover);
+  animation: ds-skel-in 200ms var(--ds-ease) 150ms both, ds-skel-pulse 1.6s ease-in-out 350ms infinite;
+}
+.ds-skeleton-card {
+  padding: var(--ds-card-pad);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+}
+@keyframes ds-skel-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ds-skel-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+/* ---- Empty states (components/empty-state.tsx): icon, title, one friendly line, one action ---- */
+.ds-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-6) var(--ds-space-4);
+}
+.ds-empty[data-compact] {
+  padding: var(--ds-space-4) var(--ds-space-2);
+}
+.ds-empty-title {
+  margin: var(--ds-space-1) 0 0;
+  font: 700 var(--text-base) / 1.3 var(--font-display);
+  color: var(--ds-text);
+}
+.ds-empty-body {
+  margin: 0;
+  max-width: 440px;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--ds-text-muted);
+}
+.ds-empty-action {
+  margin-top: var(--ds-space-2);
+}
+
+/* ---- Card sections (Settings, dashboard cards): one padding, one title style ---- */
+.ds-section {
+  padding: var(--ds-card-pad);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+}
+.ds-section-title {
+  margin: 0;
+  font: 700 var(--text-base) / 1.3 var(--font-display);
+  color: var(--ds-text);
+}
+.ds-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  min-height: 44px;
+}
+.ds-sub-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ds-text-secondary);
+}
+.ds-hint {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--ds-text-muted);
+}
+
+/* Soft square icon button inside cards (say a word, play): 44px tap target. */
+.ds-icon-btn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-surface-muted);
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+  transition: background var(--ds-dur) var(--ds-ease), color var(--ds-dur) var(--ds-ease);
+}
+.ds-icon-btn:hover {
+  background: var(--ds-surface-hover);
+  color: var(--ds-primary);
+}
+
+/* "Back to ..." link above a detail page: icon and text on one line, 44px tall. */
+.ds-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-height: 44px;
+  align-self: flex-start;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+/* A list inside a card: rows split by a thin line, none after the last row. */
+.ds-rows > * + * {
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+/* ---- Colour picker (components/accent-picker.tsx): one swatch per palette ---- */
+.ds-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ds-space-2);
+}
+.ds-swatch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-height: 52px;
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-surface);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ds-text-secondary);
+  transition: border-color var(--ds-dur) var(--ds-ease), background var(--ds-dur) var(--ds-ease);
+}
+.ds-swatch:hover {
+  background: var(--ds-surface-hover);
+}
+.ds-swatch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.ds-swatch:has(input:focus-visible) {
+  outline: 3px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+.ds-swatch:has(input:checked) {
+  border-color: var(--ds-primary);
+  box-shadow: inset 0 0 0 1px var(--ds-primary);
+  color: var(--ds-text);
+}
+.ds-swatch-dot {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-primary);
+  color: var(--ds-primary-contrast);
+  box-shadow: 0 2px 0 var(--ds-primary-edge);
+}
+.ds-swatch-dot .ds-icon {
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity var(--ds-dur) var(--ds-ease), transform var(--ds-dur) var(--ds-ease-bounce);
+}
+.ds-swatch:has(input:checked) .ds-swatch-dot .ds-icon {
+  opacity: 1;
+  transform: none;
+}
+
+/* On / off switch (a checkbox with role="switch"). */
+.ds-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-4);
+  min-height: 44px;
+  cursor: pointer;
+}
+.ds-switch input {
+  appearance: none;
+  position: relative;
+  width: 48px;
+  height: 28px;
+  flex: none;
+  margin: 0;
+  border-radius: var(--ds-radius-full);
+  border: 1px solid var(--ds-border-strong);
+  background: var(--ds-surface-muted);
+  cursor: pointer;
+  transition: background var(--ds-dur) var(--ds-ease), border-color var(--ds-dur) var(--ds-ease);
+}
+.ds-switch input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-text-muted);
+  transition: transform var(--ds-dur) var(--ds-ease), background var(--ds-dur) var(--ds-ease);
+}
+.ds-switch input:checked {
+  background: var(--ds-primary);
+  border-color: var(--ds-primary);
+}
+.ds-switch input:checked::after {
+  transform: translateX(20px);
+  background: var(--ds-primary-contrast);
 }
 
 /* ---- App shell: sidebar on wide screens, top bar + bottom tabs on phones ---- */
@@ -671,6 +1037,13 @@ a:hover {
 }
 
 @media (max-width: 899px) {
+  :root {
+    --ds-card-pad: 18px;
+    --ds-page-gap: 14px;
+  }
+  .ds-swatches {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .app-sidebar {
     display: none;
   }
@@ -1837,6 +2210,7 @@ a:hover {
 .lantern-cap { fill: var(--ds-game-castle); }
 .game-lantern-word {
   position: relative;
+  white-space: nowrap; /* near the right edge the lantern would shrink and break the word */
   font: 800 var(--text-base) / 1.1 var(--font-display);
   color: var(--ds-game-ink);
 }
@@ -1862,6 +2236,24 @@ a:hover {
   100% { transform: scale(0.2) translateY(-40px); opacity: 0; }
 }
 .game-water[data-reduced] .game-lantern { position: relative; }
+/* Key number on each lantern (keys 1-5); hidden on touch-only screens. */
+.game-lantern-key {
+  position: absolute;
+  top: -4px;
+  left: -2px;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ds-game-night-2);
+  color: var(--ds-game-gold);
+  font: 700 var(--text-xs) / 1 var(--font-sans);
+  box-shadow: 0 0 0 2px var(--ds-game-gold);
+}
+@media (hover: none) and (pointer: coarse) {
+  .game-lantern-key { display: none; }
+}
 
 /* Spell Match (Word Match) */
 .game-match.game-spellbook {
@@ -2021,6 +2413,83 @@ a:hover {
   background: linear-gradient(90deg, var(--ds-game-gold), var(--ds-game-ember));
   color: var(--ds-game-ink);
   box-shadow: 0 0 14px var(--ds-game-glow);
+}
+
+/* "5 in a row!" toast over the board at combo milestones (game-frame.tsx ComboToast).
+   Reduced motion: no pop or fade; it simply stays until the next answer. */
+.game-combo-toast-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 68px;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.game-combo-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: var(--ds-radius-full);
+  background: linear-gradient(90deg, var(--ds-game-gold), var(--ds-game-ember));
+  color: var(--ds-game-ink);
+  font: 800 var(--text-lg) / 1.1 var(--font-display);
+  box-shadow: 0 0 18px var(--ds-game-glow), 0 3px 0 var(--ds-game-parchment-edge);
+  animation: game-toast 1.4s var(--ds-ease-bounce) forwards;
+}
+.game-combo-toast[data-hot] { font-size: var(--text-xl); }
+.game-combo-toast[data-reduced] { animation: none; }
+@keyframes game-toast {
+  0% { transform: scale(0.5); opacity: 0; }
+  14% { transform: scale(1.12); opacity: 1; }
+  24% { transform: scale(1); }
+  78% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-10px); opacity: 0; }
+}
+
+/* End screen: headline, the score counting up, a "new best" badge and stat chips. */
+.game-end-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.game-end-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font: 800 var(--text-4xl) / 1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ds-text);
+}
+.game-end-best {
+  padding: 4px 12px;
+  border-radius: var(--ds-radius-full);
+  border: 1px solid var(--ds-success-border);
+  background: var(--ds-success-bg);
+  color: var(--ds-success);
+  font: 800 var(--text-sm) / 1.4 var(--font-sans);
+  animation: game-spell-ok 0.5s var(--ds-ease-bounce) 0.7s both;
+}
+.game-end-best[data-reduced] { animation: none; }
+.game-end-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.game-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 @media (max-width: 640px) {

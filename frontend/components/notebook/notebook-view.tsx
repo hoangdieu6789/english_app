@@ -8,6 +8,8 @@ import { Icon } from "@/components/icon";
 import { useRecorder } from "@/lib/use-recorder";
 import { scoreColor } from "@/lib/score-color";
 import { removeReviewWord } from "@/lib/review-api";
+import { EmptyState } from "@/components/empty-state";
+import { Loading, SkeletonCard } from "@/components/skeleton";
 import {
   gradeSentence,
   notebookQuery,
@@ -96,9 +98,15 @@ export function NotebookView() {
         <input className="ds-input" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("notebook.search")} aria-label={t("notebook.search")} style={{ flex: 1, minWidth: 160 }} />
       </div>
 
-      {q.isLoading && <div style={{ color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>}
+      {q.isLoading && (
+        <Loading style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {[0, 1, 2].map((i) => (
+            <SkeletonCard key={i} lines={2} height={120} />
+          ))}
+        </Loading>
+      )}
       {q.isError && <div style={{ color: "var(--ds-danger)" }}>{t("notebook.err.load")}</div>}
-      {q.data && cards.length === 0 && <div style={{ color: "var(--ds-text-muted)", textAlign: "center", padding: 20 }}>{t("notebook.empty")}</div>}
+      {q.data && cards.length === 0 && <EmptyState compact icon="notebook" title={t("notebook.empty")} />}
       {q.data && cards.length > 0 && shown.length === 0 && <div style={{ color: "var(--ds-text-muted)", textAlign: "center", padding: 20 }}>{t("notebook.noMatch")}</div>}
       {q.data && cards.length > 0 && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("notebook.count", { n: shown.length })}</div>}
 

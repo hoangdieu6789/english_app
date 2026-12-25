@@ -15,6 +15,8 @@ import { reviewQuery } from "@/lib/review-api";
 import { scoreColor } from "@/lib/score-color";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon, IconTile, type IconName, type IconTone } from "@/components/icon";
+import { EmptyState } from "@/components/empty-state";
+import { Loading, Skeleton, SkeletonCard } from "@/components/skeleton";
 
 // Everything here comes from the learner's own attempts (GET /api/progress/summary and
 // /api/progress/week); the daily goal comes from GET /api/auth/me (lib/daily-goal.ts).
@@ -75,7 +77,7 @@ function StatTile({ icon, tone, label, value, note, href }: { icon: IconName; to
   );
 }
 
-function AccuracyTrend({ p, onDetails }: { p: ProgressSummary; onDetails: () => void }) {
+function AccuracyTrend({ p }: { p: ProgressSummary }) {
   const { t, locale } = useI18n();
   const weeks = p.weeks; // only weeks with practice, oldest first
   const current = weeks.find((w) => w.start === thisMonday());
@@ -91,16 +93,20 @@ function AccuracyTrend({ p, onDetails }: { p: ProgressSummary; onDetails: () => 
   }
 
   return (
-    <div className="ds-card" style={{ padding: 22 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-        <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("dashboard.trend.title")}</div>
-        <a href="#" className="ds-tap" onClick={(e) => { e.preventDefault(); onDetails(); }} style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
+    <section className="ds-card ds-section" aria-labelledby="dash-trend-title" style={{ gap: 6 }}>
+      <div className="ds-section-head">
+        <h2 id="dash-trend-title" className="ds-section-title">{t("dashboard.trend.title")}</h2>
+        <Link href="/progress" className="ds-tap" style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
           {t("dashboard.details")} <Icon name="chevronRight" />
-        </a>
+        </Link>
       </div>
-      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 10 }}>{note}</div>
+      {weeks.length === 0 ? (
+        <EmptyState compact icon="progress" title={t("dashboard.empty.trendTitle")} body={t("dashboard.empty.trendBody")} />
+      ) : (
+      <>
+      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 4 }}>{note}</div>
       {weeks.length >= 2 && <Sparkline data={weeks.map((w) => w.accuracy)} />}
-      <div style={{ display: "flex", gap: 20, marginTop: 14 }}>
+      <div style={{ display: "flex", gap: 20, marginTop: 8 }}>
         <div>
           <div style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: current ? scoreColor(current.accuracy) : undefined }}>
             {current ? Math.round(current.accuracy) : "—"}
@@ -117,7 +123,9 @@ function AccuracyTrend({ p, onDetails }: { p: ProgressSummary; onDetails: () => 
           </div>
         )}
       </div>
-    </div>
+      </>
+      )}
+    </section>
   );
 }
 
@@ -143,7 +151,7 @@ function WeekCard({ w }: { w: WeekCompare }) {
   const { t } = useI18n();
   const rows = weekRows(w);
   return (
-    <section className="ds-card" style={{ padding: 22 }} aria-labelledby="dash-week-title">
+    <section className="ds-card" style={{ padding: "var(--ds-card-pad)" }} aria-labelledby="dash-week-title">
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
         <Icon name="week" size="md" style={{ color: "var(--ds-primary)" }} />
         <h2 id="dash-week-title" style={{ margin: 0, font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("dashboard.week.title")}</h2>
@@ -176,6 +184,44 @@ function WeekCard({ w }: { w: WeekCompare }) {
   );
 }
 
+/** The home page while the summary loads: the same blocks, so nothing jumps when it arrives. */
+function DashboardSkeleton() {
+  return (
+    <Loading style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+      <div className="dash-hero" aria-hidden>
+        <div className="dash-hero-text" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Skeleton w={110} h={14} />
+          <Skeleton w="min(380px, 100%)" h={30} />
+        </div>
+        <div className="dash-hero-cta" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <Skeleton w="min(460px, 100%)" h={16} />
+          <Skeleton w={176} h={48} r="var(--ds-radius-lg)" />
+        </div>
+        <div className="dash-hero-ring">
+          <Skeleton w="100%" h="100%" r="var(--ds-radius-full)" />
+        </div>
+      </div>
+      <div className="dash-stats" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="ds-card" style={{ padding: "16px 18px", display: "flex", alignItems: "center", gap: 14, minHeight: 108 }}>
+            <Skeleton w={44} h={44} r="var(--ds-radius-lg)" />
+            <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+              <Skeleton w="70%" h={14} />
+              <Skeleton w="45%" h={22} />
+              <Skeleton w="60%" h={12} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <SkeletonCard lines={3} height={190} />
+      <div className="dash-cards" aria-hidden>
+        <SkeletonCard lines={4} height={240} />
+        <SkeletonCard lines={4} height={240} />
+      </div>
+    </Loading>
+  );
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { t } = useI18n();
@@ -188,9 +234,13 @@ export default function DashboardPage() {
   if (!p) {
     return (
       <AppShell>
-        <div style={{ maxWidth: 1120, margin: "0 auto", fontSize: "var(--text-sm)", color: isError ? "var(--ds-danger)" : "var(--ds-text-muted)" }}>
-          {isError ? t("dashboard.loadFailed", { error: error.message }) : t("common.loading")}
-        </div>
+        {isError ? (
+          <div role="alert" style={{ maxWidth: 1120, margin: "0 auto", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
+            {t("dashboard.loadFailed", { error: error.message })}
+          </div>
+        ) : (
+          <DashboardSkeleton />
+        )}
       </AppShell>
     );
   }
@@ -200,7 +250,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell>
-      <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
         <section className="dash-hero" aria-label={t("dashboard.hero.today")}>
           <div className="dash-hero-text">
             <div className="ds-eyebrow" style={{ color: "var(--ds-hero-text-muted)" }}>{t(greeting(new Date().getHours()))}</div>
@@ -271,34 +321,27 @@ export default function DashboardPage() {
           />
         </div>
 
-        {week.data && <WeekCard w={week.data} />}
+        {week.data ? <WeekCard w={week.data} /> : week.isLoading ? <Loading><SkeletonCard lines={3} height={190} /></Loading> : null}
 
         <div className="dash-cards">
-          <div className="ds-card" style={{ padding: 22 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-              <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("dashboard.weak.title")}</div>
-              <a href="#" className="ds-tap" onClick={(e) => { e.preventDefault(); router.push("/practice"); }} style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
+          <section className="ds-card ds-section" aria-labelledby="dash-weak-title" style={{ gap: 6 }}>
+            <div className="ds-section-head">
+              <h2 id="dash-weak-title" className="ds-section-title">{t("dashboard.weak.title")}</h2>
+              <Link href="/practice" className="ds-tap" style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
                 {t("dashboard.weak.practice")} <Icon name="chevronRight" />
-              </a>
+              </Link>
             </div>
-            <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 8 }}>{t("dashboard.weak.subtitle")}</div>
+            <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 4 }}>{t("dashboard.weak.subtitle")}</div>
             {p.weakWords.length ? (
-              p.weakWords.map((w) => (
-                <div key={w.word} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderBottom: "1px solid var(--ds-border-subtle)" }}>
+              <div className="ds-rows">
+              {p.weakWords.map((w) => (
+                <div key={w.word} style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 0" }}>
                   <button
+                    type="button"
+                    className="ds-icon-btn"
                     onClick={() => speakEnglish(w.word)}
+                    aria-label={`${t("dashboard.weak.listen")}: ${w.word}`}
                     title={t("dashboard.weak.listen")}
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 9,
-                      border: "none",
-                      cursor: "pointer",
-                      background: "var(--ds-surface-muted)",
-                      display: "grid",
-                      placeItems: "center",
-                      color: "var(--ds-text-secondary)",
-                    }}
                   >
                     <Icon name="listen" size="md" />
                   </button>
@@ -319,15 +362,26 @@ export default function DashboardPage() {
                     {Math.round(w.score)}
                   </span>
                 </div>
-              ))
-            ) : (
-              <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", padding: "8px 0" }}>
-                {p.attempts ? t("dashboard.weak.allGood") : t("dashboard.noAttempts")}
+              ))}
               </div>
+            ) : p.attempts ? (
+              <EmptyState compact icon="done" tone="success" title={t("dashboard.empty.allGoodTitle")} body={t("dashboard.weak.allGood")} />
+            ) : (
+              <EmptyState
+                compact
+                title={t("dashboard.empty.weakTitle")}
+                body={t("dashboard.empty.weakBody")}
+                action={
+                  <Link href="/practice" className="ds-btn ds-btn-outline ds-btn-sm">
+                    <Icon name="record" />
+                    <span>{t("dashboard.empty.start")}</span>
+                  </Link>
+                }
+              />
             )}
-          </div>
+          </section>
 
-          <AccuracyTrend p={p} onDetails={() => router.push("/progress")} />
+          <AccuracyTrend p={p} />
         </div>
       </div>
     </AppShell>

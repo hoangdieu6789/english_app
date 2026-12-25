@@ -18,5 +18,7 @@ import { notebook } from "./notebook";
 import { chunking } from "./chunking";
 import { pairs } from "./pairs";
 import { mockTest } from "./mockTest";
+import { sounds } from "./sounds";
+import { live } from "./live";
 
-export const vi = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs, ...mockTest };
+export const vi = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs, ...mockTest, ...sounds, ...live };

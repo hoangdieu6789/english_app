@@ -7,8 +7,10 @@ import { Icon } from "@/components/icon";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { DECK_KEY, DECKS, SOUND_KEY, isDeck, lastAnswers, type Answer, type DeckId, type GameCard } from "@/lib/games/core";
 import { saveResult, type GameDeck, type GameId } from "@/lib/games-api";
-import { speakEnglish } from "@/lib/text-to-speech";
+import { speakEnglish, speakNatural, stopSpeaking } from "@/lib/text-to-speech";
+import { stopTts } from "@/lib/listening-api";
 import { sfx, unlock } from "@/lib/games/sfx";
+import { accuracy, comboMilestone, countUp, verdict, type Verdict } from "@/lib/games/feel";
 import { FxLayer } from "./fx";
 
 // Shared frame of every vocabulary game: deck picker and start screen, HUD (score, combo,
@@ -183,12 +185,20 @@ function HudBar({ hud, paused, sound, onPause, onSound, onQuit }: { hud: Hud; pa
 
 export function WordList({ cards }: { cards: GameCard[] }) {
   const { t } = useI18n();
+  // Leaving the end screen (Play again, another page) stops a word that is still playing.
+  useEffect(
+    () => () => {
+      stopTts();
+      stopSpeaking();
+    },
+    [],
+  );
   if (!cards.length) return null;
   return (
     <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
       {cards.map((c) => (
         <li key={c.id} className="game-word-row">
-          <button type="button" className="game-icon-btn" onClick={() => speakEnglish(c.word)} aria-label={t("games.listen", { word: c.word })}>
+          <button type="button" className="game-icon-btn" onClick={() => void speakNatural(c.word)} aria-label={t("games.listen", { word: c.word })}>
             <Icon name="listen" size="md" />
           </button>
           <div style={{ minWidth: 0 }}>
@@ -203,7 +213,7 @@ export function WordList({ cards }: { cards: GameCard[] }) {
   );
 }
 
-type Phase = { k: "setup" } | { k: "loading" } | { k: "play"; deck: GameDeck; run: number } | { k: "saving" } | { k: "over"; f: Finish; best?: number; newBest?: boolean; total: number; correct: number } | { k: "error"; msg: string };
+type Phase = { k: "setup" } | { k: "loading" } | { k: "play"; deck: GameDeck; run: number } | { k: "saving" } | { k: "over"; f: Finish; best?: number; newBest?: boolean; total: number; correct: number; bestCombo: number } | { k: "error"; msg: string };
 
 export function GameFrame({
   game,
@@ -234,6 +244,7 @@ export function GameFrame({
   const [hud, setHud] = useState<Hud>({ score: 0, combo: 0 });
   const started = useRef(0);
   const finishRef = useRef<(f: Finish) => void>(() => {});
+  const bestCombo = useRef(0); // the longest combo of this run, for the end screen
   const runRef = useRef(0);
 
   const start = useCallback(async () => {
@@ -243,6 +254,7 @@ export function GameFrame({
       const deck = await load(withDeck ? deckId : null);
       started.current = performance.now();
       setHud({ score: 0, combo: 0 });
+      bestCombo.current = 0;
       setPaused(false);
       runRef.current += 1;
       setPhase({ k: "play", deck, run: runRef.current });
@@ -281,7 +293,8 @@ export function GameFrame({
       } catch {
         // The result could not be saved: still show it.
       }
-      setPhase({ k: "over", f, best, newBest, total: f.answers.length, correct });
+      if (newBest && sound) sfx.levelUp();
+      setPhase({ k: "over", f, best, newBest, total: f.answers.length, correct, bestCombo: bestCombo.current });
     },
     [phase, game, qc, sound],
   );
@@ -311,14 +324,19 @@ export function GameFrame({
   }, [phase.k, quit]);
 
   const say = useCallback((word: string) => sound && speakEnglish(word), [sound]);
+  const trackHud = useCallback((h: Hud) => {
+    bestCombo.current = Math.max(bestCombo.current, h.combo);
+    setHud(h);
+  }, []);
   const toggleSound = () => setSoundPref(sound ? "off" : "on");
   const pickDeck = (d: DeckId) => setStoredDeck(d);
 
   if (phase.k === "play") {
     return (
-      <Ctx.Provider value={{ paused, reduced, sound, say, setHud, finish: (f) => void finishRef.current(f) }}>
+      <Ctx.Provider value={{ paused, reduced, sound, say, setHud: trackHud, finish: (f) => void finishRef.current(f) }}>
         <div className="game-stage" data-game={game}>
           <HudBar hud={hud} paused={paused} sound={sound} onPause={() => setPaused((p) => !p)} onSound={toggleSound} onQuit={quit} />
+          <ComboToast combo={hud.combo} reduced={reduced} />
           <FxLayer sound={sound} reduced={reduced}>
             <div className="game-board game-world" key={phase.run} aria-hidden={paused || undefined}>
               {children(phase.deck)}
@@ -343,40 +361,7 @@ export function GameFrame({
   }
 
   if (phase.k === "over") {
-    const { f } = phase;
-    return (
-      <div className="ds-card fade" style={{ padding: 24, display: "grid", gap: 16 }}>
-        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "baseline" }}>
-          <div style={{ font: "800 var(--text-3xl)/1 var(--font-display)" }}>{f.score}</div>
-          <div style={{ color: "var(--ds-text-secondary)" }}>
-            {t("games.end.correct", { n: phase.correct, total: phase.total })}
-            {phase.best != null && <> · {phase.newBest ? <b style={{ color: "var(--ds-success)" }}>{t("games.end.newBest")}</b> : t("games.end.best", { n: phase.best })}</>}
-          </div>
-        </div>
-        {f.missed.length > 0 ? (
-          <div style={{ display: "grid", gap: 8 }}>
-            <div style={{ fontWeight: 700 }}>{t("games.end.learn", { n: f.missed.length })}</div>
-            <WordList cards={f.missed} />
-            <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("games.end.reviewNote")}</p>
-          </div>
-        ) : (
-          phase.total > 0 && <p style={{ margin: 0 }}>{t("games.end.perfect")}</p>
-        )}
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <button type="button" className="ds-btn ds-btn-lg" onClick={() => void start()} autoFocus>
-            <Icon name="refresh" size="md" /> {t("games.again")}
-          </button>
-          {withDeck && (
-            <button type="button" className="ds-btn ds-btn-lg ds-btn-outline" onClick={() => setPhase({ k: "setup" })}>
-              {t("games.changeDeck")}
-            </button>
-          )}
-          <Link href="/games" className="ds-btn ds-btn-lg ds-btn-outline">
-            <Icon name="back" size="md" /> {t("games.backToGames")}
-          </Link>
-        </div>
-      </div>
-    );
+    return <EndScreen phase={phase} reduced={reduced} withDeck={withDeck} onAgain={() => void start()} onDeck={() => setPhase({ k: "setup" })} />;
   }
 
   return (
@@ -415,4 +400,113 @@ export function useQuit(onQuit: () => void) {
     window.addEventListener("game:quit", h);
     return () => window.removeEventListener("game:quit", h);
   }, []);
+}
+
+/** "Combo x5!" for a moment at 3, 5, 10, 15... right in a row (static with reduced motion). */
+function ComboToast({ combo, reduced }: { combo: number; reduced: boolean }) {
+  const { t } = useI18n();
+  const show = comboMilestone(combo);
+  return (
+    <div className="game-combo-toast-slot" role="status">
+      {show && (
+        <span key={combo} className="game-combo-toast" data-reduced={reduced || undefined} data-hot={combo >= 10 || undefined}>
+          <Icon name="streak" size="md" /> {t("games.combo", { n: combo })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The score counting up from 0 (shown at once with reduced motion). */
+function useCountUp(target: number, reduced: boolean): number {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (reduced) return;
+    let id = 0;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const x = countUp(target, now - t0);
+      setV(x);
+      if (x < target) id = requestAnimationFrame(step);
+    };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [target, reduced]);
+  return reduced ? target : v;
+}
+
+const VERDICT: Record<Verdict, MessageKey> = { great: "games.end.great", good: "games.end.good", keep: "games.end.keep" };
+
+function EndScreen({
+  phase,
+  reduced,
+  withDeck,
+  onAgain,
+  onDeck,
+}: {
+  phase: Extract<Phase, { k: "over" }>;
+  reduced: boolean;
+  withDeck: boolean;
+  onAgain: () => void;
+  onDeck: () => void;
+}) {
+  const { t } = useI18n();
+  const { f } = phase;
+  const shown = useCountUp(f.score, reduced);
+  const acc = accuracy(f.answers);
+  return (
+    <div className="ds-card fade game-end" style={{ padding: 24, display: "grid", gap: 16 }}>
+      <div className="game-end-head">
+        <h2 style={{ margin: 0, font: "800 var(--text-xl)/1.2 var(--font-display)" }}>{phase.total > 0 ? t(VERDICT[verdict(f.answers)]) : t("games.end.none")}</h2>
+        <div className="game-end-score">
+          <span aria-hidden>{shown}</span>
+          <span className="game-sr">{t("games.end.score", { n: f.score })}</span>
+          {phase.newBest && (
+            <span className="game-end-best" data-reduced={reduced || undefined}>
+              {t("games.end.newBest")}
+            </span>
+          )}
+        </div>
+      </div>
+      <ul className="game-end-stats">
+        {phase.total > 0 && (
+          <li className="game-chip">
+            <Icon name="done" size="sm" /> {t("games.end.correct", { n: phase.correct, total: phase.total })} · {acc}%
+          </li>
+        )}
+        {phase.bestCombo > 1 && (
+          <li className="game-chip">
+            <Icon name="streak" size="sm" /> {t("games.end.bestCombo", { n: phase.bestCombo })}
+          </li>
+        )}
+        {phase.best != null && !phase.newBest && (
+          <li className="game-chip">
+            <Icon name="band" size="sm" /> {t("games.end.best", { n: phase.best })}
+          </li>
+        )}
+      </ul>
+      {f.missed.length > 0 ? (
+        <div style={{ display: "grid", gap: 8 }}>
+          <h3 style={{ margin: 0, fontWeight: 700, fontSize: "var(--text-base)" }}>{t("games.end.learn", { n: f.missed.length })}</h3>
+          <WordList cards={f.missed} />
+          <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("games.end.reviewNote")}</p>
+        </div>
+      ) : (
+        phase.total > 0 && <p style={{ margin: 0 }}>{t("games.end.perfect")}</p>
+      )}
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <button type="button" className="ds-btn ds-btn-lg" onClick={onAgain} autoFocus>
+          <Icon name="refresh" size="md" /> {t("games.again")}
+        </button>
+        {withDeck && (
+          <button type="button" className="ds-btn ds-btn-lg ds-btn-outline" onClick={onDeck}>
+            {t("games.changeDeck")}
+          </button>
+        )}
+        <Link href="/games" className="ds-btn ds-btn-lg ds-btn-outline">
+          <Icon name="back" size="md" /> {t("games.backToGames")}
+        </Link>
+      </div>
+    </div>
+  );
 }

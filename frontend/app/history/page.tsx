@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
-import { BoltMark } from "@/components/brand";
+import { EmptyState } from "@/components/empty-state";
+import { Loading, SkeletonRows } from "@/components/skeleton";
 import { fetchHistory, type HistoryItem } from "@/lib/pronunciation-api";
 import { scoreColor } from "@/lib/score-color";
 import { useI18n } from "@/lib/i18n";
@@ -56,32 +57,40 @@ export default function HistoryPage() {
               className={type === f ? "ds-btn ds-btn-sm" : "ds-btn ds-btn-outline ds-btn-sm"}
               aria-pressed={type === f}
             >
-              {f ? taskLabel(t, f) : t("history.all")} ({f ? (counts[f] ?? 0) : total})
+              {f ? taskLabel(t, f) : t("history.all")}
+              {q.data && ` (${f ? (counts[f] ?? 0) : total})`}
             </button>
           ))}
         </div>
 
-        <div className="ds-card" style={{ padding: "6px 22px" }}>
-          {q.isLoading && <div style={{ padding: "18px 0", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>}
-          {q.isError && <div style={{ padding: "18px 0", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("history.err.load")}</div>}
-          {q.data && attempts.length === 0 && (
-            <div style={{ padding: "28px 0", textAlign: "center", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-              <BoltMark size={40} />
-              <div className="ds-eyebrow" style={{ color: "var(--ds-bolt)", textTransform: "none", letterSpacing: 0 }}>{t("history.emptyJoke")}</div>
-              <span>{t("history.empty")}</span>
-              <Link href="/practice" className="ds-tap" style={{ color: "var(--ds-primary)", fontWeight: 600 }}>
-                {t("history.practiceNow")}
-              </Link>
-            </div>
+        <div className="ds-card" style={{ padding: "6px var(--ds-card-pad)" }}>
+          {q.isLoading && (
+            <Loading>
+              <SkeletonRows rows={4} />
+            </Loading>
           )}
+          {q.isError && <div role="alert" style={{ padding: "18px 0", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("history.err.load")}</div>}
+          {q.data && attempts.length === 0 && (
+            <EmptyState
+              eyebrow={t("history.emptyJoke")}
+              title={t("history.empty")}
+              action={
+                <Link href="/practice" className="ds-btn ds-btn-outline ds-btn-sm">
+                  <Icon name="record" />
+                  <span>{t("history.practiceNow")}</span>
+                </Link>
+              }
+            />
+          )}
+          <div className="ds-rows">
           {attempts.map((a) => (
             <Link
               key={a.id}
               href={`/history/${a.id}`}
-              style={{ display: "flex", gap: 16, alignItems: "center", padding: "14px 0", borderBottom: "1px solid var(--ds-border-subtle)", color: "inherit", textDecoration: "none" }}
+              style={{ display: "flex", gap: 16, alignItems: "center", padding: "14px 0", color: "inherit", textDecoration: "none" }}
             >
               <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
                   <span style={{ padding: "1px 8px", borderRadius: 99, background: "var(--ds-primary-50)", color: "var(--ds-primary)", fontWeight: 600 }}>
                     {taskLabel(t, a.taskType)}
                   </span>
@@ -99,6 +108,7 @@ export default function HistoryPage() {
               <Icon name="chevronRight" style={{ color: "var(--ds-text-muted)" }} />
             </Link>
           ))}
+          </div>
           {q.hasNextPage && (
             <div style={{ padding: "14px 0", textAlign: "center" }}>
               <button className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage}>

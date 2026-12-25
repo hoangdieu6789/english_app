@@ -37,6 +37,7 @@ import {
   Minus,
   Monitor,
   Moon,
+  Mouth,
   NotebookPen,
   Pause,
   PenLine,
@@ -53,6 +54,8 @@ import {
   Star,
   Sun,
   Sunrise,
+  Palette,
+  Contrast,
   Target,
   Timer,
   Trash2,
@@ -98,6 +101,7 @@ export const ICONS = {
   progress: ChartLine,
   games: Gamepad2,
   pairs: AudioLines,
+  mouth: Mouth, // mouth-shape guide (/sounds, "How to say it")
   mockTest: ClipboardCheck,
   more: Ellipsis,
   settings: Settings,
@@ -109,6 +113,8 @@ export const ICONS = {
   light: Sun,
   dark: Moon,
   sun: Sunrise,
+  palette: Palette,
+  contrast: Contrast,
   // navigation
   next: ArrowRight,
   back: ArrowLeft,

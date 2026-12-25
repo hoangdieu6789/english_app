@@ -7,6 +7,8 @@ import { DailyGoalPicker } from "@/components/daily-goal-picker";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { SampleVoicePicker } from "@/components/sample-voice-picker";
 import { ThemeSwitcher } from "@/components/theme-switcher";
+import { AccentPicker } from "@/components/accent-picker";
+import { Loading, Skeleton } from "@/components/skeleton";
 import { useI18n } from "@/lib/i18n";
 import { goalsQuery } from "@/lib/review-api";
 import { useSessionStore } from "@/lib/session-store";
@@ -17,10 +19,23 @@ const WIDTH = 760;
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="ds-card" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
-      <h2 style={{ margin: 0, font: "700 var(--text-base)/1.3 var(--font-display)" }}>{title}</h2>
+    <section className="ds-card ds-section">
+      <h2 className="ds-section-title">{title}</h2>
       {children}
     </section>
+  );
+}
+
+/** An e-mail address that may wrap after the "@" on a narrow screen, not in the middle of a word. */
+function Email({ email }: { email: string }) {
+  const at = email.indexOf("@");
+  if (at < 0) return <>{email}</>;
+  return (
+    <>
+      {email.slice(0, at)}
+      <wbr />
+      {email.slice(at)}
+    </>
   );
 }
 
@@ -32,10 +47,12 @@ export default function SettingsPage() {
 
   return (
     <AppShell width={WIDTH}>
-      <div className="fade" style={{ maxWidth: WIDTH, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="fade" style={{ maxWidth: WIDTH, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
         <Section title={t("settings.appearance.title")}>
+          <h3 className="ds-sub-title">{t("settings.mode.label")}</h3>
           <ThemeSwitcher />
-          <p style={{ margin: 0, fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("settings.appearance.hint")}</p>
+          <p className="ds-hint">{t("settings.appearance.hint")}</p>
+          <AccentPicker />
         </Section>
 
         <Section title={t("settings.language.title")}>
@@ -54,7 +71,11 @@ export default function SettingsPage() {
           {goals.data ? (
             <BandGoalForm goals={goals.data} />
           ) : (
-            <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>
+            <Loading style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <Skeleton w="45%" h={16} />
+              <Skeleton w={160} h={48} r="var(--ds-radius-lg)" />
+              <Skeleton w="90%" h={14} />
+            </Loading>
           )}
         </Section>
 
@@ -62,7 +83,9 @@ export default function SettingsPage() {
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("settings.account.email")}</div>
-              <div style={{ fontSize: "var(--text-sm)", fontWeight: 700, overflowWrap: "anywhere" }}>{email}</div>
+              <div style={{ fontSize: "var(--text-sm)", fontWeight: 700, overflowWrap: "anywhere" }}>
+                <Email email={email} />
+              </div>
             </div>
             <button type="button" className="ds-btn ds-btn-outline" onClick={logout}>
               <Icon name="logout" />

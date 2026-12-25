@@ -11,6 +11,7 @@
     "test:theme": "node --experimental-strip-types --no-warnings --test scripts/theme.test.mjs",
     "test:progress": "node --experimental-strip-types --no-warnings --test scripts/progress-range.test.mjs",
     "test:games": "node --experimental-strip-types --no-warnings --test scripts/games.test.mjs",
+    "test:games-feel": "node --experimental-strip-types --no-warnings --test scripts/games-feel.test.mjs",
     "test:dictation": "node --experimental-strip-types --no-warnings --test scripts/dictation.test.mjs",
     "test:audio": "node --experimental-strip-types --no-warnings --test scripts/audio-resample.test.mjs scripts/audio-gain.test.mjs scripts/clip-slot.test.mjs scripts/mic-stream.test.mjs",
     "test:chunking": "node --experimental-strip-types --no-warnings --test scripts/chunking.test.mjs",
@@ -22,7 +23,9 @@
     "test:week": "node --experimental-strip-types --no-warnings --test scripts/week.test.mjs",
     "test:sample-voice": "node --experimental-strip-types --no-warnings --test scripts/sample-voice.test.mjs",
     "test:pitch": "node --experimental-strip-types --no-warnings --test scripts/pitch.test.mjs",
-    "test:mock-test": "node --experimental-strip-types --no-warnings --test scripts/mock-test.test.mjs scripts/wav-split.test.mjs"
+    "test:mouth": "node --experimental-strip-types --no-warnings --test scripts/mouth-shapes.test.mjs",
+    "test:mock-test": "node --experimental-strip-types --no-warnings --test scripts/mock-test.test.mjs scripts/wav-split.test.mjs",
+    "test:turn-taking": "node --experimental-strip-types --no-warnings --test scripts/turn-taking.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",

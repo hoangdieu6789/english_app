@@ -9,6 +9,7 @@ import { progressQuery, type ProgressSummary } from "@/lib/progress-api";
 import { chartRange, localToday } from "@/lib/progress-range";
 import { scoreColor } from "@/lib/score-color";
 import { IconTile, type IconName, type IconTone } from "@/components/icon";
+import { Loading, SkeletonCard } from "@/components/skeleton";
 
 // All numbers come from the learner's own attempts (GET /api/progress/summary).
 
@@ -118,9 +119,24 @@ export default function ProgressPage() {
   if (!p) {
     return (
       <AppShell>
-        <div style={{ maxWidth: 1120, margin: "0 auto", fontSize: "var(--text-sm)", color: isError ? "var(--ds-danger)" : "var(--ds-text-muted)" }}>
-          {isError ? t("progress.loadFailed", { error: error.message }) : t("progress.loading")}
-        </div>
+        {isError ? (
+          <div role="alert" style={{ maxWidth: 1120, margin: "0 auto", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
+            {t("progress.loadFailed", { error: error.message })}
+          </div>
+        ) : (
+          <Loading label={t("progress.loading")} style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+            <div className="dash-stats" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
+              {[0, 1, 2, 3].map((i) => (
+                <SkeletonCard key={i} lines={2} height={150} />
+              ))}
+            </div>
+            <SkeletonCard lines={5} height={300} />
+            <div className="dash-cards">
+              <SkeletonCard lines={4} height={280} />
+              <SkeletonCard lines={4} height={280} />
+            </div>
+          </Loading>
+        )}
       </AppShell>
     );
   }

@@ -12,6 +12,7 @@ import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
 import { ShadowCompare } from "@/components/shadow-compare";
 import { WordTips } from "@/components/word-tips";
+import { SoundHelpButton } from "@/components/sound-help-button";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
 import { submitPronunciationAttempt, resolveAudioUrl, type PronunciationAttempt } from "@/lib/pronunciation-api";
@@ -21,10 +22,14 @@ import { prefetchNatural, speakNatural } from "@/lib/text-to-speech";
 import { useSessionStore } from "@/lib/session-store";
 import { splitForTts } from "@/lib/voice-pick";
 import { getLang, translate, useI18n, type MessageKey } from "@/lib/i18n";
+import { Loading, Skeleton } from "@/components/skeleton";
 import { Icon, IconTile } from "@/components/icon";
 
 type RecState = "idle" | "recording" | "processing" | "result" | "error";
 type Mode = "shadowing" | IeltsPart;
+
+// Sounds scored below this (the red band, lib/score-color.ts) get a "How to say it" button.
+const WEAK_SOUND = 70;
 
 const MODES: { id: Mode; label: MessageKey }[] = [
   { id: "shadowing", label: "common.task.shadowing" },
@@ -193,6 +198,8 @@ export default function PracticePage() {
       color: scoreColor(p.score),
     })) ?? [];
 
+  const anyWeak = phonemes.some((p) => p.score < WEAK_SOUND);
+
   const segBtnBase: React.CSSProperties = {
     border: "none",
     cursor: "pointer",
@@ -255,13 +262,15 @@ export default function PracticePage() {
           </>
         ) : (
           <>
-            <div className="ds-card" style={{ padding: 26 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", columnGap: 12, rowGap: 4, marginBottom: 14 }}>
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 4, minWidth: 0 }}>
                   <span
                     style={{
                       display: "inline-flex",
                       alignItems: "center",
+                      gap: 4,
+                      whiteSpace: "nowrap",
                       fontSize: "var(--text-xs)",
                       fontWeight: 600,
                       padding: "3px 10px",
@@ -283,10 +292,17 @@ export default function PracticePage() {
 
               <div style={{ textAlign: "center", padding: "8px 0 4px" }}>
                 {sentenceLoading && (
-                  <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", padding: "20px 0" }}>
-                    <Icon name="loading" spin style={{ marginRight: 8 }} />
-                    {t("practice.generating")}
-                  </div>
+                  // The sentence's shape while the AI writes it (screen readers hear "Writing a sentence").
+                  <Loading label={t("practice.generating")} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "8px 0 12px" }}>
+                    <Skeleton w={220} h={14} />
+                    <Skeleton w="min(560px, 92%)" h={34} r="var(--ds-radius-md)" />
+                    <Skeleton w="min(420px, 70%)" h={34} r="var(--ds-radius-md)" />
+                    <Skeleton w={180} h={16} />
+                    <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                      <Skeleton w={96} h={44} r="var(--ds-radius-lg)" />
+                      <Skeleton w={140} h={44} r="var(--ds-radius-lg)" />
+                    </div>
+                  </Loading>
                 )}
                 {sentenceError && (
                   <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)", padding: "20px 0" }}>{sentenceError}</div>
@@ -305,7 +321,7 @@ export default function PracticePage() {
                             <Icon name="listen" />
                             <span>{t("common.listenSample")}</span>
                           </button>
-                          <button onClick={() => void speakNatural(sentence.text, { slow: true })} className="ds-btn ds-btn-text ds-btn-sm">
+                          <button onClick={() => void speakNatural(sentence.text, { slow: true })} className="ds-btn ds-btn-outline ds-btn-sm">
                             <Icon name="listen" />
                             <span>{t("common.listenSlow")}</span>
                           </button>
@@ -482,6 +498,8 @@ export default function PracticePage() {
                               <div style={{ height: "100%", borderRadius: 99, background: p.color, width: `${p.score}%` }} />
                             </div>
                             <span style={{ fontSize: "var(--text-xs)", fontWeight: 600, width: 30, textAlign: "right", color: p.color }}>{p.score}</span>
+                            {/* a fixed slot, so every bar keeps the same length */}
+                            {anyWeak && <span style={{ width: 44, flex: "none", display: "inline-flex" }}>{p.score < WEAK_SOUND && <SoundHelpButton phoneme={p.sym} compact />}</span>}
                           </div>
                         ))}
                       </div>
@@ -578,7 +596,10 @@ export default function PracticePage() {
                             }}
                           >
                             <span style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{p.sym}</span>
-                            <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: p.color }}>{p.score}</span>
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                              <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: p.color }}>{p.score}</span>
+                              {p.score < WEAK_SOUND && <SoundHelpButton phoneme={p.sym} compact />}
+                            </span>
                           </div>
                         ))}
                       </div>
