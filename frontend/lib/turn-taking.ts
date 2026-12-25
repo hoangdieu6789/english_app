@@ -79,6 +79,8 @@ const ROOM_PERCENTILE = 0.05;
 const ROOM_WINDOW_SECONDS = 10;
 // After the start the room rises only on a jump this big (see push()).
 const ROOM_JUMP = 1.5;
+// The floor for ROOM_JUMP ignores this much audio after the mic went live (a mic fading in).
+const FLOOR_SKIP_SECONDS = 0.5;
 const START_GAP_SECONDS = 0.35;
 const DIGITAL_SILENCE = 1e-6; // a mic that is still starting, not the room
 const EPS = 1e-6;
@@ -121,6 +123,8 @@ export class TurnDetector {
   private room: number | null = null;
   // Lowest room since the turn started (the base for ROOM_JUMP).
   private floorRoom: number | null = null;
+  // When the first live block began (s since the mic opened).
+  private firstLive = Infinity;
   // Index of the first block of the run that started the turn (null before; never unset).
   private startIndex: number | null = null;
   // The first block of the answer (startIndex or a little before it).
@@ -169,9 +173,10 @@ export class TurnDetector {
     return this.state;
   }
 
-  /** Room level: a low percentile of the live blocks of the last ROOM_WINDOW_SECONDS. */
-  private roomEstimate(): number | null {
-    const from = this.elapsed - ROOM_WINDOW_SECONDS - EPS;
+  /** Room level: a low percentile of the live blocks of the last ROOM_WINDOW_SECONDS (and, with
+   * `skip`, not from the first `skip` seconds after the first live block). */
+  private roomEstimate(skip = 0): number | null {
+    const from = Math.max(this.elapsed - ROOM_WINDOW_SECONDS - EPS, skip > 0 ? this.firstLive + skip - EPS : -Infinity);
     const levels: number[] = [];
     for (let i = this.blocks.length - 1; i >= 0 && this.blocks[i].start >= from; i--) {
       if (this.blocks[i].live) levels.push(this.blocks[i].rms);
@@ -245,6 +250,7 @@ export class TurnDetector {
     if (this.endReason) return this.state;
     const level = Number.isFinite(rms) && rms > 0 ? rms : 0;
     const live = level > DIGITAL_SILENCE;
+    if (live && this.firstLive === Infinity) this.firstLive = this.elapsed;
     this.blocks.push({ rms: level, seconds, start: this.elapsed, live });
     this.elapsed += seconds;
 
@@ -258,7 +264,13 @@ export class TurnDetector {
       // The jump is measured from the lowest room since the start, not from the current room: a
       // fan's noise enters the window in steps, and after a first partial step the rest would be
       // under 1.5x of the raised room, leaving it stuck under the noise (turn held to 55 s).
-      if (this.startIndex != null) this.floorRoom = Math.min(this.floorRoom ?? estimate, room ?? estimate, estimate);
+      // The floor skips the first FLOOR_SKIP_SECONDS after the mic went live: a mic fading in
+      // leaves a few very low blocks there, and a floor stuck at that level would let the room
+      // creep up with the learner's own soft speech again (long answers cut).
+      if (this.startIndex != null) {
+        const e2 = this.roomEstimate(FLOOR_SKIP_SECONDS) ?? estimate;
+        this.floorRoom = Math.min(this.floorRoom ?? e2, e2);
+      }
       const floor = this.floorRoom;
       if (room == null || this.startIndex == null || floor == null || estimate <= room || estimate >= floor * ROOM_JUMP) this.room = estimate;
     }

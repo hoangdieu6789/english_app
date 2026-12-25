@@ -390,3 +390,24 @@ test("a fan that switches on at the end of the answer (noise entering the room i
   assert.equal(r.end, "silence", `ended as ${r.end} at ${r.at?.toFixed(2)} s`);
   assert.ok(r.at < n.length * BLOCK + 25, `ended at ${r.at?.toFixed(2)} s`);
 });
+
+test("a mic that fades in does not lock the room floor low (long soft answer not cut)", () => {
+  // Found by review: the first 4 live blocks fading in (0.02/0.05/0.2/0.5) set the lowest room
+  // since the start; every later rise then counted as a jump and the room crept with speech.
+  let seed = 14;
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const order = [...REAL.slice(2), ...REAL.slice(0, 2)];
+  const body = [];
+  for (let k = 0; body.length < Math.round(20 / BLOCK); k++) {
+    const env = order[k % order.length].n;
+    body.push(...env.filter((v) => v >= 0.1));
+  }
+  body.length = Math.round(20 / BLOCK);
+  const n = [...body, ...new Array(Math.round(10 / BLOCK)).fill(0)];
+  const fade = [0.02, 0.05, 0.2, 0.5];
+  const levels = n.map((v, i) => Math.hypot(v * 0.0015, 0.0003 * (0.7 + 0.6 * rand())) * (fade[i] ?? 1));
+  const speechEnd = body.length * BLOCK;
+  const r = run(levels);
+  assert.equal(r.end, "silence");
+  assert.ok(r.at >= speechEnd + SILENCE - BLOCK, `ended at ${r.at?.toFixed(2)} s, speech until ${speechEnd.toFixed(2)} s`);
+});
