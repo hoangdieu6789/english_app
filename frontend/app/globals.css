@@ -156,6 +156,23 @@
   --ds-ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ds-dur: 180ms;
 
+  /* 3D depth (home): tilt cards, hero parallax, 3D goal ring, extruded numbers.
+     docs/design-system.md "3D depth". Accent-aware: mixed from --ds-primary, so every palette works. */
+  --ds-lift: 2px; /* hovered / focused card rises, its edge grows by the same amount */
+  --ds-press: 3px; /* a pressed link card sinks, its edge shrinks */
+  --ds-tilt-glare: color-mix(in srgb, var(--ds-primary) 12%, transparent);
+  --ds-lift-shadow: 0 12px 20px -14px color-mix(in srgb, var(--ds-primary-edge) 45%, transparent);
+  --ds-ring-track: color-mix(in srgb, var(--ds-hero-text) 11%, var(--ds-surface-subtle));
+  --ds-ring-track-edge: color-mix(in srgb, var(--ds-hero-text) 24%, var(--ds-surface-subtle));
+  --ds-ring-edge: color-mix(in srgb, var(--ds-bolt-fill) 50%, var(--ds-bolt));
+  /* Scene layers sit under hero text: check-ui checks the text on all of them stacked. */
+  --ds-scene-glow-a: color-mix(in srgb, var(--ds-primary) 7%, transparent);
+  --ds-scene-glow-b: color-mix(in srgb, var(--ds-bolt-fill) 10%, transparent);
+  --ds-scene-wave-a: color-mix(in srgb, var(--ds-primary) 3%, transparent);
+  --ds-scene-wave-b: color-mix(in srgb, var(--ds-primary) 5%, transparent);
+  --ds-scene-spark: color-mix(in srgb, var(--ds-bolt-fill) 65%, var(--ds-bolt));
+  --ds-scene-dot: color-mix(in srgb, var(--ds-primary) 35%, transparent);
+
   /* Spacing scale (4px steps). Cards use --ds-card-pad (smaller on phones). */
   --ds-space-1: 4px;
   --ds-space-2: 8px;
@@ -240,6 +257,12 @@
   --ds-shadow-md: 0 6px 14px rgba(0, 0, 0, 0.4);
   --ds-shadow-lg: 0 12px 24px rgba(0, 0, 0, 0.45);
   --ds-shadow-xl: 0 20px 36px rgba(0, 0, 0, 0.5);
+
+  --ds-tilt-glare: color-mix(in srgb, var(--ds-primary) 16%, transparent);
+  --ds-lift-shadow: 0 16px 26px -12px rgba(0, 0, 0, 0.6);
+  --ds-ring-edge: color-mix(in srgb, var(--ds-bolt-fill) 48%, #000000);
+  --ds-scene-glow-b: color-mix(in srgb, var(--ds-bolt-fill) 5%, transparent);
+  --ds-scene-spark: var(--ds-bolt-fill);
 }
 
 /*
@@ -1010,6 +1033,329 @@ a:hover {
 .dash-hero-ring svg {
   width: 100%;
   height: 100%;
+}
+
+/* ---- 3D depth (home; docs/design-system.md "3D depth") ----
+   Only decoration moves: transforms and opacity, never layout, never text. Reduced motion and
+   high contrast: everything still (rules at the end of this block). */
+
+/* Tilt card (components/tilt-card.tsx). The card keeps its box; its look moves to .tilt-plate,
+   which rotates behind the content. */
+.ds-card.tilt-card,
+.dark .ds-card.tilt-card {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  transition: transform var(--ds-dur) var(--ds-ease);
+}
+.tilt-plate {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  box-shadow: 0 var(--ds-depth) 0 var(--ds-card-edge);
+  overflow: hidden;
+  pointer-events: none;
+  transition: transform 420ms var(--ds-ease), box-shadow var(--ds-dur) var(--ds-ease);
+}
+.dark .tilt-plate {
+  box-shadow: 0 var(--ds-depth) 0 var(--ds-card-edge), var(--ds-shadow-sm);
+}
+.tilt-glare {
+  position: absolute;
+  left: -50%;
+  top: -50%;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(circle 240px at 50% 50%, var(--ds-tilt-glare), transparent);
+  opacity: 0;
+  transition: opacity 300ms var(--ds-ease), transform 420ms var(--ds-ease);
+}
+.tilt-card[data-tilt="on"],
+.tilt-card:focus-visible,
+.tilt-card:has(:focus-visible) {
+  transform: translateY(calc(var(--ds-lift) * -1));
+}
+.tilt-card[data-tilt="on"] > .tilt-plate,
+.tilt-card:focus-visible > .tilt-plate,
+.tilt-card:has(:focus-visible) > .tilt-plate {
+  box-shadow: 0 calc(var(--ds-depth) + var(--ds-lift)) 0 var(--ds-card-edge), var(--ds-lift-shadow);
+}
+.tilt-card[data-tilt="on"] > .tilt-plate {
+  will-change: transform; /* only while the mouse is on it */
+  transition: transform 120ms linear, box-shadow var(--ds-dur) var(--ds-ease);
+}
+.tilt-card[data-tilt="on"] .tilt-glare {
+  opacity: 1;
+  transition: opacity 300ms var(--ds-ease), transform 120ms linear;
+}
+/* A card that is a link presses down like a button. */
+.tilt-card-press:active {
+  transform: translateY(var(--ds-press));
+}
+.tilt-card-press:active > .tilt-plate {
+  box-shadow: 0 calc(var(--ds-depth) - var(--ds-press)) 0 var(--ds-card-edge);
+}
+/* Touch: no tilt, a gentler press (components/tilt-card.tsx sets data-press). */
+.tilt-card-press[data-press] {
+  transform: translateY(2px);
+}
+.tilt-card-press[data-press] > .tilt-plate {
+  box-shadow: 0 calc(var(--ds-depth) - 2px) 0 var(--ds-card-edge);
+}
+@media (hover: none) {
+  .tilt-card-press:active {
+    transform: translateY(2px);
+  }
+  .tilt-card-press:active > .tilt-plate {
+    box-shadow: 0 calc(var(--ds-depth) - 2px) 0 var(--ds-card-edge);
+  }
+}
+
+/* Hero scene (components/parallax-hero.tsx): layers behind the text, back to front. */
+.parallax-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.ph-scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.ph-layer {
+  position: absolute;
+  transition: transform 700ms var(--ds-ease);
+}
+.parallax-hero[data-parallax="pointer"] :is(.ph-layer, .g3d-tilt) {
+  transition-duration: 200ms;
+}
+.parallax-hero[data-parallax="orient"] :is(.ph-layer, .g3d-tilt) {
+  transition-duration: 360ms;
+}
+.ph-glow {
+  inset: -20px;
+  background:
+    radial-gradient(ellipse 46% 80% at 84% 18%, var(--ds-scene-glow-a), transparent),
+    radial-gradient(ellipse 40% 70% at 6% 108%, var(--ds-scene-glow-b), transparent);
+}
+.ph-waves {
+  left: -20px;
+  right: -20px;
+  bottom: -14px;
+  height: 58%;
+}
+.ph-near {
+  top: 4px;
+  right: 6px;
+  width: min(44%, 400px);
+  height: 88%;
+}
+.ph-layer svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ph-wave-a {
+  fill: var(--ds-scene-wave-a);
+}
+.ph-wave-b {
+  fill: var(--ds-scene-wave-b);
+}
+.ph-spark {
+  fill: var(--ds-scene-spark);
+}
+.ph-spark-soft {
+  opacity: 0.55;
+}
+.ph-dot {
+  fill: var(--ds-scene-dot);
+}
+
+/* 3D goal ring (components/goal-ring-3d.tsx): stacked SVG copies make a thick ring on a coin.
+   The count is a flat layer on top (sharp text). */
+.g3d {
+  position: absolute;
+  inset: 0;
+  perspective: 520px;
+}
+.g3d-rest,
+.g3d-tilt,
+.g3d-spin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.g3d-rest {
+  transform: rotateX(14deg) rotateY(-20deg); /* resting pose: shows the ring's thickness */
+}
+.g3d-tilt {
+  transition: transform 700ms var(--ds-ease);
+}
+.g3d-face {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.g3d-track {
+  stroke: var(--ds-ring-track);
+}
+.g3d-edge .g3d-track {
+  stroke: var(--ds-ring-track-edge);
+}
+.g3d-arc {
+  stroke: var(--ds-bolt-fill);
+  animation: g3d-fill 900ms var(--ds-ease) 120ms both;
+  transition: stroke-dashoffset 800ms var(--ds-ease);
+}
+.g3d-edge .g3d-arc {
+  stroke: var(--ds-ring-edge);
+}
+.g3d-coin {
+  position: absolute;
+  inset: 9%;
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  transform: translateZ(-6px);
+}
+.g3d.is-done .g3d-coin {
+  background: color-mix(in srgb, var(--ds-bolt-fill) 22%, var(--ds-surface));
+  border-color: var(--ds-ring-edge);
+}
+.g3d-label {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.dash-ring-label {
+  font-size: var(--text-xs);
+  color: var(--ds-hero-text-muted);
+}
+.g3d-spin.is-spinning {
+  animation: g3d-spin 1300ms var(--ds-ease) both;
+}
+.g3d-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.g3d-burst span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px;
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-scene-spark);
+  opacity: 0;
+}
+.g3d-spin.is-spinning + .g3d-burst span {
+  animation: g3d-burst 900ms var(--ds-ease) 380ms both;
+}
+@keyframes g3d-fill {
+  from {
+    stroke-dashoffset: var(--g3d-c);
+  }
+}
+@keyframes g3d-spin {
+  0% { transform: rotateY(0deg); }
+  70% { transform: rotateY(375deg); }
+  100% { transform: rotateY(360deg); }
+}
+@keyframes g3d-burst {
+  0% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--ring) * -0.36)) scale(1); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--ring) * -0.66)) scale(0.4); }
+}
+
+/* Extruded numbers and stat icons: stacked solid shadows in the tile's tone (no blur). */
+.ds-num-3d {
+  text-shadow:
+    0 1px 0 color-mix(in srgb, var(--tone, currentColor) 24%, var(--ds-surface)),
+    0 2px 0 color-mix(in srgb, var(--tone, currentColor) 24%, var(--ds-surface));
+}
+.ds-tile-3d {
+  display: inline-flex;
+  flex: none;
+}
+.ds-tile-3d > span {
+  box-shadow:
+    0 3px 0 color-mix(in srgb, var(--tone, var(--ds-primary)) 30%, var(--ds-surface)),
+    inset 0 1px 0 color-mix(in srgb, var(--ds-surface) 70%, transparent);
+}
+
+/* High contrast: flat, with strong outlines instead of light and shadow. */
+:root[data-contrast="high"] .tilt-card {
+  transform: none !important;
+}
+:root[data-contrast="high"] .tilt-glare,
+:root[data-contrast="high"] .ph-scene,
+:root[data-contrast="high"] .g3d-edge,
+:root[data-contrast="high"] .g3d-burst {
+  display: none;
+}
+:root[data-contrast="high"] .tilt-plate {
+  transform: none !important;
+  box-shadow: 0 var(--ds-depth) 0 var(--ds-card-edge);
+}
+:root[data-contrast="high"] .tilt-card:is(:hover, :focus-visible, :has(:focus-visible)) > .tilt-plate {
+  box-shadow: 0 0 0 2px var(--ds-border-strong), 0 var(--ds-depth) 0 var(--ds-card-edge);
+}
+:root[data-contrast="high"] :is(.g3d-rest, .g3d-tilt, .g3d-spin) {
+  transform: none !important;
+  animation: none !important;
+}
+:root[data-contrast="high"] .g3d-track {
+  stroke: var(--ds-border);
+}
+:root[data-contrast="high"] .g3d-coin {
+  border: 2px solid var(--ds-border-strong);
+}
+:root[data-contrast="high"] .ds-num-3d {
+  text-shadow: none;
+}
+:root[data-contrast="high"] .ds-tile-3d > span {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+/* Reduced motion: static depth only (the ring keeps its resting pose; nothing follows the
+   pointer, nothing spins or fills). */
+@media (prefers-reduced-motion: reduce) {
+  .tilt-card,
+  .tilt-plate,
+  .tilt-glare,
+  .ph-layer,
+  .g3d-tilt {
+    transform: none !important;
+  }
+  .g3d-spin {
+    animation: none !important;
+  }
+  .g3d-arc {
+    animation: none;
+  }
+  .g3d-burst {
+    display: none;
+  }
+}
+@media (max-width: 899px) {
+  .ph-near {
+    width: 62%;
+    height: 62%;
+  }
+  .ph-wide {
+    display: none;
+  }
 }
 .dash-hero-title {
   font: 700 var(--text-2xl) / 1.25 var(--font-display);

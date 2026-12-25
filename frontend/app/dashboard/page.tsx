@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
-import { GoalRing } from "@/components/charts/progress-ring";
 import { Sparkline } from "@/components/charts/sparkline";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { progressQuery, weekCompareQuery, type ProgressSummary } from "@/lib/progress-api";
@@ -17,6 +16,9 @@ import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon, IconTile, type IconName, type IconTone } from "@/components/icon";
 import { EmptyState } from "@/components/empty-state";
 import { Loading, Skeleton, SkeletonCard } from "@/components/skeleton";
+import { TiltCard } from "@/components/tilt-card";
+import { ParallaxHero } from "@/components/parallax-hero";
+import { GoalRing3D } from "@/components/goal-ring-3d";
 
 // Everything here comes from the learner's own attempts (GET /api/progress/summary and
 // /api/progress/week); the daily goal comes from GET /api/auth/me (lib/daily-goal.ts).
@@ -53,27 +55,23 @@ function thisMonday(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+// A stat tile: a tilt card with an extruded icon and number in the tile's tone.
 function StatTile({ icon, tone, label, value, note, href }: { icon: IconName; tone: IconTone; label: string; value: string; note: string; href?: string }) {
-  const body = (
-    <>
-      <IconTile name={icon} tone={tone} />
+  return (
+    <TiltCard
+      href={href}
+      style={{ padding: "16px 18px", display: "flex", alignItems: "center", gap: 14, height: "100%", ["--tone" as string]: `var(--ds-${tone})` }}
+    >
+      <span className="ds-tile-3d">
+        <IconTile name={icon} tone={tone} />
+      </span>
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
         <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{label}</span>
-        <span style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{value}</span>
+        <span className="ds-num-3d" style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{value}</span>
         <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{note}</span>
       </span>
       {href && <Icon name="chevronRight" style={{ color: "var(--ds-text-muted)" }} />}
-    </>
-  );
-  const style = { padding: "16px 18px", display: "flex", alignItems: "center", gap: 14, height: "100%" } as const;
-  return href ? (
-    <Link href={href} className="ds-card" style={{ ...style, color: "inherit" }}>
-      {body}
-    </Link>
-  ) : (
-    <div className="ds-card" style={style}>
-      {body}
-    </div>
+    </TiltCard>
   );
 }
 
@@ -93,7 +91,7 @@ function AccuracyTrend({ p }: { p: ProgressSummary }) {
   }
 
   return (
-    <section className="ds-card ds-section" aria-labelledby="dash-trend-title" style={{ gap: 6 }}>
+    <TiltCard as="section" className="ds-section" aria-labelledby="dash-trend-title" style={{ gap: 6 }}>
       <div className="ds-section-head">
         <h2 id="dash-trend-title" className="ds-section-title">{t("dashboard.trend.title")}</h2>
         <Link href="/progress" className="ds-tap" style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
@@ -108,14 +106,14 @@ function AccuracyTrend({ p }: { p: ProgressSummary }) {
       {weeks.length >= 2 && <Sparkline data={weeks.map((w) => w.accuracy)} />}
       <div style={{ display: "flex", gap: 20, marginTop: 8 }}>
         <div>
-          <div style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: current ? scoreColor(current.accuracy) : undefined }}>
+          <div className="ds-num-3d" style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: current ? scoreColor(current.accuracy) : undefined }}>
             {current ? Math.round(current.accuracy) : "—"}
           </div>
           <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("dashboard.trend.thisWeek")}</div>
         </div>
         {delta != null && prev && (
           <div>
-            <div style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: delta >= 0 ? "var(--ds-success)" : "var(--ds-danger)" }}>
+            <div className="ds-num-3d" style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: delta >= 0 ? "var(--ds-success)" : "var(--ds-danger)" }}>
               {delta >= 0 ? "+" : ""}
               {Math.round(delta)}
             </div>
@@ -125,7 +123,7 @@ function AccuracyTrend({ p }: { p: ProgressSummary }) {
       </div>
       </>
       )}
-    </section>
+    </TiltCard>
   );
 }
 
@@ -151,7 +149,7 @@ function WeekCard({ w }: { w: WeekCompare }) {
   const { t } = useI18n();
   const rows = weekRows(w);
   return (
-    <section className="ds-card" style={{ padding: "var(--ds-card-pad)" }} aria-labelledby="dash-week-title">
+    <TiltCard as="section" style={{ padding: "var(--ds-card-pad)" }} aria-labelledby="dash-week-title">
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
         <Icon name="week" size="md" style={{ color: "var(--ds-primary)" }} />
         <h2 id="dash-week-title" style={{ margin: 0, font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("dashboard.week.title")}</h2>
@@ -167,7 +165,7 @@ function WeekCard({ w }: { w: WeekCompare }) {
             return (
               <div key={r.metric} style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                 <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t(WEEK_LABEL[r.metric])}</span>
-                <span style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{weekValue(r, r.value, t)}</span>
+                <span className="ds-num-3d" style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{weekValue(r, r.value, t)}</span>
                 <span style={{ display: "inline-flex", alignItems: "flex-start", gap: 4, fontSize: "var(--text-xs)", lineHeight: 1.5, color: "var(--ds-text-secondary)" }}>
                   {icon && <Icon name={icon} style={{ color: r.trend === "up" ? "var(--ds-primary)" : "var(--ds-text-muted)", flex: "none", marginTop: 1 }} />}
                   <span>{t(label.key as MessageKey, label.params)}</span>
@@ -180,7 +178,7 @@ function WeekCard({ w }: { w: WeekCompare }) {
           })}
         </div>
       )}
-    </section>
+    </TiltCard>
   );
 }
 
@@ -246,12 +244,12 @@ export default function DashboardPage() {
   }
 
   const done = p.attemptsToday;
-  const { pct: goalPct, left } = goalProgress(done, goal);
+  const { left } = goalProgress(done, goal);
 
   return (
     <AppShell>
       <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
-        <section className="dash-hero" aria-label={t("dashboard.hero.today")}>
+        <ParallaxHero aria-label={t("dashboard.hero.today")}>
           <div className="dash-hero-text">
             <div className="ds-eyebrow" style={{ color: "var(--ds-hero-text-muted)" }}>{t(greeting(new Date().getHours()))}</div>
             <h2 className="dash-hero-title">{left === 0 ? t("dashboard.hero.goalReached") : t("dashboard.hero.ready")}</h2>
@@ -282,19 +280,9 @@ export default function DashboardPage() {
             </button>
           </div>
           <div className="dash-hero-ring">
-            <GoalRing pct={goalPct} />
-            <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center" }}>
-              <div>
-                <div className="dash-ring-value">
-                  {done}/{goal}
-                </div>
-                <div className="dash-ring-label" style={{ fontSize: "var(--text-xs)", color: "var(--ds-hero-text-muted)" }}>
-                  {t("dashboard.hero.today")}
-                </div>
-              </div>
-            </div>
+            <GoalRing3D done={done} goal={goal} label={t("dashboard.hero.today")} ariaLabel={t("dashboard.hero.ringLabel", { done, goal })} />
           </div>
-        </section>
+        </ParallaxHero>
 
         <div className="dash-stats">
           <StatTile
@@ -324,7 +312,7 @@ export default function DashboardPage() {
         {week.data ? <WeekCard w={week.data} /> : week.isLoading ? <Loading><SkeletonCard lines={3} height={190} /></Loading> : null}
 
         <div className="dash-cards">
-          <section className="ds-card ds-section" aria-labelledby="dash-weak-title" style={{ gap: 6 }}>
+          <TiltCard as="section" className="ds-section" aria-labelledby="dash-weak-title" style={{ gap: 6 }}>
             <div className="ds-section-head">
               <h2 id="dash-weak-title" className="ds-section-title">{t("dashboard.weak.title")}</h2>
               <Link href="/practice" className="ds-tap" style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
@@ -379,7 +367,7 @@ export default function DashboardPage() {
                 }
               />
             )}
-          </section>
+          </TiltCard>
 
           <AccuracyTrend p={p} />
         </div>

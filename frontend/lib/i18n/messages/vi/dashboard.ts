@@ -26,6 +26,7 @@ export const dashboard = {
   "dashboard.hero.leftAfter": " để đạt mục tiêu {goal} bài — nói to, sai cũng không sao cả.",
   "dashboard.hero.start": "Bắt đầu luyện nói",
   "dashboard.hero.today": "bài hôm nay",
+  "dashboard.hero.ringLabel": "Hôm nay đã nói {done}/{goal} bài",
   "dashboard.stat.review": "Thẻ cần ôn hôm nay",
   "dashboard.stat.reviewNote": "từ mới và từ nói sai",
   "dashboard.stat.speakTime": "Thời gian nói hôm nay",
