@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { ChunkedText } from "@/components/chunked-text";
@@ -9,17 +10,18 @@ import { Waveform } from "@/components/charts/waveform";
 import { IeltsPractice } from "@/components/ielts-practice";
 import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
+import { ShadowCompare } from "@/components/shadow-compare";
 import { WordTips } from "@/components/word-tips";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
 import { submitPronunciationAttempt, resolveAudioUrl, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { WavRecorder } from "@/lib/wav-recorder";
 import { scoreColor, scoreColorSoft } from "@/lib/score-color";
-import { speakNatural } from "@/lib/text-to-speech";
-import { prefetchTts } from "@/lib/listening-api";
+import { prefetchNatural, speakNatural } from "@/lib/text-to-speech";
+import { useSessionStore } from "@/lib/session-store";
 import { splitForTts } from "@/lib/voice-pick";
 import { getLang, translate, useI18n, type MessageKey } from "@/lib/i18n";
-import { Icon } from "@/components/icon";
+import { Icon, IconTile } from "@/components/icon";
 
 type RecState = "idle" | "recording" | "processing" | "result" | "error";
 type Mode = "shadowing" | IeltsPart;
@@ -43,16 +45,45 @@ export default function PracticePage() {
   const [layout, setLayout] = useState<"A" | "B">("A");
   const [result, setResult] = useState<PronunciationAttempt | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The WAV that was graded and the sentence it was graded against, for "Compare with the
+  // sample" (played and measured in the browser). The text is the one sent for grading, not the
+  // sentence on screen, so the sample always matches the recording.
+  const [recording, setRecording] = useState<{ blob: Blob; url: string; text: string } | null>(null);
+  // The object URL also lives in a ref, so it is revoked when a new one replaces it and when the
+  // page unmounts (leaving Practice with a result on screen).
+  const recordingUrlRef = useRef<string | null>(null);
 
   const recorderRef = useRef<WavRecorder | null>(null);
+
+  // False after unmount: a take still being scored when the learner leaves must not make a new
+  // object URL (nothing would revoke it).
+  const mountedRef = useRef(true);
+  function keepRecording(next: { blob: Blob; text: string } | null) {
+    if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
+    const url = next && mountedRef.current ? URL.createObjectURL(next.blob) : null;
+    recordingUrlRef.current = url;
+    setRecording(next && url ? { ...next, url } : null);
+  }
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (recordingUrlRef.current) URL.revokeObjectURL(recordingUrlRef.current);
+      recordingUrlRef.current = null;
+    };
+  }, []);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
   // (the backend makes it once with Azure and caches it).
+  // In the learner's sample voice: a new voice in Settings loads the clips again.
+  // Only the normal speed: "Listen slowly" is its own Azure clip, and loading it too would double
+  // the Azure calls for every sentence (free tier: 20 a minute) for a button used less often.
   const sentenceText = sentence?.text;
+  const sampleVoice = useSessionStore((s) => s.user?.sampleVoice);
   useEffect(() => {
-    if (sentenceText) prefetchTts(splitForTts(sentenceText)); // the same pieces speakNatural plays
-  }, [sentenceText]);
+    if (sentenceText) prefetchNatural(splitForTts(sentenceText)); // the same pieces (and voice) speakNatural plays
+  }, [sentenceText, sampleVoice]);
 
   async function loadNextSentence() {
     setSentenceLoading(true);
@@ -107,9 +138,11 @@ export default function PracticePage() {
     if (!recorder || !sentence) return;
 
     setRec("processing");
+    const gradedText = sentence.text;
     try {
       const wavBlob = recorder.stop();
-      const attempt = await submitPronunciationAttempt(wavBlob, sentence.text);
+      const attempt = await submitPronunciationAttempt(wavBlob, gradedText);
+      keepRecording({ blob: wavBlob, text: gradedText });
       setResult(attempt);
       setRec("result");
       queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
@@ -130,6 +163,7 @@ export default function PracticePage() {
     setRec("idle");
     setRecSecs(0);
     setResult(null);
+    keepRecording(null);
     setError(null);
   }
 
@@ -138,6 +172,7 @@ export default function PracticePage() {
     setRec("idle");
     setRecSecs(0);
     setResult(null);
+    keepRecording(null);
     setError(null);
     loadNextSentence();
   }
@@ -198,8 +233,26 @@ export default function PracticePage() {
         </div>
 
         {mode !== "shadowing" ? (
-          // key: switching part remounts the component, so it starts fresh.
-          <IeltsPractice key={mode} part={mode} />
+          <>
+            {/* key: switching part remounts the component, so it starts fresh. */}
+            <IeltsPractice key={mode} part={mode} />
+            <div
+              className="ds-card"
+              style={{ padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: "1 1 240px" }}>
+                <IconTile name="mockTest" />
+                <div>
+                  <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("mock.practiceLink.title")}</div>
+                  <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("mock.practiceLink.text")}</div>
+                </div>
+              </div>
+              <Link href="/mock-test" className="ds-btn ds-btn-outline">
+                <span>{t("mock.practiceLink.cta")}</span>
+                <Icon name="chevronRight" />
+              </Link>
+            </div>
+          </>
         ) : (
           <>
             <div className="ds-card" style={{ padding: 26 }}>
@@ -222,7 +275,7 @@ export default function PracticePage() {
                   </span>
                   <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.topicDaily")}</span>
                 </div>
-                <button onClick={nextSentence} disabled={sentenceLoading} className="ds-btn ds-btn-text ds-btn-sm">
+                <button onClick={nextSentence} disabled={sentenceLoading || rec === "processing"} className="ds-btn ds-btn-text ds-btn-sm">
                   <span>{t("practice.otherSentence")}</span>
                   <Icon name="refresh" />
                 </button>
@@ -387,6 +440,10 @@ export default function PracticePage() {
                   </span>
                   <audio controls src={resolveAudioUrl(result.audioUrl)} style={{ height: 32 }} />
                 </div>
+
+                {recording && (
+                  <ShadowCompare key={result.id} text={recording.text} recordingBlob={recording.blob} recordingUrl={recording.url} />
+                )}
 
                 {layout === "A" ? (
                   <div className="fade" style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 16 }}>

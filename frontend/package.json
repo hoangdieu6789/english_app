@@ -19,7 +19,10 @@
     "test:pairs": "node --experimental-strip-types --no-warnings --test scripts/minimal-pairs.test.mjs",
     "test:nav": "node --experimental-strip-types --no-warnings --test scripts/nav.test.mjs",
     "test:voice": "node --experimental-strip-types --no-warnings --test scripts/voice.test.mjs",
-    "test:week": "node --experimental-strip-types --no-warnings --test scripts/week.test.mjs"
+    "test:week": "node --experimental-strip-types --no-warnings --test scripts/week.test.mjs",
+    "test:sample-voice": "node --experimental-strip-types --no-warnings --test scripts/sample-voice.test.mjs",
+    "test:pitch": "node --experimental-strip-types --no-warnings --test scripts/pitch.test.mjs",
+    "test:mock-test": "node --experimental-strip-types --no-warnings --test scripts/mock-test.test.mjs scripts/wav-split.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",

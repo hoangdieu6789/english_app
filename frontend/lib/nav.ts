@@ -1,7 +1,7 @@
 // Pages in the app shell (components/app-shell.tsx). No React here, so scripts/nav.test.mjs can check it.
 import type { IconName } from "@/components/icon";
 
-export type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking" | "pairs";
+export type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking" | "pairs" | "mockTest";
 
 // phone: false = on phones the page sits in the "More" menu of the bottom bar, not in a tab
 // (a phone fits five tabs plus "More" with every label readable, also at 320px).
@@ -13,6 +13,7 @@ export const NAV_ITEMS: { key: PageKey; href: string; icon: IconName; phone: boo
   { key: "history", href: "/history", icon: "history", phone: false },
   { key: "review", href: "/review", icon: "review", phone: true },
   { key: "games", href: "/games", icon: "games", phone: false },
+  { key: "mockTest", href: "/mock-test", icon: "mockTest", phone: false },
   { key: "progress", href: "/progress", icon: "progress", phone: true },
 ];
 export const PHONE_TABS = NAV_ITEMS.filter((i) => i.phone);

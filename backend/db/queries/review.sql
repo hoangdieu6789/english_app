@@ -154,3 +154,6 @@ UPDATE users SET lang = $2 WHERE id = $1;
 
 -- name: UpdateUserDailyGoal :exec
 UPDATE users SET daily_goal = $2 WHERE id = $1;
+
+-- name: UpdateUserSampleVoice :exec
+UPDATE users SET sample_voice = $2 WHERE id = $1;

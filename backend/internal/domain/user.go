@@ -16,6 +16,7 @@ type User struct {
 	TargetBand   *float32
 	Lang         string // the learner's language (internal/i18n): UI, AI feedback, meanings
 	DailyGoal    int    // recorded answers per day for the dashboard ring (5–50; 0 = not loaded, use the default)
+	SampleVoice  string // Azure voice for sample sentences ("" = the default voice)
 	CreatedAt    time.Time
 }
 

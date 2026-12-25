@@ -24,6 +24,10 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const onAutoStopRef = useRef(onAutoStop);
   const unmountedRef = useRef(false);
+  // starting: the mic is opening (start() has not finished); a second start is ignored then.
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     onAutoStopRef.current = onAutoStop;
@@ -43,17 +47,32 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
     return recorder ? recorder.stop() : null;
   }
 
-  async function start() {
+  async function start(opts: { context?: AudioContext | null } = {}): Promise<boolean> {
+    // A second start while the mic opens (a tap during an automatic start) is ignored.
+    if (startingRef.current || recorderRef.current) return false;
+    const abort = new AbortController();
+    abortRef.current = abort;
+    startingRef.current = true;
+    setStarting(true);
     const recorder = new WavRecorder();
-    await recorder.start();
-    if (unmountedRef.current) {
-      // The page closed while the microphone was opening: release it at once.
+    try {
+      await recorder.start({ context: opts.context, signal: abort.signal });
+    } catch (err) {
+      if (abort.signal.aborted) return false; // cancelled while opening: the mic is already off
+      throw err;
+    } finally {
+      startingRef.current = false;
+      if (abortRef.current === abort) abortRef.current = null;
+      if (!unmountedRef.current) setStarting(false);
+    }
+    if (unmountedRef.current || abort.signal.aborted) {
+      // The page closed (or the start was cancelled) while the microphone was opening: release it at once.
       try {
         recorder.stop();
       } catch {
         // nothing recorded yet
       }
-      return;
+      return false;
     }
     recorderRef.current = recorder;
     setState("recording");
@@ -76,9 +95,11 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
         }
       }
     }, 250);
+    return true;
   }
 
   function cancel() {
+    abortRef.current?.abort(); // a start still opening the mic turns it off again
     clearTimer();
     try {
       recorderRef.current?.stop();
@@ -95,6 +116,7 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      abortRef.current?.abort();
       clearTimer();
       try {
         recorderRef.current?.stop();
@@ -105,7 +127,7 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
     };
   }, []);
 
-  return { state, secs, level, quiet, start, stop, cancel };
+  return { state, starting, secs, level, quiet, start, stop, cancel };
 }
 
 export function formatSecs(s: number) {

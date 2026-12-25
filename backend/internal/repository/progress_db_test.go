@@ -71,6 +71,36 @@ func TestDailyGoalColumn(t *testing.T) {
 	}
 }
 
+func TestSampleVoiceColumn(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	uid := testUser(t, pool)
+	users := NewUserRepository(pool)
+	u, err := users.GetByID(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.SampleVoice != "" {
+		t.Fatalf("default sample voice = %q, want \"\" (NULL)", u.SampleVoice)
+	}
+	voices := NewSampleVoiceRepository(pool)
+	if err := voices.UpdateSampleVoice(ctx, uid, "en-GB-SoniaNeural"); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ = users.GetByID(ctx, uid); u.SampleVoice != "en-GB-SoniaNeural" {
+		t.Fatalf("sample voice = %q, want Sonia", u.SampleVoice)
+	}
+	if err := voices.UpdateSampleVoice(ctx, uid, "en-US-GuyNeural"); err == nil {
+		t.Error("the CHECK constraint did not reject en-US-GuyNeural")
+	}
+	if err := voices.UpdateSampleVoice(ctx, uid, ""); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ = users.GetByID(ctx, uid); u.SampleVoice != "" {
+		t.Fatalf("after clear: %q, want \"\"", u.SampleVoice)
+	}
+}
+
 func TestWeekCompareQuery(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()

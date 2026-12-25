@@ -14,3 +14,15 @@ export async function saveDailyGoal(dailyGoal: number): Promise<number> {
   const body: { dailyGoal: number } = await res.json();
   return body.dailyGoal;
 }
+
+/** PUT /api/settings/sample-voice: the voice for sample sentences (lib/sample-voice.ts). */
+export async function saveSampleVoice(sampleVoice: string): Promise<string> {
+  const res = await apiFetch("/settings/sample-voice", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sampleVoice }),
+  });
+  if (!res.ok) throw await errorFrom(res, "Failed to save the sample voice");
+  const body: { sampleVoice: string } = await res.json();
+  return body.sampleVoice;
+}
