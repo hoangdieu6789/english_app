@@ -8,7 +8,6 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "@/components/icon";
 import { MAX_ANSWER_SECONDS, formatSecs } from "@/lib/use-recorder";
-import { DEFAULT_TURN_OPTIONS } from "@/lib/turn-taking";
 import type { LiveTurn } from "@/lib/use-live-turn";
 import { useI18n } from "@/lib/i18n";
 
@@ -57,8 +56,9 @@ function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
-/** While the learner answers: timer, mic level, what the examiner is doing, Done and Hold on. */
-export function LiveTurnPanel({ turn }: { turn: LiveTurn }) {
+/** While the learner answers: timer, mic level, what the examiner is doing, Done and Hold on.
+ * `holdTip`: also say that Hold on (H) exists (the first turn of a session). */
+export function LiveTurnPanel({ turn, holdTip }: { turn: LiveTurn; holdTip?: boolean }) {
   const { t } = useI18n();
   const recording = turn.state === "recording";
   const actions = useRef({ done: turn.done, hold: turn.hold });
@@ -89,7 +89,7 @@ export function LiveTurnPanel({ turn }: { turn: LiveTurn }) {
       : turn.phase === "waiting"
         ? t("live.waiting")
         : turn.phase === "pause"
-          ? t("live.pause", { s: DEFAULT_TURN_OPTIONS.silenceSeconds })
+          ? t("live.pause", { s: turn.silenceLimit })
           : turn.secs >= MAX_ANSWER_SECONDS - 10
             ? t("ielts.almostOver")
             : t("live.speaking");
@@ -113,6 +113,18 @@ export function LiveTurnPanel({ turn }: { turn: LiveTurn }) {
         </button>
       </div>
       <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", textAlign: "center" }}>{t("live.keys")}</div>
+      {holdTip && <HoldTip />}
+    </div>
+  );
+}
+
+/** "Need time to think? Press Hold on (H)": on the intro and the first turn. */
+export function HoldTip() {
+  const { t } = useI18n();
+  return (
+    <div style={{ display: "flex", gap: 8, alignItems: "flex-start", justifyContent: "center", fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", textAlign: "center", maxWidth: 460 }}>
+      <Icon name="pause" style={{ flex: "none", marginTop: 2 }} />
+      <span>{t("live.holdTip")}</span>
     </div>
   );
 }

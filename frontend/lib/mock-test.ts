@@ -76,8 +76,8 @@ export function examinerLine(plan: MockStep[], index: number): string {
 
 // ---- Live examiner ----
 
-// Short rounding-off questions after the Part 2 talk when the cue card has no Part 3 question
-// left (no AI). Neutral, so they fit any card.
+// Short rounding-off questions after the Part 2 talk (no AI, not scored). Neutral and short, so
+// they fit any card; a Part 3 question of the card would start a discussion instead.
 export const ROUND_OFF_QUESTIONS = [
   "Thank you. Is this something you think about often?",
   "Thank you. Would you like to talk about this again in the future?",
@@ -85,15 +85,9 @@ export const ROUND_OFF_QUESTIONS = [
   "Thank you. Would you recommend it to other people?",
 ];
 
-/**
- * The one short question the examiner asks after the Part 2 talk in live mode: a question of
- * the cue card set that the plan does not use yet, else one of ROUND_OFF_QUESTIONS (`seed`
- * picks which, e.g. the round number).
- */
-export function roundOffQuestion(plan: MockStep[], cardQuestions: string[], seed = 0): string {
-  const used = new Set(plan.map((s) => s.question.trim().toLowerCase()));
-  const unused = cardQuestions.map((q) => q.trim()).filter((q) => q && !used.has(q.toLowerCase()));
-  if (unused.length) return unused[unused.length - 1];
+/** The one short question the examiner asks after the Part 2 talk in live mode: one of
+ * ROUND_OFF_QUESTIONS (`seed` picks which, e.g. the round number). */
+export function roundOffQuestion(seed = 0): string {
   const n = ROUND_OFF_QUESTIONS.length;
   return ROUND_OFF_QUESTIONS[((Math.floor(seed) % n) + n) % n];
 }

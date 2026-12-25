@@ -1,22 +1,33 @@
 // End-of-turn detection for the live examiner (hands-free Part 1 / Part 3): decides from the
 // mic's block levels (RMS 0-1 of each ~85 ms block, see WavRecorder's onBlock) when the learner
 // has started to speak and when they have finished. Pure code, no browser APIs, so
-// scripts/turn-taking.test.mjs checks it in Node.
+// scripts/turn-taking.test.mjs checks it in Node (also with the levels of real recordings).
 //
 // The rules (the same "stands out from the room" idea as hasSpeech in lib/audio-gain.ts):
-// - The room level is the quietest block of the first ROOM_SECONDS after the mic is live, and it
-//   keeps adapting: down quickly to a quieter block, up slowly while nobody speaks.
-// - A block is speech when it is at least SPEECH_OVER_ROOM times the room (and above
+// - Every block since the mic went live is kept. The room level is a low percentile
+//   (ROOM_PERCENTILE) of the blocks of the last ROOM_WINDOW_SECONDS, so one dip between two
+//   syllables is not taken as the room for long when the learner is already talking as the mic
+//   goes live. Before the turn starts the room follows that window (also up, e.g. a fan); after
+//   the start it only goes down (the window then fills with speech).
+// - When the room goes down, the kept blocks are checked again with the new thresholds: a start
+//   that was missed is found afterwards, and the silence counts from the last block that is
+//   speech by the new threshold.
+// - Start: a block is speech when it is at least SPEECH_OVER_ROOM times the room (and above
 //   SPEECH_MIN_RMS). The turn starts after minSpeechSeconds (~0.25 s) of sound in a run of blocks
 //   near that level, with at least 2 over it: one cough, click or knock does not start it. The
 //   sound time of a run is measured by energy (a block at half the run's loudest level or more
 //   counts whole, a quieter one in part), because a short cough that starts at the end of one
 //   block and ends early in the third touches 3 blocks in a quiet room.
-// - The turn ends silenceSeconds (1.5 s) after the last speech block. A shorter pause inside a
-//   sentence never ends it. Before any speech it never ends by silence: after noSpeechSeconds
-//   (8 s) with no speech it ends as "no-speech" (the caller says "We can't hear you" and does not
-//   send a silent clip).
-// - hold() ("I'm still thinking") gives this turn HOLD_SECONDS more silence, also before the
+// - Continue (hysteresis): after the start a block is speech at a lower level, CONTINUE_OVER_ROOM
+//   times the room or CONTINUE_SHARE of the turn's loudest block, without the SPEECH_MIN_RMS
+//   floor, so a quiet voice is not cut in the middle of the answer.
+// - The turn ends silenceSeconds (2 s) after the last speech block, or earlySilenceSeconds (3 s)
+//   while the learner has spoken for less than earlySpeechSeconds (3 s) in this turn, so a
+//   thinking pause right after the first words is allowed. A shorter pause never ends it.
+//   Before any speech it never ends by silence: after noSpeechSeconds (8 s) with no speech it
+//   ends as "no-speech" (the caller still checks the audio, and says "We can't hear you" when
+//   it is silent).
+// - hold() ("I'm still thinking") gives this turn holdSeconds more silence, also before the
 //   first word.
 // - maxSeconds (55 s, the Azure short-audio limit) ends the turn in any case.
 
@@ -26,38 +37,45 @@ export type TurnEnd = "silence" | "no-speech" | "max";
 export type TurnOptions = {
   /** Quiet time after speech that ends the turn. */
   silenceSeconds: number;
+  /** Quiet time that ends the turn while the learner has spoken less than earlySpeechSeconds. */
+  earlySilenceSeconds: number;
+  /** Speech time (start to the last speech block) after which silenceSeconds is used. */
+  earlySpeechSeconds: number;
   /** No speech at all for this long: the turn ends as "no-speech". */
   noSpeechSeconds: number;
   /** The turn ends here in any case. */
   maxSeconds: number;
   /** Speech this long (blocks in a row) starts the turn. */
   minSpeechSeconds: number;
-  /** The room level is learned from the first blocks this long. */
-  roomSeconds: number;
   /** Extra silence one hold() gives. */
   holdSeconds: number;
+  /** "pause" is shown (instead of "speaking") after this much silence. */
+  pauseShowSeconds: number;
 };
 
 export const DEFAULT_TURN_OPTIONS: TurnOptions = {
-  silenceSeconds: 1.5,
+  silenceSeconds: 2,
+  earlySilenceSeconds: 3,
+  earlySpeechSeconds: 3,
   noSpeechSeconds: 8,
   maxSeconds: 55,
   minSpeechSeconds: 0.25,
-  roomSeconds: 0.5,
   holdSeconds: 5,
+  pauseShowSeconds: 0.8,
 };
 
 // At most this much silence, however often hold() is pressed.
 export const MAX_SILENCE_SECONDS = 20;
 
-const SPEECH_MIN_RMS = 0.0008; // -62 dBFS, as in audio-gain.ts
-const SPEECH_OVER_ROOM = 2.5; // 8 dB over the room
+const SPEECH_MIN_RMS = 0.0008; // -62 dBFS, as in audio-gain.ts (start only)
+const SPEECH_OVER_ROOM = 2.5; // 8 dB over the room (start)
 const NEAR_SHARE = 0.7; // speech dips between syllables but stays near the threshold
+const CONTINUE_OVER_ROOM = 1.8; // 5 dB over the room (after the start)
+const CONTINUE_SHARE = 0.25; // or a quarter of the turn's loudest block
+const ROOM_PERCENTILE = 0.05;
+const ROOM_WINDOW_SECONDS = 10;
+const START_GAP_SECONDS = 0.35;
 const DIGITAL_SILENCE = 1e-6; // a mic that is still starting, not the room
-const ROOM_DOWN = 0.3; // per block, towards a quieter block
-const ROOM_UP = 0.02; // per block, towards a louder non-speech block (~4 s to follow)
-// Shown as "pause" (instead of "speaking") after this much silence.
-const PAUSE_SHOW_SECONDS = 0.3;
 const EPS = 1e-6;
 
 export type TurnState = {
@@ -66,14 +84,17 @@ export type TurnState = {
   /** Seconds of audio since the mic went live. */
   elapsed: number;
   heardSpeech: boolean;
+  /** When the speech started (seconds since live; null before speech). */
+  speechStart: number | null;
   /** Seconds of silence since the last speech block (0 before speech). */
   silence: number;
-  /** Silence that ends the turn now (silenceSeconds plus holds). */
+  /** Silence that ends the turn now (silenceSeconds or earlySilenceSeconds, plus holds). */
   silenceLimit: number;
   /** When the turn ends with no speech (noSpeechSeconds plus holds). */
   noSpeechLimit: number;
   holds: number;
   room: number | null;
+  /** Level that starts the turn. */
   threshold: number;
 };
 
@@ -86,16 +107,20 @@ export function soundSeconds(run: readonly { rms: number; seconds: number }[]): 
   return run.reduce((sum, b) => sum + Math.min(1, (b.rms / ref) ** 2) * b.seconds, 0);
 }
 
+type Block = { rms: number; seconds: number; start: number; live: boolean };
+
 export class TurnDetector {
   private opts: TurnOptions;
   private elapsed = 0;
+  private blocks: Block[] = [];
   private room: number | null = null;
-  private heard = false;
-  // Before the turn starts: the run of near-speech blocks in a row, and how many are over the
-  // threshold.
-  private run: { rms: number; seconds: number }[] = [];
-  private strong = 0;
-  private silence = 0;
+  // Index of the first block of the run that started the turn (null before; never unset).
+  private startIndex: number | null = null;
+  // The first block of the answer (startIndex or a little before it).
+  private firstIndex = 0;
+  // After the start: the end (s since live) of the last speech block, and the loudest block.
+  private lastSpeechEnd = 0;
+  private loudest = 0;
   private holds = 0;
   private endReason: TurnEnd | null = null;
 
@@ -107,8 +132,24 @@ export class TurnDetector {
     return Math.max(SPEECH_MIN_RMS, (this.room ?? 0) * SPEECH_OVER_ROOM);
   }
 
+  private get continueThreshold(): number {
+    return Math.max((this.room ?? 0) * CONTINUE_OVER_ROOM, this.loudest * CONTINUE_SHARE, DIGITAL_SILENCE);
+  }
+
+  private get speechStart(): number | null {
+    return this.startIndex == null ? null : this.blocks[this.firstIndex].start;
+  }
+
+  private get silence(): number {
+    return this.startIndex == null ? 0 : Math.max(0, this.elapsed - this.lastSpeechEnd);
+  }
+
   private get silenceLimit(): number {
-    return Math.min(MAX_SILENCE_SECONDS, this.opts.silenceSeconds + this.holds * this.opts.holdSeconds);
+    const start = this.speechStart;
+    const spoken = start == null ? 0 : this.lastSpeechEnd - start;
+    const { silenceSeconds, earlySilenceSeconds, earlySpeechSeconds, holdSeconds } = this.opts;
+    const base = spoken < earlySpeechSeconds - EPS ? Math.max(silenceSeconds, earlySilenceSeconds) : silenceSeconds;
+    return Math.min(MAX_SILENCE_SECONDS, base + this.holds * holdSeconds);
   }
 
   private get noSpeechLimit(): number {
@@ -121,53 +162,106 @@ export class TurnDetector {
     return this.state;
   }
 
+  /** Room level: a low percentile of the live blocks of the last ROOM_WINDOW_SECONDS. */
+  private roomEstimate(): number | null {
+    const from = this.elapsed - ROOM_WINDOW_SECONDS - EPS;
+    const levels: number[] = [];
+    for (let i = this.blocks.length - 1; i >= 0 && this.blocks[i].start >= from; i--) {
+      if (this.blocks[i].live) levels.push(this.blocks[i].rms);
+    }
+    if (!levels.length) return null;
+    levels.sort((a, b) => a - b);
+    return levels[Math.floor((levels.length - 1) * ROOM_PERCENTILE)];
+  }
+
+  /** The first block of a start run in the kept blocks (current threshold), or null. */
+  private findStart(): number | null {
+    const threshold = this.threshold;
+    let run: { rms: number; seconds: number }[] = [];
+    let runStart = 0;
+    let strong = 0;
+    for (let i = 0; i < this.blocks.length; i++) {
+      const b = this.blocks[i];
+      if (b.live && b.rms >= threshold * NEAR_SHARE) {
+        if (!run.length) runStart = i;
+        run.push(b);
+        if (b.rms >= threshold) strong++;
+      } else {
+        run = [];
+        strong = 0;
+      }
+      if (strong >= 2 && soundSeconds(run) >= this.opts.minSpeechSeconds - EPS) return runStart;
+    }
+    return null;
+  }
+
+  /** After the start, block i is speech when it is over the continue level and so is a block
+   * next to it, or it is over the start threshold (one noise block over the lower level does
+   * not count). */
+  private isSpeech(i: number, cont: number, threshold: number): boolean {
+    const over = (k: number) => k >= 0 && k < this.blocks.length && this.blocks[k].live && this.blocks[k].rms >= cont;
+    return over(i) && (this.blocks[i].rms >= threshold || over(i - 1) || over(i + 1));
+  }
+
+  /** After the start: the loudest block, the first block of the answer and the end of the last
+   * speech block, all from the kept blocks with the current room. */
+  private scanSpeech() {
+    const from = this.startIndex!;
+    this.loudest = 0;
+    for (let i = from; i < this.blocks.length; i++) if (this.blocks[i].live) this.loudest = Math.max(this.loudest, this.blocks[i].rms);
+    const cont = this.continueThreshold;
+    const threshold = this.threshold;
+    // The answer may have begun a little before the run that started the turn (a soft first
+    // word): go back over speech blocks, across gaps up to START_GAP_SECONDS.
+    this.firstIndex = from;
+    let gap = 0;
+    for (let i = from - 1; i >= 0 && gap <= START_GAP_SECONDS + EPS; i--) {
+      if (this.isSpeech(i, cont, threshold)) {
+        this.firstIndex = i;
+        gap = 0;
+      } else gap += this.blocks[i].seconds;
+    }
+    this.lastSpeechEnd = this.blocks[from].start + this.blocks[from].seconds;
+    for (let i = this.blocks.length - 1; i >= from; i--) {
+      if (this.isSpeech(i, cont, threshold)) {
+        this.lastSpeechEnd = this.blocks[i].start + this.blocks[i].seconds;
+        break;
+      }
+    }
+  }
+
   /** Adds one block (RMS 0-1, `seconds` long) and returns the state after it. */
   push(rms: number, seconds: number): TurnState {
     if (this.endReason) return this.state;
     const level = Number.isFinite(rms) && rms > 0 ? rms : 0;
-    this.elapsed += seconds;
     const live = level > DIGITAL_SILENCE;
+    this.blocks.push({ rms: level, seconds, start: this.elapsed, live });
+    this.elapsed += seconds;
 
-    // Room level: the quietest block while learning it, then adapt.
-    if (live) {
-      if (this.room == null || (this.elapsed <= this.opts.roomSeconds + EPS && level < this.room)) this.room = level;
-      else if (level < this.room) this.room += (level - this.room) * ROOM_DOWN;
-      else if (level < this.threshold * NEAR_SHARE) this.room += (level - this.room) * ROOM_UP;
-    }
-    const threshold = this.threshold;
+    const estimate = this.roomEstimate();
+    if (estimate != null) this.room = this.room == null || this.startIndex == null ? estimate : Math.min(this.room, estimate);
 
-    if (!this.heard) {
-      if (live && level >= threshold * NEAR_SHARE) {
-        this.run.push({ rms: level, seconds });
-        if (level >= threshold) this.strong++;
-      } else {
-        this.run = [];
-        this.strong = 0;
-      }
-      if (this.strong >= 2 && soundSeconds(this.run) >= this.opts.minSpeechSeconds - EPS) {
-        this.heard = true;
-        this.silence = 0;
-      } else if (this.elapsed >= this.noSpeechLimit - EPS) {
-        this.endReason = "no-speech";
-      }
-    } else if (live && level >= threshold) {
-      this.silence = 0;
-    } else {
-      this.silence += seconds;
-      if (this.silence >= this.silenceLimit - EPS) this.endReason = "silence";
-    }
-    if (!this.endReason && this.elapsed >= this.opts.maxSeconds - EPS) this.endReason = this.heard ? "max" : "no-speech";
+    // All kept blocks are checked again each time (at most ~650 in 55 s): when the room goes
+    // down, a start that was missed is found and the silence counts from the new last speech.
+    if (this.startIndex == null) this.startIndex = this.findStart();
+    if (this.startIndex != null) this.scanSpeech();
+    else if (this.elapsed >= this.noSpeechLimit - EPS) this.endReason = "no-speech";
+    if (this.startIndex != null && !this.endReason && this.silence >= this.silenceLimit - EPS) this.endReason = "silence";
+    if (!this.endReason && this.elapsed >= this.opts.maxSeconds - EPS) this.endReason = this.startIndex != null ? "max" : "no-speech";
     return this.state;
   }
 
   get state(): TurnState {
-    const phase: TurnPhase = this.endReason ? "ended" : !this.heard ? "waiting" : this.silence >= PAUSE_SHOW_SECONDS ? "pause" : "speaking";
+    const silence = this.silence;
+    const heard = this.startIndex != null;
+    const phase: TurnPhase = this.endReason ? "ended" : !heard ? "waiting" : silence >= this.opts.pauseShowSeconds - EPS ? "pause" : "speaking";
     return {
       phase,
       end: this.endReason,
       elapsed: this.elapsed,
-      heardSpeech: this.heard,
-      silence: this.silence,
+      heardSpeech: heard,
+      speechStart: this.speechStart,
+      silence,
       silenceLimit: this.silenceLimit,
       noSpeechLimit: this.noSpeechLimit,
       holds: this.holds,

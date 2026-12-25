@@ -22,7 +22,7 @@ import Link from "next/link";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
-import { HeadphonesHint, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
+import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
 import { PART_INFO, cueCardText, fetchFollowup, fetchNextQuestionSet, type QuestionSet } from "@/lib/ielts-api";
 import { canAskFollowup, followupTurns } from "@/lib/examiner";
 import { useLiveTurn } from "@/lib/use-live-turn";
@@ -85,15 +85,14 @@ const FOLLOWUP_WAIT_MS = 20000;
 const PARTS: MockPart[] = ["part1", "part2", "part3"];
 const PART_SHORT: Record<MockPart, MessageKey> = { part1: "mock.part.part1", part2: "mock.part.part2", part3: "mock.part.part3" };
 
-/** Four Part 1 questions (one or two sets), a cue card, and Part 3 questions (the card's own
- * first); also all the card's questions (for the live rounding-off question). */
-async function loadPlan(): Promise<{ plan: MockStep[]; cardQuestions: string[] }> {
+/** Four Part 1 questions (one or two sets), a cue card, and Part 3 questions (the card's own first). */
+async function loadPlan(): Promise<MockStep[]> {
   const [first, card] = await Promise.all([fetchNextQuestionSet("part1"), fetchNextQuestionSet("part2")]);
   const part1: QuestionSet[] = [first.set];
   if (missingQuestions("part1", part1) > 0) part1.push((await fetchNextQuestionSet("part1", first.set.id)).set);
   const part3: QuestionSet[] = [];
   if (missingQuestions("part3", [card.set]) > 0) part3.push((await fetchNextQuestionSet("part3", card.set.id)).set);
-  return { plan: buildPlan(part1, card.set, part3), cardQuestions: card.set.questions };
+  return buildPlan(part1, card.set, part3);
 }
 
 function withAnswer(list: (Answer | undefined)[], i: number, a: Answer): (Answer | undefined)[] {
@@ -129,11 +128,12 @@ function quotaMessage(answers: (Answer | undefined)[]): string | null {
   return null;
 }
 
-/** How many AI scorings a full test uses: one per answer, one per piece of the Part 2 talk, and
- * the AI follow-ups (one per part, Part 1 and Part 3). */
+/** How many free AI units a full test uses: one scoring per answer, one per piece of the Part 2
+ * talk, and per AI follow-up (one per part, Part 1 and Part 3) two: the LLM call that writes the
+ * question and the scoring of its answer. */
 function scoringsPerTest(plan: MockStep[], followups = false): number {
   const talkPieces = Math.ceil(PART2_TALK_SECONDS / MAX_ANSWER_SECONDS);
-  return plan.reduce((n, s) => n + (s.part === "part2" ? talkPieces : 1), 0) + (followups ? 2 : 0);
+  return plan.reduce((n, s) => n + (s.part === "part2" ? talkPieces : 1), 0) + (followups ? 2 * 2 : 0);
 }
 
 function timeout(ms: number): Promise<null> {
@@ -168,8 +168,7 @@ export function MockTest() {
     refetchOnReconnect: false,
     retry: 1,
   });
-  const loaded = planQuery.data;
-  const plan = loaded?.plan;
+  const plan = planQuery.data;
 
   const [stage, setStage] = useState<Stage>("intro");
   const [idx, setIdx] = useState(0);
@@ -357,7 +356,7 @@ export function MockTest() {
   /** Live mode, after the Part 2 talk: one short question to round off (not scored). */
   function startRoundOff(i: number) {
     const token = ++tokenRef.current;
-    const q = roundOffQuestion(cur(), loaded?.cardQuestions ?? [], round);
+    const q = roundOffQuestion(round);
     idxRef.current = i;
     roundOffRef.current = q;
     setRoundOff(q);
@@ -729,9 +728,8 @@ export function MockTest() {
             </span>
           )}
           {phase === "thinking" && (
-            <span role="status" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>
               <Icon name="loading" spin />
-              {t("live.thinking")}
             </span>
           )}
           {phase !== "recording" && phase !== "asking" && phase !== "starting" && phase !== "thinking" && (
@@ -780,7 +778,7 @@ export function MockTest() {
           {live && <LiveStatus text={status} />}
 
           {phase === "recording" && liveTurn ? (
-            <LiveTurnPanel turn={liveRec} />
+            <LiveTurnPanel turn={liveRec} holdTip={idx === 0} />
           ) : phase === "nospeech" ? (
             <NoSpeechPanel onRetry={() => void startAnswer()} />
           ) : phase === "thinking" ? null : phase === "recording" ? (
@@ -963,6 +961,7 @@ function Intro(props: {
         {props.live && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("live.modeOn")}</div>}
       </fieldset>
       {props.live && <HeadphonesHint />}
+      {props.live && <HoldTip />}
       <ul style={{ margin: 0, paddingLeft: 20, fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", lineHeight: 1.7, listStyle: "disc" }}>
         <li>{t("mock.intro.noteRecord", { s: MAX_ANSWER_SECONDS })}</li>
         <li>{t("mock.intro.noteHistory")}</li>

@@ -212,17 +212,15 @@ test("step position within its part", () => {
   assert.deepEqual(stepInPart(plan, 7), { n: 3, total: 3 });
 });
 
-test("live: rounding-off question after Part 2 = an unused cue card question, else a fixed one", () => {
+test("live: rounding-off question after Part 2 = one of the fixed short ones (never a Part 3 question)", () => {
+  // the card has 4 questions and Part 3 uses 3, but the unused one is a discussion question
   const plan = buildPlan([set("a", ["Q1?", "Q2?", "Q3?", "Q4?"])], card);
-  // the card has 4 questions and Part 3 uses 3: the 4th is left for the rounding-off question
-  assert.equal(roundOffQuestion(plan, card.questions), "P3 d?");
-  const small = set("c2", ["X?", "Y?", "Z?"], { prompt: "Describe a book.", points: [] });
-  const plan2 = buildPlan([set("a", ["Q1?", "Q2?", "Q3?", "Q4?"])], small);
-  assert.equal(roundOffQuestion(plan2, small.questions, 0), ROUND_OFF_QUESTIONS[0]);
-  assert.equal(roundOffQuestion(plan2, small.questions, 5), ROUND_OFF_QUESTIONS[5 % ROUND_OFF_QUESTIONS.length]);
-  assert.equal(roundOffQuestion(plan2, [], -1), ROUND_OFF_QUESTIONS[ROUND_OFF_QUESTIONS.length - 1]);
-  // case and spaces do not make a used question look new
-  assert.equal(roundOffQuestion(plan2, [" x? "], 1), ROUND_OFF_QUESTIONS[1]);
+  const q = roundOffQuestion(0);
+  assert.equal(q, ROUND_OFF_QUESTIONS[0]);
+  assert.ok(!card.questions.includes(q) && !plan.some((s) => s.question === q));
+  assert.equal(roundOffQuestion(5), ROUND_OFF_QUESTIONS[5 % ROUND_OFF_QUESTIONS.length]);
+  assert.equal(roundOffQuestion(-1), ROUND_OFF_QUESTIONS[ROUND_OFF_QUESTIONS.length - 1]);
+  assert.equal(roundOffQuestion(), ROUND_OFF_QUESTIONS[0]);
 });
 
 test("live: at most one AI follow-up per part, after its last question", () => {

@@ -12,7 +12,7 @@ import Link from "next/link";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
-import { HeadphonesHint, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
+import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
 import { fetchFollowup, type QuestionSet } from "@/lib/ielts-api";
 import { canAskFollowup, followupTurns } from "@/lib/examiner";
 import { criterionBands, formatBand, summarizeBands } from "@/lib/mock-test";
@@ -278,6 +278,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ fontSize: "var(--text-base)", color: "var(--ds-text)", textAlign: "center" }}>{t("live.intro", { n: questions.length, topic: set.topic })}</div>
         <HeadphonesHint />
+        <HoldTip />
         <Toggle checked={followups} onChange={setFollowups} label={t("live.followups")} hint={t("live.followupsPracticeHint")} />
         <div style={{ display: "flex", justifyContent: "center" }}>
           <button onClick={start} disabled={questions.length === 0} className="ds-btn ds-btn-lg" style={bigBtn}>
@@ -331,7 +332,6 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
       ) : phase === "thinking" ? (
         <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>
           <Icon name="loading" spin />
-          {t("live.thinking")}
         </span>
       ) : (
         phase !== "recording" &&
@@ -347,7 +347,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
       </div>
       <LiveStatus text={status} />
       {phase === "recording" ? (
-        <LiveTurnPanel turn={rec} />
+        <LiveTurnPanel turn={rec} holdTip={turn?.qi === 0 && !turn.followup} />
       ) : phase === "nospeech" ? (
         <NoSpeechPanel onRetry={() => void listen(false)} />
       ) : phase === "starting" ? (

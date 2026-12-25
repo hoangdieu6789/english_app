@@ -22,6 +22,7 @@ export const live: Record<keyof typeof source, string> = {
   "live.hold": "Hold on, I'm thinking",
   "live.holdMore": "Hold on a bit more",
   "live.keys": "Keys: D = done, H = hold on",
+  "live.holdTip": "Need time to think? Press \"Hold on\" (or H) and the examiner waits longer.",
   "live.noSpeech": "We can't hear you. Check that your mic is on and not muted, then try again. Nothing was sent.",
   "live.retry": "Try again",
   "live.blocked": "Your browser did not let the mic open by itself. Tap the button to answer.",

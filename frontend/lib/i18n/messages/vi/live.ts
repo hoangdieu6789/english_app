@@ -21,6 +21,7 @@ export const live = {
   "live.hold": "Chờ đã, tôi đang nghĩ",
   "live.holdMore": "Chờ thêm chút nữa",
   "live.keys": "Phím tắt: D = xong, H = chờ đã",
+  "live.holdTip": "Cần thời gian suy nghĩ? Bấm \"Chờ đã\" (hoặc phím H), giám khảo sẽ đợi lâu hơn.",
   "live.noSpeech": "Chúng tôi không nghe thấy bạn. Kiểm tra mic đang bật và không bị tắt tiếng, rồi thử lại. Không có gì được gửi đi.",
   "live.retry": "Thử lại",
   "live.blocked": "Trình duyệt không cho mic tự bật. Bấm nút để trả lời.",
