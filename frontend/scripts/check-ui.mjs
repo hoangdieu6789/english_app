@@ -109,6 +109,34 @@ for (const [name, theme] of THEMES) {
     }
   }
 }
+// Hero scene (components/parallax-hero.tsx): its layers are see-through tints of an accent
+// colour, mixed with color-mix(in srgb, var(--x) N%, transparent). Text must stay readable on the
+// worst spot: every layer stacked on either end of the hero gradient.
+function rgb(h) {
+  return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+function toHex(c) {
+  return "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+}
+function tint(theme, name) {
+  const m = (theme[name] || "").match(/^color-mix\(in srgb, var\((--[\w-]+)\) (\d+(?:\.\d+)?)%, transparent\)$/);
+  if (!m) throw new Error(`${name} must be color-mix(in srgb, var(--token) N%, transparent): ${theme[name]}`);
+  return [rgb(hex(theme, m[1])), Number(m[2]) / 100];
+}
+const SCENE = ["--ds-scene-glow-a", "--ds-scene-glow-b", "--ds-scene-wave-a", "--ds-scene-wave-b"];
+for (const [name, theme] of THEMES) {
+  const layers = SCENE.map((n) => tint(theme, n));
+  for (const stop of (theme["--ds-hero-bg"] || "").match(/#[0-9a-f]{6}/gi) || []) {
+    const bg = layers.reduce((c, [col, a]) => c.map((v, i) => v * (1 - a) + col[i] * a), rgb(stop));
+    for (const fg of ["--ds-hero-text", "--ds-hero-text-muted"]) {
+      const r = ratio(hex(theme, fg), toHex(bg));
+      if (r < 4.5) {
+        failed++;
+        console.log(`FAIL contrast ${name}: ${fg} on hero scene over ${stop} = ${r.toFixed(2)} (min 4.5)`);
+      }
+    }
+  }
+}
 for (const [name, theme] of THEMES) {
   for (const [fg, bg, min] of PAIRS) {
     const r = ratio(hex(theme, fg), hex(theme, bg));
@@ -166,5 +194,5 @@ if (!reduced) {
   console.log("FAIL no prefers-reduced-motion rule in globals.css");
 }
 
-console.log(failed ? `\n${failed} problem(s)` : `check-ui: OK (${PAIRS.length} color pairs x ${THEMES.length} themes, no raw colors, px fonts or stray icons)`);
+console.log(failed ? `\n${failed} problem(s)` : `check-ui: OK (${PAIRS.length} color pairs x ${THEMES.length} themes and the hero scene, no raw colors, px fonts or stray icons)`);
 process.exit(failed ? 1 : 0);

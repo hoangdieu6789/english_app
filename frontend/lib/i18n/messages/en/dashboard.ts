@@ -27,6 +27,7 @@ export const dashboard: Record<keyof typeof source, string> = {
   "dashboard.hero.leftAfter": " to reach today's goal of {goal} — speak out loud, mistakes are fine.",
   "dashboard.hero.start": "Start speaking",
   "dashboard.hero.today": "done today",
+  "dashboard.hero.ringLabel": "{done} of {goal} answers done today",
   "dashboard.stat.review": "Cards to review today",
   "dashboard.stat.reviewNote": "new and missed words",
   "dashboard.stat.speakTime": "Speaking time today",
