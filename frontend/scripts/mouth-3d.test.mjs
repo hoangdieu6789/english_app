@@ -20,7 +20,7 @@ registerHooks({
 const S = await import("../lib/mouth-shapes.ts");
 const M = await import("../lib/mouth-3d.ts");
 const { MOUTH_SOUNDS, UPPER_INCISOR_TIP, UPPER_TOOTH, RIDGE, blendPose, jawOutline, lowerIncisorTip, lowerToothPoints, mouthSound, poseOf, roofY, sampleSmooth, shapeFacts, tonguePoints, upperOutline } = S;
-const { buildModel, clampView, cameraDir, DEFAULT_VIEW, lipShape, lookAt, openingAt, PITCH_RANGE, presetOf, VIEW_PRESETS, viewForDrag, viewForKey, YAW_RANGE } = M;
+const { buildModel, clampView, cameraDir, cutOutline, DEFAULT_VIEW, insideOutline, LABEL_CLEAR, LABEL_INSIDE, LABEL_PART, LABEL_W, LATERAL_DROP, lipShape, lookAt, openingAt, outlineMargin, PITCH_RANGE, presetOf, teethInnerW, TIP_REACH, VIEW_PRESETS, viewForDrag, viewForKey, YAW_RANGE } = M;
 
 const shape = (p, i = 0) => mouthSound(p).shapes[i];
 const pose = (p, i = 0) => poseOf(shape(p, i));
@@ -246,8 +246,8 @@ test("moving sounds: a blended pose builds a model between the two shapes", () =
 test("labels point at the parts the steps name", () => {
   const m = model("th");
   const at = Object.fromEntries(m.labels.map((l) => [l.id, l.at]));
-  assert.deepEqual(at.tongueTip.slice(0, 1), [pose("th").tip[0]]);
-  assert.ok(Math.hypot(at.ridge[0] - RIDGE[0], at.ridge[1] - RIDGE[1]) < 2);
+  assert.ok(Math.hypot(at.tongueTip[0] - pose("th").tip[0], at.tongueTip[1] - pose("th").tip[1]) < 4, "tongue tip label near the tip");
+  assert.ok(Math.hypot(at.ridge[0] - RIDGE[0], at.ridge[1] - RIDGE[1]) < 2.5, "ridge label just inside the palate at the ridge");
   assert.ok(Math.hypot(at.teeth[0] - UPPER_INCISOR_TIP[0], at.teeth[1] - UPPER_INCISOR_TIP[1]) < 3);
   // The soft palate label moves down with the soft palate (nasals).
   const soft = (ph) => model(ph).labels.find((l) => l.id === "softPalate").at[1];
@@ -272,4 +272,89 @@ test("camera: limited turning, preset angles, arrow keys, drag, reset", () => {
   assert.ok(near(fx, -1) && near(fw, 0));
   for (const id of Object.keys(VIEW_PRESETS)) assert.deepEqual(clampView(VIEW_PRESETS[id]), VIEW_PRESETS[id], `${id} inside the limits`);
   assert.ok(lookAt(VIEW_PRESETS.front)[2] > lookAt(VIEW_PRESETS.side)[2], "front view centres the half face");
+});
+
+/** Every pose the 3D view can show: each shape, and the blends of moving sounds. */
+function* everyPose() {
+  for (const s of MOUTH_SOUNDS) {
+    for (const [i, sh] of s.shapes.entries()) yield { id: `${s.phoneme}#${i}`, p: poseOf(sh), sh };
+    if (s.shapes[1]) for (let k = 1; k < 10; k++) yield { id: `${s.phoneme}@${k / 10}`, p: blendPose(poseOf(s.shapes[0]), poseOf(s.shapes[1]), k / 10), sh: s.shapes[0] };
+  }
+}
+
+test("outline helpers: inside / margin", () => {
+  const sq = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assert.ok(insideOutline([5, 5], sq));
+  assert.ok(!insideOutline([11, 5], sq));
+  assert.ok(near(outlineMargin([5, 2], sq), 2));
+  assert.ok(near(outlineMargin([12, 5], sq), -2));
+});
+
+// The 3D view shows a label only when the first thing in front of its point is its own part. A
+// point outside its part (floating in front of the tongue tip, in the air in front of the lips) or
+// under another part's cut face (the tongue tip behind the lower front tooth) would put the dot on
+// the wrong part or hide it in the default view.
+test("label points: inside their own part's cut face and clear of every cut face painted in front of it, for every pose", () => {
+  for (const { id, p, sh } of everyPose()) {
+    const m = buildModel(p, sh.air, sh.voiced);
+    const cuts = m.parts.map((pt) => ({ pt, o: cutOutline(pt) })).filter((c) => c.o);
+    for (const l of m.labels) {
+      assert.equal(l.part, LABEL_PART[l.id], `${id} ${l.id}: part`);
+      assert.equal(l.at[2], LABEL_W, `${id} ${l.id}: depth`);
+      const own = cuts.find((c) => c.pt.id === l.part);
+      assert.ok(own, `${id} ${l.id}: ${l.part} has a cut face`);
+      const q = [l.at[0], l.at[1]];
+      const inside = outlineMargin(q, own.o);
+      assert.ok(inside >= LABEL_INSIDE - 1e-9, `${id} ${l.id}: ${inside.toFixed(2)} inside ${l.part}`);
+      for (const c of cuts) {
+        if (c.pt.id === l.part || c.pt.layer <= own.pt.layer) continue;
+        const d = -outlineMargin(q, c.o);
+        assert.ok(d >= LABEL_CLEAR - 1e-9, `${id} ${l.id}: ${d.toFixed(2)} from ${c.pt.id}, which is in front of ${l.part}`);
+      }
+    }
+    const tip = m.labels.find((l) => l.id === "tongueTip").at;
+    assert.ok(Math.hypot(tip[0] - p.tip[0], tip[1] - p.tip[1]) <= TIP_REACH + 1e-9, `${id}: tongue tip label far from the tip`);
+  }
+});
+
+test("label points: the tongue tip one is on the tongue in front of the lower teeth's back edge for the sounds the review found (not on the tooth)", () => {
+  for (const ph of ["f", "v", "p", "b", "m", "k", "g", "ng", "uw", "w", "iy", "ih", "eh", "ae", "aa", "ay", "l", "n", "t", "d"]) {
+    const m = model(ph);
+    const q = m.labels.find((l) => l.id === "tongueTip").at;
+    const tooth = cutOutline(part(m, "lowerTooth0"));
+    assert.ok(-outlineMargin([q[0], q[1]], tooth) >= LABEL_CLEAR, `${ph}: tongue tip label on the lower tooth`);
+    assert.ok(insideOutline([q[0], q[1]], cutOutline(part(m, "tongue"))), `${ph}: tongue tip label off the tongue`);
+  }
+  for (const ph of ["f", "v", "iy", "ae", "aa"]) {
+    const m = model(ph);
+    const q = m.labels.find((l) => l.id === "lips").at;
+    assert.ok(insideOutline([q[0], q[1]], cutOutline(part(m, "upper"))), `${ph}: lips label in the air`);
+  }
+});
+
+test("tongue sides: t s k press against the side teeth; only /l/ lowers them (the air goes out over the sides)", () => {
+  // Points along the top of the tongue beside the side teeth (premolars and molars).
+  const sides = (ph) => {
+    const m = model(ph);
+    const tg = part(m, "tongue");
+    const p = pose(ph);
+    return tg.outline.map((q, k) => ({ q, d: tg.depth[k], tg })).filter(({ q }) => q[0] > 72 && q[0] < 100 && Math.hypot(q[0] - p.tip[0], q[1] - p.tip[1]) > 14 && q[1] < 100);
+  };
+  for (const ph of ["t", "d", "s", "z", "k", "g", "n", "sh"]) {
+    const pts = sides(ph);
+    assert.ok(pts.length > 2, ph);
+    for (const { q, d, tg } of pts) {
+      assert.ok(d >= teethInnerW(q[0]) + 1, `${ph}: tongue ${d.toFixed(1)} wide at x ${q[0].toFixed(0)}, teeth at ${teethInnerW(q[0]).toFixed(1)}`);
+      // Not lowered: the side at the teeth is as high as the middle.
+      assert.ok(near(tg.place(q[0], q[1], teethInnerW(q[0]))[1], q[1]), `${ph}: side lowered`);
+    }
+  }
+  for (const { q, tg } of sides("l")) {
+    const y = tg.place(q[0], q[1], teethInnerW(q[0]))[1];
+    assert.ok(y - q[1] >= LATERAL_DROP * 0.6, `l: side at x ${q[0].toFixed(0)} only ${(y - q[1]).toFixed(1)} lower`);
+  }
+  // /l/ keeps the tip on the ridge and the cut face is still the 2D side view (checked above).
+  assert.ok(model("l").facts.tipContact);
+  // θ: the tip is still narrow (it shows between the teeth from the front).
+  assert.ok(teethInnerW(48) === 0 && teethInnerW(100) > 15);
 });

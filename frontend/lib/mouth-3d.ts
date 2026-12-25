@@ -67,7 +67,18 @@ export type Marker =
   | { kind: "voice"; on: boolean; at: Pt };
 
 export type LabelId = "lips" | "teeth" | "ridge" | "softPalate" | "tongueTip";
-export type Label = { id: LabelId; at: P3 };
+/** at: the point the label marks; part: the id of the part it sits on (the scene hides the label
+ *  when the first thing in front of the point is another part). */
+export type Label = { id: LabelId; at: P3; part: string };
+
+/** The part each label sits on. */
+export const LABEL_PART: Record<LabelId, string> = {
+  lips: "upper",
+  teeth: "upperTooth0",
+  ridge: "upper",
+  softPalate: "velum",
+  tongueTip: "tongue",
+};
 
 export type Model = { parts: Part[]; markers: Marker[]; labels: Label[]; facts: ModelFacts };
 
@@ -77,8 +88,13 @@ export type Model = { parts: Part[]; markers: Marker[]; labels: Label[]; facts: 
 
 /** Half width of the face at the mouth (cheek to cheek / 2). */
 export const FACE_HALF = 36;
-/** Half width of the tongue body. */
+/** Half width of the tongue body (at least: behind the tip it is as wide as the teeth, TONGUE_SEAL). */
 export const TONGUE_HALF = 17;
+/** The sides of the tongue go this far past the tongue side of the upper teeth: they press against
+ *  them (t, s, k: the air can only go over the middle of the tongue). */
+export const TONGUE_SEAL = 1.5;
+/** For /l/ the sides of the tongue come down this far (the air goes out over them). */
+export const LATERAL_DROP = 7;
 /** Half width of the soft palate. */
 export const VELUM_HALF = 16;
 /** Side units per front-view unit, sideways (the front view is drawn bigger than life). */
@@ -167,6 +183,27 @@ function archAt(s: number): { w: number; x: number; tx: number; tw: number } {
   const dx = archX(w + 0.01) - archX(w);
   const n = Math.hypot(dx, 0.01);
   return { w, x: archX(w), tx: dx / n, tw: 0.01 / n };
+}
+
+/** x of the front of the middle upper front tooth. */
+const UPPER_TOOTH_FRONT = Math.min(...UPPER_TOOTH.map((q) => q[0]));
+/** How thick the teeth are from the outside of the arch to the tongue side. */
+const TOOTH_THICK = 9;
+/** The tongue side of the upper teeth seen from above, as (x, w) points from the middle back. */
+const TEETH_INNER: Pt[] = [];
+for (let s = 0; s <= 64; s++) {
+  const a = archAt(s);
+  TEETH_INNER.push([UPPER_TOOTH_FRONT + (a.x - archX(0)) + TOOTH_THICK * a.tw, Math.max(0, a.w - TOOTH_THICK * a.tx)]);
+}
+/** Depth (w) of the tongue side of the upper teeth at x: 0 behind the middle front teeth, about
+ *  17 at the molars (what the sides of the tongue press against). */
+export function teethInnerW(x: number): number {
+  if (x <= TEETH_INNER[0][0]) return 0;
+  for (let i = 1; i < TEETH_INNER.length; i++) {
+    const [a, b] = [TEETH_INNER[i - 1], TEETH_INNER[i]];
+    if (x <= b[0]) return lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0] || 1));
+  }
+  return TEETH_INNER[TEETH_INNER.length - 1][1];
 }
 
 type ToothSlot = { s0: number; width: number; index: number };
@@ -366,10 +403,22 @@ export function buildModel(p: Pose, air: Airflow, voiced: boolean): Model {
   const velum = strokeOutline(velumPoints(p), 3.6);
   const head = head3dOutline();
   const tip = p.tip;
-  const tongueDepth = tongue.map(([x, y]) => {
-    const d = Math.hypot(x - tip[0], y - tip[1]);
-    return lerp(5, TONGUE_HALF, smooth(0, 30, d));
-  });
+  // A narrow tip, then as wide as the teeth: the sides of the tongue touch the side teeth.
+  const tipDist = (x: number, y: number) => Math.hypot(x - tip[0], y - tip[1]);
+  const tongueHalf = (x: number, y: number) => {
+    const d = tipDist(x, y);
+    return Math.max(lerp(5, TONGUE_HALF, smooth(0, 30, d)), (teethInnerW(x) + TONGUE_SEAL) * smooth(2, 9, d));
+  };
+  const tongueDepth = tongue.map(([x, y]) => tongueHalf(x, y));
+  // /l/: the tip stays on the ridge but the sides come down, away from the side teeth (the air
+  // goes out there: the 3D view shows what the 2D side view can only draw as a dashed line).
+  const lateral = air === "lateral";
+  const tonguePlace = (u: number, v: number, w: number): P3 => {
+    if (!lateral) return [u, v, w];
+    const half = tongueHalf(u, v);
+    const drop = LATERAL_DROP * smooth(0.35 * half, 0.85 * half, w) * smooth(5, 14, tipDist(u, v)) * (1 - smooth(112, 132, u));
+    return [u, v + drop, w];
+  };
   // Front points get the face's width at their height (measured with the jaw closed), the rest
   // the width of the cheeks.
   const jawDepth = jaw.map((q) => {
@@ -391,7 +440,7 @@ export function buildModel(p: Pose, air: Airflow, voiced: boolean): Model {
     { id: "cheek", key: `jaw ${p.jaw}`, layer: 0, material: "skin", cut: "inside", outline: cheekOutline, depth: cheekOutline.map(() => FACE_HALF + 10), from: FACE_HALF - 6, round: 6, place: cheekPlace },
     { id: "throat", key: "static", layer: 0, material: "skin", cut: "inside", outline: throat, depth: throat.map(() => 44), from: 11, round: 6, place: (u, v, w) => [u, v, w] },
     { id: "velum", key: `velum ${p.velum}`, layer: 6, material: "skin", outline: velum, depth: velum.map(() => VELUM_HALF), round: 2.4, place: (u, v, w) => [u, v, w] },
-    { id: "tongue", layer: 2, material: "tongue", outline: tongue, depth: tongueDepth, round: 12, place: (u, v, w) => [u, v, w] },
+    { id: "tongue", layer: 2, material: "tongue", outline: tongue, depth: tongueDepth, round: 7, place: tonguePlace },
     ...teethParts(p, true),
     ...teethParts(p, false),
   ];
@@ -416,15 +465,119 @@ export function buildModel(p: Pose, air: Airflow, voiced: boolean): Model {
   markers.push({ kind: "voice", on: voiced, at: r.larynx });
 
   const vp = velumPoints(p);
-  const labels: Label[] = [
-    // A little into the head: seen from the front, a point inside the mouth is then hidden.
-    { id: "lips", at: [p.ulf[0] + 3, p.ulf[1] + 3, 1.5] },
-    { id: "teeth", at: [UPPER_INCISOR_TIP[0] + 1.5, UPPER_INCISOR_TIP[1] - 0.5, 2] },
-    { id: "ridge", at: [RIDGE[0] + 1, RIDGE[1] - 1, 1.5] },
-    { id: "softPalate", at: [vp[7][0], vp[7][1], 1.5] },
-    { id: "tongueTip", at: [tip[0], tip[1] + 1, 1.5] },
-  ];
+  const labels = placeLabels(p, parts, vp);
   return { parts, markers, labels, facts };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Label points: on their own part, where no other part's cut face is in front of them
+// ---------------------------------------------------------------------------------------------
+
+/** Point in a closed outline (even-odd). */
+export function insideOutline([x, y]: Pt, o: Pt[]): boolean {
+  let c = false;
+  for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
+    const [xi, yi] = o[i];
+    const [xj, yj] = o[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+/** Distance from a point to a closed outline: positive inside, negative outside. */
+export function outlineMargin(q: Pt, o: Pt[]): number {
+  let d = Infinity;
+  for (let i = 0; i < o.length; i++) {
+    const a = o[i];
+    const b = o[(i + 1) % o.length];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const t = clamp(((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy || 1));
+    d = Math.min(d, Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy));
+  }
+  return insideOutline(q, o) ? d : -d;
+}
+
+/** A part's cut face as (x, y) when it lies on the cut (w about 0), else null (teeth further along the arch, cheek, throat). */
+export function cutOutline(part: Part): Pt[] | null {
+  const pts = part.outline.map(([u, v]) => part.place(u, v, part.from ?? 0));
+  if (pts.some((q) => q[2] > 0.5)) return null;
+  return pts.map((q): Pt => [q[0], q[1]]);
+}
+
+/** How deep (w) the label points sit: just under the cut face, so a look at the cut from an angle sees them. */
+export const LABEL_W = 0.5;
+/** A label point is at least this far inside its own part's cut face... */
+export const LABEL_INSIDE = 0.8;
+/** ...and at least this far from the cut face of any part painted in front of it. */
+export const LABEL_CLEAR = 1.5;
+/** The tongue tip label stays this close to the tip. */
+export const TIP_REACH = 10;
+
+/** How well q works for a label on `own`: the smaller of its margin inside own and its distance
+ *  from every cut face painted in front of own (layer), minus nothing else. */
+function labelScore(q: Pt, own: Pt[], front: Pt[][]): number {
+  let s = outlineMargin(q, own) - LABEL_INSIDE;
+  for (const o of front) s = Math.min(s, -outlineMargin(q, o) - LABEL_CLEAR);
+  return s;
+}
+
+/** The first candidate that is inside own and clear of the parts in front, else the best one. */
+function pickPoint(cands: Pt[], own: Pt[], front: Pt[][]): Pt {
+  let best = cands[0];
+  let bestScore = -Infinity;
+  for (const q of cands) {
+    const s = labelScore(q, own, front);
+    if (s >= 0) return q;
+    if (s > bestScore) [best, bestScore] = [q, s];
+  }
+  return best;
+}
+
+function placeLabels(p: Pose, parts: Part[], vp: Pt[]): Label[] {
+  const cuts = new Map<string, { o: Pt[]; layer: number }>();
+  for (const pt of parts) {
+    const o = cutOutline(pt);
+    if (o) cuts.set(pt.id, { o, layer: pt.layer });
+  }
+  const own = (id: string) => cuts.get(id)?.o ?? [];
+  const inFront = (id: string) => [...cuts.entries()].filter(([k, c]) => k !== id && c.layer > (cuts.get(id)?.layer ?? 0)).map(([, c]) => c.o);
+  const at = (id: LabelId, q: Pt): Label => ({ id, at: [q[0], q[1], LABEL_W], part: LABEL_PART[id] });
+
+  // Tongue tip: from the tip toward the blade (and a little down into the tongue) until the point
+  // is inside the tongue and clear of the teeth and lips; above the lower teeth's edge when it can
+  // be (then the 3/4 and front views see it over the lower teeth).
+  const tongue = tonguePoints(p);
+  const blade = tongue[tongue.length - 1];
+  const tipCands: Pt[] = [];
+  for (let k = 0; k <= 20; k++) {
+    const t = k / 20;
+    const q: Pt = [lerp(p.tip[0], blade[0], t), lerp(p.tip[1], blade[1], t)];
+    for (const down of [1, 1.8, 2.6, 3.4]) tipCands.push([q[0], q[1] + down]);
+  }
+  // Never far from the tip (a dot on the middle of the tongue would not be the tip).
+  const near = tipCands.filter((q) => Math.hypot(q[0] - p.tip[0], q[1] - p.tip[1]) <= TIP_REACH);
+  const edge = lowerIncisorTip(p.jaw)[1];
+  const above = near.filter((q) => q[1] < edge - 0.5);
+  const tongueFront = inFront("tongue");
+  const ownTongue = own("tongue");
+  let tipAt = pickPoint(above.length ? above : near, ownTongue, tongueFront);
+  if (labelScore(tipAt, ownTongue, tongueFront) < 0) tipAt = pickPoint(near, ownTongue, tongueFront);
+
+  // Lips: the middle of the upper lip's front (between its front and lowest points), moved back
+  // into the lip until it is inside.
+  const mid: Pt = [(p.ulf[0] + p.ulb[0]) / 2, (p.ulf[1] + p.ulb[1]) / 2];
+  const lipCands: Pt[] = [];
+  for (let k = 0; k <= 16; k++) lipCands.push([mid[0] + k * 0.5, mid[1] - k * 0.15]);
+  const lipAt = pickPoint(lipCands, own("upper"), inFront("upper"));
+
+  return [
+    at("lips", lipAt),
+    at("teeth", [UPPER_INCISOR_TIP[0] + 1.5, UPPER_INCISOR_TIP[1] - 0.5]),
+    at("ridge", [RIDGE[0] + 1, RIDGE[1] - 2]),
+    at("softPalate", vp[7]),
+    at("tongueTip", tipAt),
+  ];
 }
 
 // ---------------------------------------------------------------------------------------------

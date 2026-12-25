@@ -44,15 +44,28 @@ The "How to say it" button sits next to weak sounds in the Practice result, in t
   p b m lips closed all across, k g ŋ back of the tongue on the soft palate, r curled and not touching,
   l t d n tip on the ridge, u w rounded and pushed out, i spread, æ ɑ jaw open, nasals lower the soft
   palate) and that the cut face is the 2D side view.
+- The tongue is narrow at the tip and as wide as the teeth behind it: for t s k its sides press on the
+  side teeth; only /l/ lowers them (the air goes out over the sides, which the 2D view can only draw as a
+  dashed line).
+- Labels: each one sits on a part (`LABEL_PART`), just under the cut face, inside that part's outline and
+  clear of every part painted in front of it (tested for every pose). The scene shows a label only when
+  the first part a ray from the camera meets is the label's own part; otherwise it fades out (the tongue
+  tip from the front, the ridge behind the face). Label texts stay inside the box, off each other and
+  off every point; leaders that would cross swap places and are drawn to where the text really is.
 - Parts are rounded slabs pushed sideways from their 2D outline (head, upper lip and palate, jaw, tongue,
   soft palate, cheek and throat walls, teeth along a dental arch). The lips close at the corners (the
   opening is an ellipse as wide as the 2D front view's).
 - Loading: `mouth-diagram.tsx` imports `components/mouth-3d.tsx` by hand when the 3D tab opens (not with
   the guide text, never on Practice). A failed chunk or no WebGL shows a short note and the 2D pictures.
+  The bundler keeps a failed chunk for the page's life, so the note asks the learner to reload.
 - Cost: it draws only when something changes (pose, angle, size, theme) or during a move, never in a
-  loop; pixel ratio at most 2; nothing is drawn in a hidden tab; closing the tab or the guide frees every
+  loop; pixel ratio at most 2 (read again when the page is zoomed or moves to another screen); marker
+  buffers are filled in place during a move; nothing is drawn in a hidden tab; closing the tab or the guide frees every
   geometry and material and gives the WebGL context back; a lost context shows a note and comes back.
-- Controls: drag (touch: sideways), arrow keys, Home, preset angles (side, 3/4, front), reset, labels on/off.
-  With `prefers-reduced-motion`: no animation and no camera easing; moving sounds get a Start / End switch.
+- Controls: drag, arrow keys, Home, preset angles (side, 3/4, front; a radio group), reset, labels on/off.
+  The model box is `role="application"`; its name says the arrow keys turn it and the angle buttons do
+  the same. Touch: the canvas takes every touch (`touch-action: none`); a swipe that starts sideways
+  turns the model (then up and down turn it too), one that starts up or down scrolls the guide.
+  With `prefers-reduced-motion`: no animation and no camera easing; moving sounds get a Start / End switch (a radio group).
 - Colours are read from the tokens (`readMouthColors`) and read again when the theme, palette or contrast
   changes.

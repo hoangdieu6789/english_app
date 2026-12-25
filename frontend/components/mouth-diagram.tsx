@@ -3,6 +3,7 @@
 import { Component, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
 import type { Mouth3DProps } from "@/components/mouth-3d";
+import { RadioButtons } from "@/components/radio-buttons";
 import { Loading, Skeleton } from "@/components/skeleton";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { blendPose, cycleBlend, frontGeometry, poseOf, shapeFacts, sideGeometry, type MouthSound, type Pose, type Shape } from "@/lib/mouth-shapes";
@@ -186,8 +187,10 @@ const CYCLE_MS = 3200; // hold start, move, hold end, move back
 const AUTO_CYCLES = 3;
 
 // The 3D view (with three.js) is its own chunk, loaded by hand when the 3D tab is opened (not with
-// the guide text, never on Practice). Like the guide button (sound-help-button.tsx), a chunk that
-// cannot load only shows a message and the 2D pictures; the next try loads it again.
+// the guide text, never on Practice). A chunk that cannot load only shows a message and the 2D
+// pictures. Opening the tab again does not help: the bundler keeps the failed load for the rest
+// of the page's life, so the message asks the learner to reload the page (sounds.3d.loadFailed).
+// loading3d is still cleared on a failure, so a future bundler that does retry would work.
 type View3D = ComponentType<Mouth3DProps>;
 let loaded3d: View3D | null = null;
 let loading3d: Promise<View3D> | null = null;
@@ -312,15 +315,7 @@ function ViewTabs({ kind, onChange, panelId }: { kind: PictureKind; onChange: (k
 /** Start / end switch for moving sounds when the learner asked for less motion (3D view). */
 function ShapeSwitch({ pick, onPick, labels }: { pick: 0 | 1; onPick: (p: 0 | 1) => void; labels: [string, string] }) {
   const { t } = useI18n();
-  return (
-    <div role="group" aria-label={t("sounds.3d.showShape")} style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-      {labels.map((label, i) => (
-        <button key={i} type="button" className={`ds-btn ds-btn-sm${pick === i ? "" : " ds-btn-outline"}`} aria-pressed={pick === i} onClick={() => onPick(i as 0 | 1)}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
+  return <RadioButtons label={t("sounds.3d.showShape")} options={labels.map((label, i) => ({ value: i as 0 | 1, label }))} value={pick} onChange={onPick} />;
 }
 
 /**

@@ -25,6 +25,8 @@ export type MouthColors = {
   nose: string;
   voice: string;
   block: string;
+  /** Outline of the block ring (the text colour: strongest contrast in every theme). */
+  ink: string;
 };
 
 export const MAX_DPR = 2;
@@ -48,7 +50,7 @@ function cssColor(ctx: CanvasRenderingContext2D | null, value: string, fallback 
   return c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
 }
 
-type Palette = Record<Material | "line" | "air" | "nose" | "voice" | "block", THREE.Color>;
+type Palette = Record<Material | "line" | "air" | "nose" | "voice" | "block" | "ink", THREE.Color>;
 
 function palette(colors: MouthColors): Palette {
   const cv = document.createElement("canvas");
@@ -75,6 +77,7 @@ function palette(colors: MouthColors): Palette {
     nose: col(colors.nose),
     voice: col(colors.voice),
     block: col(colors.block),
+    ink: col(colors.ink),
   };
 }
 
@@ -237,12 +240,16 @@ function fillEdge(geo: THREE.BufferGeometry, edge: Float32Array) {
 }
 
 /** A round tube along polylines in the plane w (one geometry for several pieces, e.g. dashes). */
-function tubes(lines: Pt[][], radius: number, w: number, sides = 8): THREE.BufferGeometry {
-  const pos: number[] = [];
+type TubeData = { pos: Float32Array; idx: number[] };
+function tubes(lines: Pt[][], radius: number, w: number, sides = 8): TubeData {
+  let count = 0;
+  for (const line of lines) if (line.length >= 2) count += line.length * sides;
+  const pos = new Float32Array(count * 3);
   const idx: number[] = [];
+  let vi = 0;
   for (const line of lines) {
     if (line.length < 2) continue;
-    const start = pos.length / 3;
+    const start = vi;
     for (let i = 0; i < line.length; i++) {
       const a = line[Math.max(0, i - 1)];
       const b = line[Math.min(line.length - 1, i + 1)];
@@ -256,7 +263,10 @@ function tubes(lines: Pt[][], radius: number, w: number, sides = 8): THREE.Buffe
         const ang = (s / sides) * Math.PI * 2;
         const cs = Math.cos(ang) * radius;
         const sn = Math.sin(ang) * radius;
-        pos.push(line[i][0] - ty * cs, line[i][1] + tx * cs, w + sn);
+        pos[vi * 3] = line[i][0] - ty * cs;
+        pos[vi * 3 + 1] = line[i][1] + tx * cs;
+        pos[vi * 3 + 2] = w + sn;
+        vi++;
       }
     }
     for (let i = 0; i + 1 < line.length; i++) {
@@ -267,11 +277,24 @@ function tubes(lines: Pt[][], radius: number, w: number, sides = 8): THREE.Buffe
       }
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(idx);
+  return { pos, idx };
+}
+
+/** Puts tube data into a geometry: in place when the size is the same (an animation frame
+ *  moves the air path a little; no new GPU buffers for it). */
+function fillTube(geo: THREE.BufferGeometry, d: TubeData) {
+  const pos = geo.getAttribute("position") as THREE.BufferAttribute | undefined;
+  const index = geo.getIndex();
+  if (pos && pos.array.length === d.pos.length && index && index.array.length === d.idx.length) {
+    (pos.array as Float32Array).set(d.pos);
+    pos.needsUpdate = true;
+  } else {
+    geo.setAttribute("position", new THREE.BufferAttribute(d.pos, 3));
+    geo.deleteAttribute("normal");
+    geo.setIndex(d.idx);
+  }
   geo.computeVertexNormals();
-  return geo;
+  geo.computeBoundingSphere();
 }
 
 /** Cuts a polyline into dashes (length dash, gap gap). */
@@ -303,23 +326,107 @@ function dashes(pts: Pt[], dash: number, gap: number): Pt[][] {
   return out;
 }
 
-/** An arrow head at the end of a polyline, pointing along its last piece. */
-function arrowHead(pts: Pt[], size: number, w: number): THREE.BufferGeometry {
+/** An arrow head (a cone made once per marker slot): placed at the end of a polyline, pointing along its last piece. */
+const ARROW = 4.4;
+function arrowGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.ConeGeometry(ARROW * 0.55, ARROW * 1.3, 12);
+  geo.translate(0, ARROW * 0.45, 0);
+  return geo;
+}
+const UP = new THREE.Vector3(0, 1, 0);
+function placeArrow(mesh: THREE.Mesh, pts: Pt[], w: number) {
   const end = pts[pts.length - 1];
   const prev = pts[Math.max(0, pts.length - 3)];
   const dir = new THREE.Vector3(end[0] - prev[0], end[1] - prev[1], 0).normalize();
-  const geo = new THREE.ConeGeometry(size * 0.55, size * 1.3, 12);
-  geo.translate(0, size * 0.45, 0);
-  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
-  geo.translate(end[0], end[1], w);
+  mesh.quaternion.setFromUnitVectors(UP, dir);
+  mesh.position.set(end[0], end[1], w);
+}
+
+/** The block ring (where the air is stopped), and a thin ring in the text colour around it so it
+ *  stands out on the pink tongue and soft palate in dark themes too. */
+function ringGeometry(): THREE.BufferGeometry {
+  return new THREE.TorusGeometry(3.2, 0.75, 8, 28);
+}
+function ringOutlineGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.TorusGeometry(3.2, 1.25, 8, 28);
+  geo.translate(0, 0, 0.6); // just behind the ring
   return geo;
+}
+
+type MarkMat = "air" | "nose" | "block" | "voice" | "still";
+/** One mesh of a marker: a tube (air path, noise, voice), an arrow head or the block ring. */
+type Piece = { kind: "tube"; lines: Pt[][]; radius: number; mat: MarkMat } | { kind: "arrow"; pts: Pt[]; mat: MarkMat } | { kind: "ring"; at: Pt; mat: MarkMat };
+
+function markerPieces(m: Marker): Piece[] {
+  switch (m.kind) {
+    case "air":
+      return [
+        { kind: "tube", lines: m.dashed ? dashes(m.pts, 2.5, 3) : [m.pts], radius: 1, mat: "air" },
+        { kind: "arrow", pts: m.pts, mat: "air" },
+      ];
+    case "nose":
+      return [
+        { kind: "tube", lines: dashes(m.pts, 5, 3), radius: 1, mat: "nose" },
+        { kind: "arrow", pts: m.pts, mat: "nose" },
+      ];
+    case "noise":
+      return [{ kind: "tube", lines: m.lines, radius: 0.75, mat: "air" }];
+    case "block":
+      return [{ kind: "ring", at: m.at, mat: "block" }];
+    case "voice": {
+      const [x, y] = m.at;
+      const lines: Pt[][] = m.on
+        ? [[[x - 12, y], [x - 9, y - 4], [x - 6, y + 4], [x - 3, y - 4], [x, y + 4], [x + 3, y - 4], [x + 6, y + 4], [x + 9, y - 4], [x + 12, y]]]
+        : [[[x - 12, y], [x - 4, y]], [[x + 4, y], [x + 12, y]]];
+      return [{ kind: "tube", lines, radius: 0.9, mat: m.on ? "voice" : "still" }];
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
 // The scene
 // ---------------------------------------------------------------------------------------------
 
-type LabelEl = { el: HTMLElement; at: P3 };
+type LabelEl = { el: HTMLElement; at: P3; part: string };
+
+/** Where each label's text sits from its point (CSS px): away from the mouth, not on top of each other. */
+export const LABEL_OFFSET: Record<LabelId, [number, number]> = {
+  lips: [-38, 6],
+  teeth: [-26, -34],
+  ridge: [14, -40],
+  softPalate: [30, -30],
+  tongueTip: [16, 38],
+};
+/** From the front the cut is on the right and the face on the left: labels go to the empty right side. */
+export const LABEL_OFFSET_FRONT: Record<LabelId, [number, number]> = {
+  lips: [56, 34],
+  teeth: [56, -34],
+  ridge: [56, -60],
+  softPalate: [56, -84],
+  tongueTip: [56, 66],
+};
+/** Past this yaw the labels use LABEL_OFFSET_FRONT. */
+export const FRONT_YAW = 55;
+/** A label shows only when the first thing in front of its point is its own part, at most this
+ *  far in front (side units): the points sit just under the cut face (LABEL_W), and seen from the
+ *  front the lip / teeth / tongue tip points are a few units behind the front surface. */
+const OWN_HIT_AHEAD = 8;
+
+type TextBox = { id: LabelId; el: HTMLElement; text: HTMLElement; leader: HTMLElement | null; x: number; y: number; w: number; h: number; dx: number; dy: number; left: number; top: number };
+
+/** The point of a rectangle nearest to (x, y): where a leader line from (x, y) ends. */
+function nearestOnRect(b: TextBox): [number, number] {
+  return [Math.min(Math.max(b.x, b.left), b.left + b.w), Math.min(Math.max(b.y, b.top), b.top + b.h)];
+}
+/** Do the segments p1-p2 and q1-q2 cross (not just touch)? */
+function crosses(p1: [number, number], p2: [number, number], q1: [number, number], q2: [number, number]): boolean {
+  const o = (a: [number, number], b: [number, number], c: [number, number]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const d1 = o(q1, q2, p1);
+  const d2 = o(q1, q2, p2);
+  const d3 = o(p1, p2, q1);
+  const d4 = o(p1, p2, q2);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
 
 export class MouthScene {
   onContextLost?: () => void;
@@ -347,6 +454,9 @@ export class MouthScene {
   private hemi = new THREE.HemisphereLight("white", "gray", 1.5);
   private mats: ReturnType<MouthScene["makeMaterials"]>;
   private meshes = new Map<string, { mesh: THREE.Mesh; line: THREE.LineLoop; key?: string }>();
+  /** The marker meshes, kept from frame to frame (an animation updates their buffers in place). */
+  private markSlots: { kind: Piece["kind"]; mesh: THREE.Mesh }[] = [];
+  private dprQuery: MediaQueryList | null = null;
   /** When the label occlusion was last worked out (it is checked at most every OCCLUSION_MS while moving). */
   private occlusionAt = 0;
   private occluded = new Map<LabelId, boolean>();
@@ -385,6 +495,30 @@ export class MouthScene {
     canvas.addEventListener("webglcontextlost", this.handleLost, false);
     canvas.addEventListener("webglcontextrestored", this.handleRestored, false);
     document.addEventListener("visibilitychange", this.handleVisible);
+    // Page zoom fires resize (the canvas's CSS size may not change); another screen fires the query.
+    window.addEventListener("resize", this.handleDpr);
+    this.watchDpr();
+  }
+
+  /** The window moved to a screen with another pixel ratio (or the page was zoomed): draw at the new one (capped). */
+  private watchDpr() {
+    this.dprQuery?.removeEventListener("change", this.handleDpr);
+    this.dprQuery = typeof window.matchMedia === "function" ? window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`) : null;
+    this.dprQuery?.addEventListener("change", this.handleDpr);
+  }
+
+  private handleDpr = () => {
+    this.updateDpr();
+    this.watchDpr();
+  };
+
+  private updateDpr() {
+    const dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
+    if (dpr === this.dpr) return;
+    this.dpr = dpr;
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(this.size.w, this.size.h, false);
+    this.requestRender();
   }
 
   /** The pixel ratio the scene draws at (capped). */
@@ -398,7 +532,7 @@ export class MouthScene {
     if (!this.labelBox || !this.model) return;
     for (const l of this.model.labels) {
       const el = this.labelBox.querySelector<HTMLElement>(`[data-part="${l.id}"]`);
-      if (el) this.labels.set(l.id, { el, at: l.at });
+      if (el) this.labels.set(l.id, { el, at: l.at, part: l.part });
     }
   }
 
@@ -435,6 +569,8 @@ export class MouthScene {
 
   resize(w: number, h: number) {
     this.size = { w: Math.max(1, w), h: Math.max(1, h) };
+    this.dpr = Math.min(MAX_DPR, window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.size.w, this.size.h, false);
     this.camera.aspect = this.size.w / this.size.h;
     this.camera.updateProjectionMatrix();
@@ -462,6 +598,7 @@ export class MouthScene {
       block: glow(pal.block),
       voice: glow(pal.voice),
       still: glow(pal.line),
+      ringEdge: new THREE.MeshBasicMaterial({ color: pal.ink }),
     };
   }
 
@@ -486,6 +623,7 @@ export class MouthScene {
       if (!entry) {
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), part.material === "teeth" ? this.mats.teeth : this.mats.body);
         mesh.userData.teeth = part.material === "teeth";
+        mesh.userData.part = part.id;
         const line = new THREE.LineLoop(new THREE.BufferGeometry(), this.mats.edge);
         this.parts.add(mesh, line);
         entry = { mesh, line, key: part.key };
@@ -502,40 +640,40 @@ export class MouthScene {
       this.parts.remove(e.mesh, e.line);
       this.meshes.delete(id);
     }
-    this.clearGroup(this.marks);
-    for (const m of model.markers) this.addMarker(m);
+    this.updateMarkers(model.markers);
     this.bindLabels();
   }
 
-  private addMarker(m: Marker) {
-    const mats = this.mats;
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material) => this.marks.add(new THREE.Mesh(geo, mat));
-    switch (m.kind) {
-      case "air":
-        add(tubes(m.dashed ? dashes(m.pts, 2.5, 3) : [m.pts], 1, MARK_W), mats.air);
-        add(arrowHead(m.pts, 4.4, MARK_W), mats.air);
-        break;
-      case "nose":
-        add(tubes(dashes(m.pts, 5, 3), 1, MARK_W), mats.nose);
-        add(arrowHead(m.pts, 4.4, MARK_W), mats.nose);
-        break;
-      case "noise":
-        add(tubes(m.lines, 0.75, MARK_W), mats.air);
-        break;
-      case "block": {
-        const geo = new THREE.TorusGeometry(3.2, 0.75, 8, 28);
-        geo.translate(m.at[0], m.at[1], MARK_W);
-        add(geo, mats.block);
-        break;
+  /** The air path, noise, block and voice: the meshes from last time are reused (their buffers
+   *  are filled in place when the size is the same), so an animation frame makes no new buffers. */
+  private updateMarkers(markers: Marker[]) {
+    const pieces = markers.flatMap(markerPieces);
+    pieces.forEach((pc, i) => {
+      let slot: (typeof this.markSlots)[number] | undefined = this.markSlots[i];
+      if (slot && slot.kind !== pc.kind) {
+        slot.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+        this.marks.remove(slot.mesh);
+        slot = undefined;
       }
-      case "voice": {
-        const [x, y] = m.at;
-        const lines: Pt[][] = m.on
-          ? [[[x - 12, y], [x - 9, y - 4], [x - 6, y + 4], [x - 3, y - 4], [x, y + 4], [x + 3, y - 4], [x + 6, y + 4], [x + 9, y - 4], [x + 12, y]]]
-          : [[[x - 12, y], [x - 4, y]], [[x + 4, y], [x + 12, y]]];
-        add(tubes(lines, 0.9, MARK_W), m.on ? mats.voice : mats.still);
-        break;
+      if (!slot) {
+        const geo = pc.kind === "arrow" ? arrowGeometry() : pc.kind === "ring" ? ringGeometry() : new THREE.BufferGeometry();
+        slot = { kind: pc.kind, mesh: new THREE.Mesh(geo, this.mats[pc.mat]) };
+        if (pc.kind === "ring") slot.mesh.add(new THREE.Mesh(ringOutlineGeometry(), this.mats.ringEdge));
+        this.marks.add(slot.mesh);
+        this.markSlots[i] = slot;
       }
+      const mesh = slot.mesh;
+      mesh.material = this.mats[pc.mat];
+      if (pc.kind === "tube") fillTube(mesh.geometry, tubes(pc.lines, pc.radius, MARK_W));
+      else if (pc.kind === "arrow") placeArrow(mesh, pc.pts, MARK_W);
+      else {
+        mesh.position.set(pc.at[0], pc.at[1], MARK_W);
+        (mesh.children[0] as THREE.Mesh).material = this.mats.ringEdge;
+      }
+    });
+    for (const slot of this.markSlots.splice(pieces.length)) {
+      slot.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      this.marks.remove(slot.mesh);
     }
   }
 
@@ -581,13 +719,18 @@ export class MouthScene {
     this.camera.updateMatrixWorld();
   }
 
-  /** Moves the HTML labels to their points; a label whose point is hidden behind the model fades out. */
+  /**
+   * Moves the HTML labels to their points. A label shows only when the first part a ray from the
+   * camera meets on the way to its point is the label's own part (LABEL_PART), close to the point:
+   * a label whose point is behind another part (the lower teeth in front of the tongue tip, the
+   * face in front of the ridge) fades out instead of marking the wrong part.
+   */
   private placeLabels() {
     if (this.labels.size === 0) return;
     const meshes = this.parts.children.filter((o) => (o as THREE.Mesh).isMesh);
     const v = new THREE.Vector3();
-    // Hidden behind the model? Ray casts are the costly part of a frame: at most every
-    // OCCLUSION_MS; a skipped check is done by one more frame when the time is up.
+    // Ray casts are the costly part of a frame: at most every OCCLUSION_MS; a skipped check is
+    // done by one more frame when the time is up.
     const now = performance.now();
     const wait = OCCLUSION_MS - (now - this.occlusionAt);
     const check = wait <= 0;
@@ -598,7 +741,8 @@ export class MouthScene {
         this.requestRender();
       }, wait + 16);
     }
-    for (const [id, { el, at }] of this.labels) {
+    const shown: { id: LabelId; el: HTMLElement; x: number; y: number }[] = [];
+    for (const [id, { el, at, part }] of this.labels) {
       v.set(at[0], at[1], at[2]);
       this.parts.localToWorld(v);
       if (check) {
@@ -606,59 +750,97 @@ export class MouthScene {
         this.raycaster.set(this.camera.position, v.clone().sub(this.camera.position).normalize());
         this.raycaster.far = dist + 1;
         const hit = this.raycaster.intersectObjects(meshes, false)[0];
-        // (The points sit 1.5 into the head, so an oblique look at the cut still counts as seen.)
-        this.occluded.set(id, !!hit && hit.distance < dist - 6);
+        const own = !!hit && hit.object.userData.part === part && hit.distance > dist - OWN_HIT_AHEAD;
+        this.occluded.set(id, !own);
       }
-      const hidden = this.occluded.get(id) ?? false;
+      const hidden = this.occluded.get(id) ?? true;
       v.project(this.camera);
       const x = (v.x * 0.5 + 0.5) * this.size.w;
       const y = (-v.y * 0.5 + 0.5) * this.size.h;
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       el.dataset.hidden = hidden ? "true" : "false";
+      if (!hidden) shown.push({ id, el, x, y });
     }
-    this.keepLabelsInside();
+    this.layoutTexts(shown);
   }
 
   /**
-   * Keeps the label texts inside the box (narrow phone screens) and off each other: a text that
-   * would cover one above it moves down (or up when there is no room below).
+   * Places the label texts: at their offset from the point, leaders that would cross swap places
+   * (the texts then go in the same order as their points), inside the box (narrow phone screens),
+   * off each other and off every label point (their own too); then each leader is drawn from the
+   * point to the nearest edge of its text where the text really ended up.
    */
-  private keepLabelsInside() {
-    if (!this.labelBox) return;
-    const box = this.labelBox.getBoundingClientRect();
+  private layoutTexts(shown: { id: LabelId; el: HTMLElement; x: number; y: number }[]) {
+    const { w: W, h: H } = this.size;
     const pad = 4;
-    type Item = { text: HTMLElement; x: number; y: number; w: number; h: number; dx: number; dy: number };
-    const items: Item[] = [];
-    for (const { el } of this.labels.values()) {
-      const text = el.querySelector<HTMLElement>(".mouth3d-text");
-      if (!text || el.dataset.hidden === "true") continue;
-      const r = text.getBoundingClientRect();
-      // Where the text is without the last nudge.
-      const x = r.left - (parseFloat(text.style.getPropertyValue("--nx")) || 0) - box.left;
-      const y = r.top - (parseFloat(text.style.getPropertyValue("--ny")) || 0) - box.top;
-      const dx = x < pad ? pad - x : x + r.width > box.width - pad ? box.width - pad - (x + r.width) : 0;
-      const dy = y < pad ? pad - y : y + r.height > box.height - pad ? box.height - pad - (y + r.height) : 0;
-      items.push({ text, x, y, w: r.width, h: r.height, dx, dy });
+    const table = this.view.yaw > FRONT_YAW ? LABEL_OFFSET_FRONT : LABEL_OFFSET;
+    // Read every size first, then write (one layout per frame).
+    const boxes: TextBox[] = [];
+    for (const s of shown) {
+      const text = s.el.querySelector<HTMLElement>(".mouth3d-text");
+      if (!text || !text.offsetWidth) continue;
+      const [dx, dy] = table[s.id];
+      boxes.push({ ...s, text, leader: s.el.querySelector<HTMLElement>(".mouth3d-leader"), w: text.offsetWidth, h: text.offsetHeight, dx, dy, left: 0, top: 0 });
     }
-    items.sort((a, b) => a.y + a.dy - (b.y + b.dy));
-    for (let i = 0; i < items.length; i++) {
-      const a = items[i];
-      for (let j = 0; j < i; j++) {
-        const b = items[j];
-        const ax = a.x + a.dx;
-        const bx = b.x + b.dx;
-        const ay = a.y + a.dy;
-        const by = b.y + b.dy;
-        if (ax < bx + b.w + 2 && bx < ax + a.w + 2 && ay < by + b.h + 2 && by < ay + a.h + 2) {
-          const down = by + b.h + 2 - ay;
-          if (ay + down + a.h <= box.height - pad) a.dy += down;
-          else a.dy -= ay + a.h + 2 - by;
+    const atOffset = (b: TextBox) => {
+      b.left = b.x + b.dx - (b.dx < -5 ? b.w : b.dx > 5 ? 0 : b.w / 2);
+      b.top = b.y + b.dy - (b.dy < -5 ? b.h : b.dy > 5 ? 0 : b.h / 2);
+    };
+    boxes.forEach(atOffset);
+    // Leaders that cross: swap the two texts' vertical offsets (a few passes are enough for 5 labels).
+    for (let pass = 0; pass < 4; pass++) {
+      let swapped = false;
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const [a, b] = [boxes[i], boxes[j]];
+          if (!crosses([a.x, a.y], nearestOnRect(a), [b.x, b.y], nearestOnRect(b))) continue;
+          [a.dy, b.dy] = [b.dy, a.dy];
+          atOffset(a);
+          atOffset(b);
+          swapped = true;
         }
       }
+      if (!swapped) break;
     }
-    for (const it of items) {
-      it.text.style.setProperty("--nx", `${it.dx.toFixed(1)}px`);
-      it.text.style.setProperty("--ny", `${it.dy.toFixed(1)}px`);
+    // Inside the box.
+    for (const b of boxes) {
+      b.left = Math.min(Math.max(b.left, pad), Math.max(pad, W - pad - b.w));
+      b.top = Math.min(Math.max(b.top, pad), Math.max(pad, H - pad - b.h));
+    }
+    const overlap = (l: number, t: number, w: number, h: number, l2: number, t2: number, w2: number, h2: number) => l < l2 + w2 && l2 < l + w && t < t2 + h2 && t2 < t + h;
+    const fits = (top: number, h: number) => top >= pad && top + h <= H - pad;
+    // Off each other: a text that would cover one above it moves down (or up when there is no room).
+    boxes.sort((a, b) => a.top - b.top);
+    for (let i = 0; i < boxes.length; i++) {
+      const a = boxes[i];
+      for (let j = 0; j < i; j++) {
+        const b = boxes[j];
+        if (!overlap(a.left, a.top, a.w, a.h, b.left - 2, b.top - 2, b.w + 4, b.h + 4)) continue;
+        const down = b.top + b.h + 2;
+        a.top = fits(down, a.h) ? down : b.top - 2 - a.h;
+      }
+    }
+    // Off every label point: a text on top of a point moves just above or below it (the nearer
+    // side that fits and covers no other text).
+    const DOT = 7;
+    for (const a of boxes) {
+      for (const d of boxes) {
+        if (!overlap(a.left, a.top, a.w, a.h, d.x - DOT, d.y - DOT, DOT * 2, DOT * 2)) continue;
+        const below = d.y + DOT;
+        const above = d.y - DOT - a.h;
+        const free = (top: number) => fits(top, a.h) && boxes.every((o) => o === a || !overlap(a.left, top, a.w, a.h, o.left, o.top, o.w, o.h));
+        const order = Math.abs(below - a.top) < Math.abs(above - a.top) ? [below, above] : [above, below];
+        a.top = order.find(free) ?? order.find((t) => fits(t, a.h)) ?? a.top;
+      }
+    }
+    for (const b of boxes) {
+      b.text.style.left = `${(b.left - b.x).toFixed(1)}px`;
+      b.text.style.top = `${(b.top - b.y).toFixed(1)}px`;
+      if (!b.leader) continue;
+      const [nx, ny] = nearestOnRect(b);
+      const len = Math.hypot(nx - b.x, ny - b.y);
+      b.leader.style.width = `${len < 5 ? 0 : len.toFixed(1)}px`;
+      b.leader.style.transform = `rotate(${((Math.atan2(ny - b.y, nx - b.x) * 180) / Math.PI).toFixed(1)}deg)`;
     }
   }
 
@@ -689,7 +871,11 @@ export class MouthScene {
     this.canvas.removeEventListener("webglcontextlost", this.handleLost);
     this.canvas.removeEventListener("webglcontextrestored", this.handleRestored);
     document.removeEventListener("visibilitychange", this.handleVisible);
+    this.dprQuery?.removeEventListener("change", this.handleDpr);
+    window.removeEventListener("resize", this.handleDpr);
     this.clearGroup(this.parts);
+    for (const slot of this.markSlots) slot.mesh.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.markSlots = [];
     this.clearGroup(this.marks);
     this.meshes.clear();
     this.disposeMaterials();
@@ -728,5 +914,6 @@ export function readMouthColors(el: Element): MouthColors {
     nose: v("--ds-primary"),
     voice: v("--ds-warning"),
     block: v("--ds-danger"),
+    ink: v("--ds-text"),
   };
 }
