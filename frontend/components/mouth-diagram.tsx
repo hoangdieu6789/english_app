@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Component, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
+import type { Mouth3DProps } from "@/components/mouth-3d";
+import { Loading, Skeleton } from "@/components/skeleton";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { blendPose, cycleBlend, frontGeometry, poseOf, shapeFacts, sideGeometry, type MouthSound, type Pose, type Shape } from "@/lib/mouth-shapes";
 
@@ -183,10 +185,148 @@ function ShapePair({ shape, pose, caption, inRow = false, decorative = false }: 
 const CYCLE_MS = 3200; // hold start, move, hold end, move back
 const AUTO_CYCLES = 3;
 
+// The 3D view (with three.js) is its own chunk, loaded by hand when the 3D tab is opened (not with
+// the guide text, never on Practice). Like the guide button (sound-help-button.tsx), a chunk that
+// cannot load only shows a message and the 2D pictures; the next try loads it again.
+type View3D = ComponentType<Mouth3DProps>;
+let loaded3d: View3D | null = null;
+let loading3d: Promise<View3D> | null = null;
+function load3d(): Promise<View3D> {
+  if (loaded3d) return Promise.resolve(loaded3d);
+  loading3d ??= import("@/components/mouth-3d").then(
+    (m) => (loaded3d = m.default),
+    (err) => {
+      loading3d = null;
+      throw err;
+    },
+  );
+  return loading3d;
+}
+
+/** A render error inside the 3D view falls back to the 2D pictures instead of breaking the page. */
+class Boundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** The 3D tab: loads the 3D view; no WebGL or a failed load shows the 2D pictures with a short note. */
+function Mouth3DSlot({ pose, shape, description, reduced, fallback }: { pose: Pose; shape: Shape; description: string; reduced: boolean; fallback: ReactNode }) {
+  const { t } = useI18n();
+  const [View, setView] = useState<View3D | null>(() => loaded3d);
+  const [problem, setProblem] = useState<null | "load" | "webgl">(null);
+  useEffect(() => {
+    if (View) return;
+    let gone = false;
+    load3d().then(
+      (c) => !gone && setView(() => c),
+      () => !gone && setProblem("load"),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [View]);
+  if (problem) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <p role="status" style={{ margin: 0, padding: "8px 12px", borderRadius: "var(--ds-radius-md)", background: "var(--ds-warning-bg)", border: "1px solid var(--ds-warning-border)", color: "var(--ds-text)", fontSize: "var(--text-sm)" }}>
+          {t(problem === "load" ? "sounds.3d.loadFailed" : "sounds.3d.noWebgl")}
+        </p>
+        {fallback}
+      </div>
+    );
+  }
+  if (!View) {
+    return (
+      <Loading label={t("sounds.3d.loading")}>
+        <Skeleton h="auto" r="var(--ds-radius-lg)" style={{ display: "block", aspectRatio: "4 / 3", maxHeight: 460 }} />
+      </Loading>
+    );
+  }
+  return (
+    <Boundary onError={() => setProblem("webgl")}>
+      <View pose={pose} shape={shape} description={description} reduced={reduced} onUnavailable={() => setProblem("webgl")} />
+    </Boundary>
+  );
+}
+
+type PictureKind = "2d" | "3d";
+
+/** 2D pictures (default) or the 3D model: a two-tab switch (arrow keys move between the tabs). */
+function ViewTabs({ kind, onChange, panelId }: { kind: PictureKind; onChange: (k: PictureKind) => void; panelId: string }) {
+  const { t } = useI18n();
+  const refs = useRef<Record<PictureKind, HTMLButtonElement | null>>({ "2d": null, "3d": null });
+  const kinds: PictureKind[] = ["2d", "3d"];
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const next: PictureKind = e.key === "Home" ? "2d" : e.key === "End" ? "3d" : kind === "2d" ? "3d" : "2d";
+    onChange(next);
+    refs.current[next]?.focus();
+  }
+  const tab = (on: boolean): React.CSSProperties => ({
+    border: "none",
+    cursor: "pointer",
+    fontFamily: "inherit",
+    fontWeight: 700,
+    fontSize: "var(--text-sm)",
+    padding: "8px 16px",
+    minHeight: 44,
+    borderRadius: 99,
+    whiteSpace: "nowrap",
+    background: on ? "var(--ds-surface)" : "transparent",
+    color: on ? "var(--ds-primary)" : "var(--ds-text-muted)",
+    boxShadow: on ? "var(--ds-shadow-xs)" : "none",
+  });
+  return (
+    <div role="tablist" aria-label={t("sounds.view.tabs")} className="ds-tabs" onKeyDown={onKeyDown} style={{ display: "inline-flex", alignSelf: "flex-start", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
+      {kinds.map((k) => (
+        <button
+          key={k}
+          ref={(el) => {
+            refs.current[k] = el;
+          }}
+          type="button"
+          role="tab"
+          id={`${panelId}-${k}`}
+          aria-selected={kind === k}
+          aria-controls={panelId}
+          tabIndex={kind === k ? 0 : -1}
+          onClick={() => onChange(k)}
+          style={tab(kind === k)}
+        >
+          {t(k === "2d" ? "sounds.view.2d" : "sounds.view.3d")}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Start / end switch for moving sounds when the learner asked for less motion (3D view). */
+function ShapeSwitch({ pick, onPick, labels }: { pick: 0 | 1; onPick: (p: 0 | 1) => void; labels: [string, string] }) {
+  const { t } = useI18n();
+  return (
+    <div role="group" aria-label={t("sounds.3d.showShape")} style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {labels.map((label, i) => (
+        <button key={i} type="button" className={`ds-btn ds-btn-sm${pick === i ? "" : " ds-btn-outline"}`} aria-pressed={pick === i} onClick={() => onPick(i as 0 | 1)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * The full picture for a sound. One shape: front + side. Two shapes (diphthongs, glides,
  * affricates): an animation between them with a pause button; with reduced motion the two
- * shapes are shown side by side instead.
+ * shapes are shown side by side instead. A second tab shows the same pose as a 3D model.
  */
 export function MouthDiagram({ sound }: { sound: MouthSound }) {
   const { t } = useI18n();
@@ -194,6 +334,9 @@ export function MouthDiagram({ sound }: { sound: MouthSound }) {
   const [a, b] = sound.shapes;
   const [playing, setPlaying] = useState(true);
   const [blend, setBlend] = useState(0);
+  const [kind, setKind] = useState<PictureKind>("2d");
+  const [pick, setPick] = useState<0 | 1>(0);
+  const panelId = "mouth-view-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
 
   useEffect(() => {
     if (!b || reduced || !playing) return;
@@ -217,56 +360,64 @@ export function MouthDiagram({ sound }: { sound: MouthSound }) {
   const endWords = useShapeWords(b ?? a).join(", ");
   const glide = sound.group === "approximant" && !!b;
   const endCaption = glide ? t("sounds.glideEnd") : t("sounds.end");
+  const steps: [string, string] = [`1. ${t("sounds.start")}`, `2. ${endCaption}`];
 
-  if (!b) {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <ShapePair shape={a} pose={poseOf(a)} />
-        <Legend shape={a} />
+  // The pose both views draw (the 3D model gets exactly the same numbers as the 2D pictures).
+  const shown = !b ? a : reduced ? (pick ? b : a) : blend < 0.5 ? a : b;
+  const pose = useMemo(() => (!b ? poseOf(a) : reduced ? poseOf(pick ? b : a) : blendPose(poseOf(a), poseOf(b), blend)), [a, b, reduced, pick, blend]);
+  const shownWords = shown === a ? startWords : endWords;
+
+  let pictures: ReactNode;
+  if (!b) pictures = <ShapePair shape={a} pose={pose} />;
+  else if (reduced) {
+    pictures = (
+      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+        <ShapePair shape={a} pose={poseOf(a)} caption={steps[0]} inRow />
+        <ShapePair shape={b} pose={poseOf(b)} caption={steps[1]} inRow />
       </div>
+    );
+  } else {
+    pictures = (
+      <>
+        <ShapePair shape={shown} pose={pose} decorative />
+        {/* Screen readers get both shapes in words instead of the moving picture. */}
+        <p style={VISUALLY_HIDDEN}>{`${steps[0]}: ${startWords}. ${steps[1]}: ${endWords}.`}</p>
+      </>
     );
   }
 
-  if (reduced) {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("sounds.moves")}</p>
-        <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-          <ShapePair shape={a} pose={poseOf(a)} caption={`1. ${t("sounds.start")}`} inRow />
-          <ShapePair shape={b} pose={poseOf(b)} caption={`2. ${endCaption}`} inRow />
-        </div>
-        <Legend shape={a} />
-      </div>
-    );
-  }
-
-  const pose = blendPose(poseOf(a), poseOf(b), blend);
-  const shown = blend < 0.5 ? a : b;
+  const three = kind === "3d";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
-        <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", flex: "1 1 220px" }}>{t("sounds.moves")}</p>
-        <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => setPlaying((p) => !p)}>
-          <Icon name={playing ? "pause" : "play"} />
-          <span>{playing ? t("sounds.pause") : t("sounds.play")}</span>
-        </button>
+      <ViewTabs kind={kind} onChange={setKind} panelId={panelId} />
+      {b && (
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
+          <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", flex: "1 1 220px" }}>{t("sounds.moves")}</p>
+          {!reduced && (
+            <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => setPlaying((p) => !p)}>
+              <Icon name={playing ? "pause" : "play"} />
+              <span>{playing ? t("sounds.pause") : t("sounds.play")}</span>
+            </button>
+          )}
+          {reduced && three && <ShapeSwitch pick={pick} onPick={setPick} labels={steps} />}
+        </div>
+      )}
+      {b && !reduced && (
+        // Which shape is showing: a fixed row (no layout jump), the current step highlighted.
+        <ol aria-hidden style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "4px 16px", fontSize: "var(--text-sm)" }}>
+          {steps.map((label, i) => {
+            const on = (blend >= 0.5) === (i === 1);
+            return (
+              <li key={i} style={{ fontWeight: on ? 700 : 500, color: on ? "var(--ds-primary)" : "var(--ds-text-muted)" }}>
+                {label}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <div role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${kind}`}>
+        {three ? <Mouth3DSlot pose={pose} shape={shown} description={b && !reduced ? `${steps[0]}: ${startWords}. ${steps[1]}: ${endWords}` : shownWords} reduced={reduced} fallback={pictures} /> : pictures}
       </div>
-      {/* Which shape is showing: a fixed row (no layout jump), the current step highlighted. */}
-      <ol aria-hidden style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "4px 16px", fontSize: "var(--text-sm)" }}>
-        {[`1. ${t("sounds.start")}`, `2. ${endCaption}`].map((label, i) => {
-          const on = (blend >= 0.5) === (i === 1);
-          return (
-            <li key={i} style={{ fontWeight: on ? 700 : 500, color: on ? "var(--ds-primary)" : "var(--ds-text-muted)" }}>
-              {label}
-            </li>
-          );
-        })}
-      </ol>
-      <ShapePair shape={shown} pose={pose} decorative />
-      {/* Screen readers get both shapes in words instead of the moving picture. */}
-      <p style={VISUALLY_HIDDEN}>
-        {`1. ${t("sounds.start")}: ${startWords}. 2. ${endCaption}: ${endWords}.`}
-      </p>
       <Legend shape={a} />
     </div>
   );

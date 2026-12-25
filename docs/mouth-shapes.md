@@ -9,7 +9,9 @@ Page `/sounds` (nav: "Mouth shapes" / "Khẩu hình"). It shows how to say every
 | --- | --- |
 | `lib/mouth-shapes.ts` | One articulation per sound (lips, jaw, tongue tip and body, voice, nose, airflow) and the geometry that turns it into two SVG views. No React; tested. |
 | `lib/mouth-guide.ts` | Steps, the usual Vietnamese-speaker mistake, the fix (en + vi) and example words per sound. |
-| `components/mouth-diagram.tsx` | Draws the front view (lips, teeth, tongue) and the side cut (lips, teeth, tongue, soft palate, air, voice). |
+| `components/mouth-diagram.tsx` | Draws the front view (lips, teeth, tongue) and the side cut (lips, teeth, tongue, soft palate, air, voice). Two tabs: "2D pictures" (default) and "3D model". |
+| `lib/mouth-3d.ts` | The 3D model as plain numbers: a half head cut down the middle, built from the same `Pose` as the 2D views (the cut face is the 2D side view), contact facts, lips from the front, camera rules. No three.js; tested. |
+| `components/mouth-3d.tsx`, `components/mouth-3d-scene.ts` | The 3D tab (controls, labels, screen-reader text) and the three.js scene. Loaded only when the 3D tab is opened. |
 | `components/sound-guide.tsx` | The detail (`SoundGuide`) and the dialog (`SoundGuideDialog`, native `<dialog>`, a bottom sheet under 600px with safe-area padding; scroll lock while open; closing it stops the audio). |
 | `components/sound-help-button.tsx` | The "How to say it" button (`SoundHelpButton`). Light: it loads the guide and dialog with `next/dynamic` on the first press (prefetch on hover / focus), so Practice, History and Pairs do not load the guide text up front. |
 | `app/sounds/page.tsx` | Grid of all sounds by group, search, `?s=<phoneme>` opens a sound. |
@@ -33,3 +35,24 @@ The "How to say it" button sits next to weak sounds in the Practice result, in t
   with a pause / play button. With `prefers-reduced-motion` both shapes are shown side by side.
 - Colors are tokens. Teeth, tongue and the inside of the mouth use game tokens (`--ds-game-star`,
   `--ds-game-bad`, `--ds-game-castle`), the same in light and dark.
+
+## 3D model
+
+- Same numbers as the 2D pictures: `buildModel(pose)` takes the pose the 2D views draw (also the blended
+  pose while a sound moves), so the model can never disagree with them or with the steps.
+  `npm run test:mouth3d` checks the facts in 3D (θ ð tip between the teeth, f v teeth on the lip,
+  p b m lips closed all across, k g ŋ back of the tongue on the soft palate, r curled and not touching,
+  l t d n tip on the ridge, u w rounded and pushed out, i spread, æ ɑ jaw open, nasals lower the soft
+  palate) and that the cut face is the 2D side view.
+- Parts are rounded slabs pushed sideways from their 2D outline (head, upper lip and palate, jaw, tongue,
+  soft palate, cheek and throat walls, teeth along a dental arch). The lips close at the corners (the
+  opening is an ellipse as wide as the 2D front view's).
+- Loading: `mouth-diagram.tsx` imports `components/mouth-3d.tsx` by hand when the 3D tab opens (not with
+  the guide text, never on Practice). A failed chunk or no WebGL shows a short note and the 2D pictures.
+- Cost: it draws only when something changes (pose, angle, size, theme) or during a move, never in a
+  loop; pixel ratio at most 2; nothing is drawn in a hidden tab; closing the tab or the guide frees every
+  geometry and material and gives the WebGL context back; a lost context shows a note and comes back.
+- Controls: drag (touch: sideways), arrow keys, Home, preset angles (side, 3/4, front), reset, labels on/off.
+  With `prefers-reduced-motion`: no animation and no camera easing; moving sounds get a Start / End switch.
+- Colours are read from the tokens (`readMouthColors`) and read again when the theme, palette or contrast
+  changes.
