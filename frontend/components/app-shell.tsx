@@ -13,6 +13,7 @@ import { useLogout } from "@/lib/use-logout";
 import { setThemeMode, useResolvedDark } from "@/lib/theme";
 import { Brand } from "@/components/brand";
 import { Icon } from "@/components/icon";
+import { Loading, Skeleton } from "@/components/skeleton";
 import { isLang, useI18n } from "@/lib/i18n";
 import { NAV_ITEMS, OTHER_PAGES, PHONE_MORE, PHONE_QUERY, PHONE_TABS } from "@/lib/nav";
 
@@ -122,6 +123,46 @@ function ThemeToggle() {
 }
 
 /**
+ * Before the account is known: the same frame (sidebar, top bar, page blocks) in placeholder
+ * form, so the page does not jump from a blank line to the full layout.
+ */
+function ShellSkeleton({ width }: { width: number }) {
+  return (
+    <Loading className="app-root">
+      <aside className="app-sidebar" aria-hidden>
+        <div style={{ padding: "20px 20px 8px", display: "flex", flexDirection: "column", gap: 10 }}>
+          <Skeleton w={150} h={40} r="var(--ds-radius-lg)" />
+          <Skeleton w={170} h={12} />
+        </div>
+        <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 4 }}>
+          {Array.from({ length: 7 }, (_, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 48, padding: "0 14px" }}>
+              <Skeleton w={20} h={20} r="var(--ds-radius-sm)" />
+              <Skeleton w={90 + ((i * 23) % 40)} h={14} />
+            </div>
+          ))}
+        </div>
+      </aside>
+      <div className="app-main" aria-hidden>
+        <header className="app-header">
+          <div className="app-header-inner" style={{ maxWidth: width }}>
+            <Skeleton w={140} h={24} />
+            <Skeleton w={44} h={44} r="var(--ds-radius-lg)" />
+          </div>
+        </header>
+        <div className="app-content">
+          <div style={{ maxWidth: width, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+            <Skeleton w="min(360px, 80%)" h={16} />
+            <Skeleton w="100%" h={180} r="var(--ds-radius-xl)" />
+            <Skeleton w="100%" h={120} r="var(--ds-radius-xl)" />
+          </div>
+        </div>
+      </div>
+    </Loading>
+  );
+}
+
+/**
  * The signed-in layout. Wide screens: sidebar (logo, nav, account card) and a one-line top bar.
  * Phones (< 900px): top bar (logo, streak, theme, account) and bottom tabs.
  * width: the page's content width, so the title lines up with the content.
@@ -175,15 +216,18 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   }, [serverLang]);
 
   if (isLoading || isError) {
-    return <div style={{ padding: 24, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>;
+    return <ShellSkeleton width={width} />;
   }
 
   const page = [...NAV_ITEMS, ...OTHER_PAGES].find((i) => pathname === i.href || pathname.startsWith(i.href + "/"))?.key;
   const [pageTitle, pageSubtitle] = page ? [t(`nav.title.${page}`), t(`nav.sub.${page}`)] : ["", ""];
   const email = user?.email ?? "";
   const streakLabel = streak > 0 ? t("nav.streak", { n: streak }) : t("nav.noStreak");
+  const streakSkeletonW = "clamp(56px, 12vw, 140px)";
 
-  const streakChip = (
+  const streakChip = progress.isLoading ? (
+    <Skeleton w={streakSkeletonW} h={36} r="var(--ds-radius-full)" />
+  ) : (
     <span
       title={streakLabel}
       aria-label={streakLabel}

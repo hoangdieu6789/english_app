@@ -22,4 +22,13 @@ export const settings = {
   "settings.voice.failed": "Chưa lưu được giọng đọc. Bạn thử lại nhé.",
   "settings.account.title": "Tài khoản",
   "settings.account.email": "Email",
+  "settings.mode.label": "Sáng hay tối",
+  "settings.palette.label": "Màu nhấn",
+  "settings.palette.purple": "Tím phù thủy",
+  "settings.palette.ocean": "Đại dương",
+  "settings.palette.forest": "Rừng xanh",
+  "settings.palette.sunset": "Hoàng hôn",
+  "settings.palette.hint": "Đổi màu của nút, liên kết và điểm nhấn. Dùng được cả khi sáng lẫn khi tối.",
+  "settings.contrast.label": "Tương phản cao",
+  "settings.contrast.hint": "Chữ đậm hơn, viền rõ hơn, liên kết có gạch chân. Khi bạn chưa chọn, ứng dụng theo cài đặt tương phản của máy.",
 };

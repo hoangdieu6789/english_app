@@ -16,10 +16,39 @@ Checks: `npm run check-ui` (contrast in both themes, no raw colors, no px font s
 | Light / Dark | Alucard / Dracula |
 | Sun | light from sunrise to sunset at the learner's place (location asked only for this mode, rounded to 0.1°, kept on the device); no location: 06:00–18:00 |
 
-- Saved per device: `localStorage["speakup.theme"]`, `localStorage["speakup.geo"]`.
+- Saved per device: `localStorage["speakup.theme"]`, `localStorage["speakup.geo"]`,
+  `localStorage["speakup.palette"]`, `localStorage["speakup.contrast"]`.
 - `lib/theme/boot.ts` runs as an inline `<head>` script before the first paint (no flash) and holds
   the rules (`sunTimes`, NOAA formula; `isDark`). `lib/theme/index.tsx` keeps `<html>` in sync with
   the OS and the clock (every minute). Switch: `components/theme-switcher.tsx` (sidebar, Progress).
+
+### Colour themes (accent palettes) and high contrast
+
+Settings > Theme also has **Colour** and **High contrast** (`components/accent-picker.tsx`).
+
+| Palette | Light `--ds-primary` | Dark `--ds-primary` |
+|---------|----------------------|---------------------|
+| Wizard purple (default) | `#644AC9` | `#BD93F9` |
+| Ocean | `#0A6385` | `#7CC8F8` |
+| Forest | `#1D6A4F` | `#6FDCAE` |
+| Sunset | `#AD3550` | `#FF9FB4` |
+
+- A palette changes the accent only: `--ds-primary` (+ `-hover`, `-active`, `-edge`, `-contrast`),
+  the light hero wash (`--ds-hero-bg`) and the sign-in glow. Surfaces, text, status and criterion
+  colors never change, so scores read the same in every palette.
+- CSS: `[data-palette="ocean"] { ... }` (light) and `.dark [data-palette="ocean"], .dark[data-palette="ocean"]`
+  (dark) in `globals.css`. The selector works on any element, so a swatch with `data-palette="forest"`
+  shows Forest in the current mode. A dark block must set every token its light block sets
+  (`check-ui` fails otherwise).
+- High contrast: `:root[data-contrast="high"]` and `:root.dark[data-contrast="high"]`. Darker text,
+  stronger borders and card edges, plainer surfaces, a 4px focus ring and underlined links in the
+  page content. It never touches the accent, so it combines with every palette. With no saved choice
+  it follows the OS (`prefers-contrast: more`); the switch saves `high` or `normal`.
+- `lib/theme/boot.ts` (`readPalette`, `isHighContrast`, `paintAccent`) sets `data-palette` and
+  `data-contrast` on `<html>` in the same inline script as the dark class: no flash.
+- Add a palette: add it to `PALETTES` in `boot.ts`, the two CSS blocks, `settings.palette.<name>` in
+  both languages. `npm run check-ui` then checks every text pair for 4 palettes x normal / high
+  contrast x light / dark (16 themes).
 
 ## Colors
 
@@ -54,6 +83,31 @@ selected items use a warm neutral background, and grey text is a warm neutral (n
 Fonts come from `next/font/google` (self-hosted at build). Never write a px font size in a
 component: use `var(--text-*)`.
 
+## Spacing
+
+4px steps: `--ds-space-1` 4, `-2` 8, `-3` 12, `-4` 16, `-5` 20, `-6` 24, `-8` 32.
+Cards use `--ds-card-pad` (22px, 18px on phones); cards on a page are `--ds-page-gap` apart
+(20px, 14px on phones). `.ds-section` = a card body with that padding and a 12px gap;
+`.ds-section-title` (h2, display font, `--text-base`) and `.ds-section-head` (title + a link on the
+right, 44px tall) are the one card-heading style. `.ds-sub-title` labels a group inside a card,
+`.ds-hint` is the small muted line under a control. `.ds-rows` splits list rows with a thin line
+(none after the last row).
+
+## Loading and empty states
+
+- **Loading = skeletons, not spinners or "Loading..." lines** (`components/skeleton.tsx`): `Skeleton`,
+  `SkeletonCard`, `SkeletonRows`, inside `Loading` (role=status, one "Loading" for screen readers).
+  Draw the page's real blocks (hero, stat tiles, cards) so nothing jumps when data arrives. They fade
+  in after 150ms (fast loads show nothing) and pulse with opacity only; reduced motion: still.
+  The app shell has its own skeleton (sidebar, top bar), and the streak chip is a skeleton until the
+  streak is known (no "No streak yet" flash). A spinner is only for a button that is working
+  ("Scoring...").
+- **Empty states** (`components/empty-state.tsx`): an icon (the bolt by default, or an `IconTile`),
+  a short title, one friendly line that says what will fill this place, and at most one action
+  (an outline button when the page already has a primary button). A joke may sit in `eyebrow`.
+- Small icon buttons inside cards: `.ds-icon-btn` (44px). "Back to ..." links: `.ds-back` (icon and
+  text on one line, 44px tall).
+
 ## Shape and motion
 
 - Cards: 16px radius, thick bottom edge `--ds-depth` (6px), crisp in light mode.
@@ -81,7 +135,8 @@ component: use `var(--text-*)`.
 - Top bar: one line, the page title on the left; streak chip and a light/dark toggle on the right
   (plus the account button on phones). The page subtitle is the first line of the content.
 - `AppShell width={n}`: the page's content width; the title and subtitle line up with it.
-- Settings page (`/settings`): theme (system / light / dark / sun), language, band goal, account.
+- Settings page (`/settings`): theme (system / light / dark / sun, colour, high contrast), language,
+  daily goal, sample voice, band goal, account.
 - Home: a full-width greeting panel (text and button left, daily ring right; on phones the small
   ring sits next to the title), a row of three stat tiles, then two cards.
 - One looping animation per screen; `prefers-reduced-motion` stops everything.

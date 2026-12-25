@@ -20,6 +20,8 @@ import {
   type LessonSummary,
 } from "@/lib/listening-api";
 import { fmtTime } from "@/components/listening/lesson-audio";
+import { EmptyState } from "@/components/empty-state";
+import { Loading, SkeletonCard } from "@/components/skeleton";
 
 // Listening library (LISTEN-001): one tab per source. AI: make a lesson (kind, topic, band).
 // VOA and Mine: add a lesson (audio file, audio link or YouTube link, and a transcript).
@@ -88,8 +90,14 @@ function Library({ source }: { source: LessonSource }) {
     <>
       {source === "ai" ? <NewLessonForm canGenerate={q.data?.canGenerate ?? true} /> : <ImportForm source={source} />}
       {q.isError && <div style={{ color: "var(--ds-danger)" }}>{t("listen.err.load")}</div>}
-      {q.isLoading && <div style={{ color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>}
-      {q.data && lessons.length === 0 && <div style={{ color: "var(--ds-text-muted)", textAlign: "center", padding: 20 }}>{t(`listen.empty.${source}`)}</div>}
+      {q.isLoading && (
+        <Loading className="ls-grid">
+          {[0, 1, 2].map((i) => (
+            <SkeletonCard key={i} lines={2} height={150} />
+          ))}
+        </Loading>
+      )}
+      {q.data && lessons.length === 0 && <EmptyState compact icon="headphones" title={t(`listen.empty.${source}`)} />}
       <div className="ls-grid">
         {lessons.map((l) => (
           <LessonCard key={l.id} l={l} onDelete={() => remove(l)} />

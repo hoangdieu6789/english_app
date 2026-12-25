@@ -2,7 +2,7 @@
 // Run: npm run test:theme  (Node >= 22.6, TypeScript stripped by Node)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isDark, sunTimes } from "../lib/theme/boot.ts";
+import { PALETTES, bootScript, isDark, isHighContrast, paintAccent, readPalette, sunTimes } from "../lib/theme/boot.ts";
 
 const hanoi = { lat: 21.0, lon: 105.9 };
 const at = (iso) => Date.parse(iso);
@@ -41,4 +41,47 @@ test("system, light and dark modes", () => {
   assert.equal(isDark("system", Date.now(), false, null), false);
   assert.equal(isDark("light", Date.now(), true, hanoi), false);
   assert.equal(isDark("dark", Date.now(), false, hanoi), true);
+});
+
+test("palette: known values pass, anything else is the default", () => {
+  for (const p of PALETTES) assert.equal(readPalette(p), p);
+  assert.equal(readPalette(null), "purple");
+  assert.equal(readPalette(""), "purple");
+  assert.equal(readPalette("OCEAN"), "purple");
+  assert.equal(readPalette("neon"), "purple");
+});
+
+test("high contrast: a saved choice wins over the OS", () => {
+  assert.equal(isHighContrast(null, false), false);
+  assert.equal(isHighContrast(null, true), true);
+  assert.equal(isHighContrast("high", false), true);
+  assert.equal(isHighContrast("normal", true), false);
+  assert.equal(isHighContrast("junk", true), true);
+});
+
+test("paintAccent sets and clears the <html> attributes", () => {
+  const attrs = new Map();
+  const root = { setAttribute: (k, v) => attrs.set(k, v), removeAttribute: (k) => attrs.delete(k) };
+  paintAccent(root, "ocean", true);
+  assert.equal(attrs.get("data-palette"), "ocean");
+  assert.equal(attrs.get("data-contrast"), "high");
+  paintAccent(root, "purple", false);
+  assert.equal(attrs.has("data-palette"), false);
+  assert.equal(attrs.has("data-contrast"), false);
+});
+
+test("boot script is self-contained and paints before React", () => {
+  const store = { "speakup.theme": "dark", "speakup.palette": "sunset", "speakup.contrast": "high" };
+  const attrs = new Map();
+  const classes = new Set();
+  const documentElement = {
+    classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
+    setAttribute: (k, v) => attrs.set(k, v),
+    removeAttribute: (k) => attrs.delete(k),
+  };
+  const run = new Function("localStorage", "matchMedia", "document", bootScript());
+  run({ getItem: (k) => store[k] ?? null }, () => ({ matches: false }), { documentElement });
+  assert.equal(classes.has("dark"), true);
+  assert.equal(attrs.get("data-palette"), "sunset");
+  assert.equal(attrs.get("data-contrast"), "high");
 });

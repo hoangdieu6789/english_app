@@ -53,6 +53,8 @@ import {
   Star,
   Sun,
   Sunrise,
+  Palette,
+  Contrast,
   Target,
   Timer,
   Trash2,
@@ -109,6 +111,8 @@ export const ICONS = {
   light: Sun,
   dark: Moon,
   sun: Sunrise,
+  palette: Palette,
+  contrast: Contrast,
   // navigation
   next: ArrowRight,
   back: ArrowLeft,

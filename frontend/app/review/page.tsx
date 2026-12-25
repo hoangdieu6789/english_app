@@ -23,6 +23,7 @@ import { speakEnglish } from "@/lib/text-to-speech";
 import { useRecorder } from "@/lib/use-recorder";
 import { Icon } from "@/components/icon";
 import { NotebookView } from "@/components/notebook/notebook-view";
+import { Loading, Skeleton } from "@/components/skeleton";
 
 // A word is a short recording; stop by itself after a few seconds.
 const MAX_WORD_SECONDS = 5;
@@ -249,7 +250,14 @@ function DueReview() {
         )}
 
         <div className="ds-card" style={{ padding: 32, minHeight: 300, display: "flex", flexDirection: "column", gap: 16 }}>
-          {isLoading && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>}
+          {isLoading && (
+            <Loading style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: "8px 0" }}>
+              <Skeleton w="100%" h={24} />
+              <Skeleton w={220} h={44} r="var(--ds-radius-md)" />
+              <Skeleton w={110} h={44} r="var(--ds-radius-lg)" />
+              <Skeleton w={260} h={56} r="var(--ds-radius-full)" />
+            </Loading>
+          )}
           {isError && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("review.err.load")}</div>}
 
           {data && !word && (

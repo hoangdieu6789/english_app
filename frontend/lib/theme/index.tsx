@@ -1,10 +1,35 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { GEO_KEY, THEME_KEY, isDark, sunTimes, type Geo, type ThemeMode } from "./boot";
+import { CONTRAST_KEY, GEO_KEY, PALETTE_KEY, THEME_KEY, isDark, isHighContrast, paintAccent, readPalette, sunTimes, type Geo, type Palette, type ThemeMode } from "./boot";
 
 
-export type { ThemeMode, Geo } from "./boot";
+export type { ThemeMode, Geo, Palette } from "./boot";
+
+// Storage can throw (blocked cookies/site data, some private modes): then the theme just uses its
+// defaults and choices last for this page only, instead of the page failing to load.
+function sget(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function sset(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // not saved
+  }
+}
+function sdel(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // nothing to remove
+  }
+}
+export { PALETTES } from "./boot";
 
 // The learner's theme lives in localStorage (per device). React reads it with
 // useSyncExternalStore (no setState in effects); writes notify the subscribers.
@@ -15,7 +40,8 @@ function emit() {
 function subscribe(cb: () => void) {
   listeners.add(cb);
   const onStorage = (e: StorageEvent) => {
-    if (e.key === THEME_KEY || e.key === GEO_KEY) cb();
+    // key null: another tab called localStorage.clear()
+    if (e.key === null || e.key === THEME_KEY || e.key === GEO_KEY || e.key === PALETTE_KEY || e.key === CONTRAST_KEY) cb();
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -25,12 +51,12 @@ function subscribe(cb: () => void) {
 }
 
 function readMode(): ThemeMode {
-  const v = localStorage.getItem(THEME_KEY);
+  const v = sget(THEME_KEY);
   return v === "light" || v === "dark" || v === "time" ? v : "system";
 }
 
 function readGeoRaw(): string {
-  return localStorage.getItem(GEO_KEY) ?? "";
+  return sget(GEO_KEY) ?? "";
 }
 
 export function parseGeo(raw: string): Geo | null {
@@ -58,6 +84,8 @@ export function applyTheme(mode: ThemeMode, fade = false) {
 export function useThemeSync() {
   const mode = useThemeMode();
   const geo = useSyncExternalStore(subscribe, readGeoRaw, () => "");
+  const palette = usePalette();
+  const contrastRaw = useSyncExternalStore(subscribe, readContrastRaw, () => "");
   useEffect(() => {
     applyTheme(mode);
     const media = matchMedia("(prefers-color-scheme: dark)");
@@ -69,6 +97,68 @@ export function useThemeSync() {
       if (timer) window.clearInterval(timer);
     };
   }, [mode, geo]);
+  // Palette and contrast (another tab, or the OS contrast setting when none is saved).
+  useEffect(() => {
+    const more = matchMedia("(prefers-contrast: more)");
+    const paint = () => paintAccent(document.documentElement, palette, isHighContrast(contrastRaw || null, more.matches));
+    paint();
+    more.addEventListener("change", paint);
+    return () => more.removeEventListener("change", paint);
+  }, [palette, contrastRaw]);
+}
+
+function readPaletteNow(): Palette {
+  return readPalette(sget(PALETTE_KEY));
+}
+
+function readContrastRaw(): string {
+  return sget(CONTRAST_KEY) ?? "";
+}
+
+/** The saved accent palette ("purple" by default). */
+export function usePalette(): Palette {
+  return useSyncExternalStore(subscribe, readPaletteNow, () => "purple");
+}
+
+/** Saves the accent palette and paints it now (colors fade like a theme change). */
+export function setPalette(p: Palette) {
+  sset(PALETTE_KEY, p);
+  fadeColors();
+  paintAccent(document.documentElement, p, document.documentElement.getAttribute("data-contrast") === "high");
+  emit();
+}
+
+function subscribeContrastMedia(cb: () => void) {
+  const unsub = subscribe(cb);
+  const more = matchMedia("(prefers-contrast: more)");
+  more.addEventListener("change", cb);
+  return () => {
+    unsub();
+    more.removeEventListener("change", cb);
+  };
+}
+
+/** True when high contrast is on (saved choice, or the OS setting when none is saved). */
+export function useHighContrast(): boolean {
+  return useSyncExternalStore(
+    subscribeContrastMedia,
+    () => isHighContrast(readContrastRaw() || null, matchMedia("(prefers-contrast: more)").matches),
+    () => false,
+  );
+}
+
+/** Saves the high-contrast choice (it then wins over the OS setting). */
+export function setHighContrast(on: boolean) {
+  sset(CONTRAST_KEY, on ? "high" : "normal");
+  fadeColors();
+  paintAccent(document.documentElement, readPaletteNow(), on);
+  emit();
+}
+
+function fadeColors() {
+  const root = document.documentElement;
+  root.classList.add("ds-theme-fade");
+  window.setTimeout(() => root.classList.remove("ds-theme-fade"), 260);
 }
 
 export function useThemeMode(): ThemeMode {
@@ -89,19 +179,19 @@ export function useGeoState(): GeoState {
  * to 0.1° and kept on this device only. Denied or unavailable: 06:00-18:00.
  */
 export function setThemeMode(mode: ThemeMode) {
-  localStorage.setItem(THEME_KEY, mode);
+  sset(THEME_KEY, mode);
   applyTheme(mode, true);
   emit();
   if (mode === "time" && !parseGeo(readGeoRaw()) && "geolocation" in navigator) {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const round = (v: number) => Math.round(v * 10) / 10;
-        localStorage.setItem(GEO_KEY, JSON.stringify({ lat: round(pos.coords.latitude), lon: round(pos.coords.longitude) }));
+        sset(GEO_KEY, JSON.stringify({ lat: round(pos.coords.latitude), lon: round(pos.coords.longitude) }));
         applyTheme("time", true);
         emit();
       },
       () => {
-        localStorage.setItem(GEO_KEY, "denied");
+        sset(GEO_KEY, "denied");
         emit();
       },
       { maximumAge: 24 * 3600_000, timeout: 15_000 },
@@ -122,7 +212,7 @@ export function useResolvedDark(): boolean {
 
 /** Forgets the saved location (the next "time" pick asks again). */
 export function clearGeo() {
-  localStorage.removeItem(GEO_KEY);
+  sdel(GEO_KEY);
   emit();
 }
 
