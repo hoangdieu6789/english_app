@@ -52,6 +52,10 @@ export type StartOptions = {
   /** Abort while the mic opens (skip, leave the page): start() rejects and the mic turns off. */
   signal?: AbortSignal;
   resumeTimeoutMs?: number;
+  /** Called with the RMS (0-1) and length in seconds of every audio block (~85 ms) once the mic
+   * is live, while it records (the live examiner's end-of-turn detection, lib/turn-taking.ts).
+   * Runs inside the audio callback: keep it short, and do not call stop() from inside it. */
+  onBlock?: (rms: number, seconds: number) => void;
 };
 
 /**
@@ -163,6 +167,7 @@ export class WavRecorder {
           this.blockRms.push(blockRms);
           this.lastRms = blockRms;
           this.maxRms = Math.max(this.maxRms, blockRms);
+          opts.onBlock?.(blockRms, input.length / ctx.sampleRate);
         };
 
         this.source.connect(this.processor);

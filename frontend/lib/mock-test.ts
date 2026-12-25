@@ -13,7 +13,7 @@ export const PART2_MIN_TALK_SECONDS = 60; // the learner should speak at least 1
 export type PlanSet = { id: string; topic: string; prompt: string; points: string[]; questions: string[] };
 
 export type MockStep =
-  | { part: "part1" | "part3"; setId: string; topic: string; question: string; prompt: string }
+  | { part: "part1" | "part3"; setId: string; topic: string; question: string; prompt: string; followup?: boolean }
   | { part: "part2"; setId: string; topic: string; question: string; prompt: string; points: string[] };
 
 /**
@@ -72,6 +72,50 @@ export function examinerLine(plan: MockStep[], index: number): string {
     return `Let's talk about ${step.topic.toLowerCase()}. ${step.question}`;
   }
   return step.question;
+}
+
+// ---- Live examiner ----
+
+// Short rounding-off questions after the Part 2 talk when the cue card has no Part 3 question
+// left (no AI). Neutral, so they fit any card.
+export const ROUND_OFF_QUESTIONS = [
+  "Thank you. Is this something you think about often?",
+  "Thank you. Would you like to talk about this again in the future?",
+  "Thank you. Do your friends feel the same way about it?",
+  "Thank you. Would you recommend it to other people?",
+];
+
+/**
+ * The one short question the examiner asks after the Part 2 talk in live mode: a question of
+ * the cue card set that the plan does not use yet, else one of ROUND_OFF_QUESTIONS (`seed`
+ * picks which, e.g. the round number).
+ */
+export function roundOffQuestion(plan: MockStep[], cardQuestions: string[], seed = 0): string {
+  const used = new Set(plan.map((s) => s.question.trim().toLowerCase()));
+  const unused = cardQuestions.map((q) => q.trim()).filter((q) => q && !used.has(q.toLowerCase()));
+  if (unused.length) return unused[unused.length - 1];
+  const n = ROUND_OFF_QUESTIONS.length;
+  return ROUND_OFF_QUESTIONS[((Math.floor(seed) % n) + n) % n];
+}
+
+/**
+ * Whether the examiner may add an AI follow-up after step `index` (live mode): the step is the
+ * last Part 1 or Part 3 question of the plan so far, and its part has no follow-up yet (at most
+ * one per part).
+ */
+export function followupAfter(plan: MockStep[], index: number): boolean {
+  const step = plan[index];
+  if (!step || step.part === "part2" || step.followup) return false;
+  if (plan[index + 1]?.part === step.part) return false;
+  return !plan.some((s) => s.part === step.part && "followup" in s && s.followup === true);
+}
+
+/** The plan with a follow-up question added right after step `index` (same part, set and topic). */
+export function withFollowup(plan: MockStep[], index: number, question: string): MockStep[] {
+  const step = plan[index];
+  if (!step || step.part === "part2") return plan;
+  const next: MockStep = { part: step.part, setId: step.setId, topic: step.topic, question, prompt: step.prompt, followup: true };
+  return [...plan.slice(0, index + 1), next, ...plan.slice(index + 1)];
 }
 
 // ---- Bands ----

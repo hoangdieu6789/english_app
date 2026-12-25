@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 import {
   PART1_QUESTIONS,
   PART3_QUESTIONS,
+  ROUND_OFF_QUESTIONS,
   buildPlan,
+  followupAfter,
+  roundOffQuestion,
+  withFollowup,
   combineSegments,
   criterionBands,
   examinerLine,
@@ -206,4 +210,38 @@ test("step position within its part", () => {
   assert.deepEqual(stepInPart(plan, 3), { n: 4, total: 4 });
   assert.deepEqual(stepInPart(plan, 4), { n: 1, total: 1 });
   assert.deepEqual(stepInPart(plan, 7), { n: 3, total: 3 });
+});
+
+test("live: rounding-off question after Part 2 = an unused cue card question, else a fixed one", () => {
+  const plan = buildPlan([set("a", ["Q1?", "Q2?", "Q3?", "Q4?"])], card);
+  // the card has 4 questions and Part 3 uses 3: the 4th is left for the rounding-off question
+  assert.equal(roundOffQuestion(plan, card.questions), "P3 d?");
+  const small = set("c2", ["X?", "Y?", "Z?"], { prompt: "Describe a book.", points: [] });
+  const plan2 = buildPlan([set("a", ["Q1?", "Q2?", "Q3?", "Q4?"])], small);
+  assert.equal(roundOffQuestion(plan2, small.questions, 0), ROUND_OFF_QUESTIONS[0]);
+  assert.equal(roundOffQuestion(plan2, small.questions, 5), ROUND_OFF_QUESTIONS[5 % ROUND_OFF_QUESTIONS.length]);
+  assert.equal(roundOffQuestion(plan2, [], -1), ROUND_OFF_QUESTIONS[ROUND_OFF_QUESTIONS.length - 1]);
+  // case and spaces do not make a used question look new
+  assert.equal(roundOffQuestion(plan2, [" x? "], 1), ROUND_OFF_QUESTIONS[1]);
+});
+
+test("live: at most one AI follow-up per part, after its last question", () => {
+  let plan = buildPlan([set("a", ["Q1?", "Q2?", "Q3?", "Q4?"])], card);
+  const last1 = PART1_QUESTIONS - 1;
+  assert.equal(followupAfter(plan, 0), false);
+  assert.equal(followupAfter(plan, last1), true);
+  assert.equal(followupAfter(plan, PART1_QUESTIONS), false); // Part 2
+  assert.equal(followupAfter(plan, plan.length - 1), true); // last Part 3
+  plan = withFollowup(plan, last1, "Why is that?");
+  assert.equal(plan.length, PART1_QUESTIONS + 1 + PART3_QUESTIONS + 1);
+  const f = plan[last1 + 1];
+  assert.deepEqual(f, { part: "part1", setId: "a", topic: "Topic a", question: "Why is that?", prompt: "", followup: true });
+  assert.equal(followupAfter(plan, last1 + 1), false); // the follow-up itself
+  assert.equal(followupAfter(plan, last1), false); // no second one in Part 1
+  assert.equal(examinerLine(plan, last1 + 1), "Why is that?");
+  assert.equal(stepInPart(plan, last1 + 1).total, PART1_QUESTIONS + 1);
+  // Part 3 still may have its own
+  assert.equal(followupAfter(plan, plan.length - 1), true);
+  // never after Part 2
+  assert.equal(withFollowup(plan, PART1_QUESTIONS + 1, "x"), plan);
 });

@@ -3,8 +3,14 @@
 // IELTS Speaking mock test: Part 1 (4 questions), Part 2 (1 minute to prepare, then up to 2
 // minutes), Part 3 (3 questions on the Part 2 topic), one question at a time like the real test.
 // Every answer is graded with the same calls as Practice (POST /pronunciation/attempts, then
-// polling while the AI grades) and saved to History. No AI follow-up questions here: they use
+// polling while the AI grades) and saved to History. AI follow-ups only in live mode (below): they use
 // the free LLM quota. The band maths is in lib/mock-test.ts.
+//
+// Live examiner (an option on the intro): hands-free Part 1 / Part 3. The examiner asks, the mic
+// opens by itself right after the voice ends (never while it plays), and the turn ends when the
+// learner has spoken and then stays quiet (lib/turn-taking.ts via useLiveTurn). After the Part 2
+// talk the examiner asks one short rounding-off question (not scored, no AI). Optional: one AI
+// follow-up after Part 1 and after Part 3 (the existing followup endpoint, so the LLM quota).
 //
 // Part 2 and the 55 s Azure limit: the talk is ONE recording (up to 2 minutes) that is cut
 // afterwards into pieces of at most 55 s at pauses (lib/wav-split.ts); each piece is graded on
@@ -16,11 +22,14 @@ import Link from "next/link";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
-import { PART_INFO, cueCardText, fetchNextQuestionSet, type QuestionSet } from "@/lib/ielts-api";
+import { HeadphonesHint, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
+import { PART_INFO, cueCardText, fetchFollowup, fetchNextQuestionSet, type QuestionSet } from "@/lib/ielts-api";
+import { canAskFollowup, followupTurns } from "@/lib/examiner";
+import { useLiveTurn } from "@/lib/use-live-turn";
 import { fetchPronunciationAttempt, submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { prefetchTts, stopTts } from "@/lib/listening-api";
 import { interruptSpeech } from "@/lib/chunk-player";
-import { speakNatural, stopSpeaking } from "@/lib/text-to-speech";
+import { speakNatural, speakNaturalDone, stopSpeaking } from "@/lib/text-to-speech";
 import { splitForTts } from "@/lib/voice-pick";
 import { MAX_ANSWER_SECONDS, formatSecs, useRecorder } from "@/lib/use-recorder";
 import { splitWav } from "@/lib/wav-split";
@@ -34,11 +43,14 @@ import {
   combineSegments,
   criterionBands,
   examinerLine,
+  followupAfter,
   formatBand,
   missingQuestions,
   mockReport,
+  roundOffQuestion,
   stepInPart,
   summarizeBands,
+  withFollowup,
   type Bands,
   type MockPart,
   type MockStep,
@@ -57,8 +69,9 @@ type Answer = { status: "skipped" } | { status: "sent"; pieces: Piece[] };
 type Stage = "intro" | "test" | "report";
 // asking: the examiner reads the question; ready: waiting for the learner to answer;
 // prep: Part 2 preparation; starting: the mic is opening; recording: answering;
-// sent: answer sent, waiting for "Next".
-type Phase = "asking" | "ready" | "prep" | "starting" | "recording" | "sent";
+// sent: answer sent, waiting for "Next". Live mode only: thinking: waiting for the AI
+// follow-up question; nospeech: the mic heard nothing (nothing sent), retry or skip.
+type Phase = "asking" | "ready" | "prep" | "starting" | "recording" | "sent" | "thinking" | "nospeech";
 
 // An answer the AI is still scoring is polled for at most this long; after that the row says
 // "not scored yet, see History" (the score still lands in History when it is done).
@@ -66,17 +79,21 @@ const POLL_LIMIT_MS = 3 * 60 * 1000;
 // About how many free AI scorings one learner gets per day (the free LLM quota).
 const FREE_SCORINGS_PER_DAY = 50;
 
+// Live mode: the AI follow-up (transcript + LLM) must come within this, else the test goes on.
+const FOLLOWUP_WAIT_MS = 20000;
+
 const PARTS: MockPart[] = ["part1", "part2", "part3"];
 const PART_SHORT: Record<MockPart, MessageKey> = { part1: "mock.part.part1", part2: "mock.part.part2", part3: "mock.part.part3" };
 
-/** Four Part 1 questions (one or two sets), a cue card, and Part 3 questions (the card's own first). */
-async function loadPlan(): Promise<MockStep[]> {
+/** Four Part 1 questions (one or two sets), a cue card, and Part 3 questions (the card's own
+ * first); also all the card's questions (for the live rounding-off question). */
+async function loadPlan(): Promise<{ plan: MockStep[]; cardQuestions: string[] }> {
   const [first, card] = await Promise.all([fetchNextQuestionSet("part1"), fetchNextQuestionSet("part2")]);
   const part1: QuestionSet[] = [first.set];
   if (missingQuestions("part1", part1) > 0) part1.push((await fetchNextQuestionSet("part1", first.set.id)).set);
   const part3: QuestionSet[] = [];
   if (missingQuestions("part3", [card.set]) > 0) part3.push((await fetchNextQuestionSet("part3", card.set.id)).set);
-  return buildPlan(part1, card.set, part3);
+  return { plan: buildPlan(part1, card.set, part3), cardQuestions: card.set.questions };
 }
 
 function withAnswer(list: (Answer | undefined)[], i: number, a: Answer): (Answer | undefined)[] {
@@ -112,10 +129,15 @@ function quotaMessage(answers: (Answer | undefined)[]): string | null {
   return null;
 }
 
-/** How many AI scorings a full test uses: one per answer, and one per piece of the Part 2 talk. */
-function scoringsPerTest(plan: MockStep[]): number {
+/** How many AI scorings a full test uses: one per answer, one per piece of the Part 2 talk, and
+ * the AI follow-ups (one per part, Part 1 and Part 3). */
+function scoringsPerTest(plan: MockStep[], followups = false): number {
   const talkPieces = Math.ceil(PART2_TALK_SECONDS / MAX_ANSWER_SECONDS);
-  return plan.reduce((n, s) => n + (s.part === "part2" ? talkPieces : 1), 0);
+  return plan.reduce((n, s) => n + (s.part === "part2" ? talkPieces : 1), 0) + (followups ? 2 : 0);
+}
+
+function timeout(ms: number): Promise<null> {
+  return new Promise((resolve) => setTimeout(() => resolve(null), ms));
 }
 
 function bandColor(band: number) {
@@ -146,7 +168,8 @@ export function MockTest() {
     refetchOnReconnect: false,
     retry: 1,
   });
-  const plan = planQuery.data;
+  const loaded = planQuery.data;
+  const plan = loaded?.plan;
 
   const [stage, setStage] = useState<Stage>("intro");
   const [idx, setIdx] = useState(0);
@@ -157,6 +180,21 @@ export function MockTest() {
   const [error, setError] = useState<string | null>(null);
   const [autoNext, setAutoNext] = useState(true);
   const [autoRecord, setAutoRecord] = useState(false);
+  const [live, setLive] = useState(false);
+  const [followups, setFollowups] = useState(true);
+  // Live mode: what the live region says ("Your turn", "Got it").
+  const [status, setStatus] = useState("");
+  // The steps of the running test: the plan, plus the AI follow-ups added in live mode.
+  const [steps, setSteps] = useState<MockStep[]>([]);
+  const stepsRef = useRef<MockStep[]>([]);
+  // The rounding-off question after the Part 2 talk (live mode), while it is asked and answered.
+  const [roundOff, setRoundOff] = useState<string | null>(null);
+  const roundOffRef = useRef<string | null>(null);
+  // "Got it" is said together with the next line (a new status right away would replace it
+  // before a screen reader reads it).
+  const gotIt = useRef(false);
+  const autoNx = autoNext || live;
+  const autoRec = autoRecord || live;
 
   // The flow runs in timers and promises: they read the step from refs, not from a render.
   const idxRef = useRef(0);
@@ -174,15 +212,27 @@ export function MockTest() {
   // only start audio in a click (Safari) then also let the automatic starts record.
   const audioCtx = useRef<AudioContext | null>(null);
 
-  const onRecorded = (wav: Blob) => {
-    tokenRef.current++;
-    const i = idxRef.current;
-    void sendAnswer(i, wav);
-    afterAnswer(i);
-  };
-  const onRecordError = (err: Error) => backToAnswer(err.message, 0);
+  // The recorders call back into the flow functions below through this (set after them).
+  type Handlers = { recorded: (wav: Blob) => void; recordError: (err: Error) => void; liveAnswer: (wav: Blob) => void; noSpeech: () => void };
+  const handlers = useRef<Handlers | null>(null);
+  const onRecorded = (wav: Blob) => handlers.current?.recorded(wav);
+  const onRecordError = (err: Error) => handlers.current?.recordError(err);
   const answerRec = useRecorder(MAX_ANSWER_SECONDS, onRecorded, onRecordError);
   const talkRec = useRecorder(PART2_TALK_SECONDS, onRecorded, onRecordError);
+  // Live mode, Part 1 / Part 3 and the rounding-off question: the turn ends by itself.
+  const liveRec = useLiveTurn({
+    onAnswer: (wav) => handlers.current?.liveAnswer(wav),
+    onError: onRecordError,
+    onNoSpeech: () => handlers.current?.noSpeech(),
+  });
+  /** Sets the live status line, after a pending "Got it". */
+  function say(text: string) {
+    const pre = gotIt.current ? `${t("live.gotIt")} ` : "";
+    gotIt.current = false;
+    setStatus(pre + text);
+  }
+  /** The steps of the running test (read by timers and promises: never a stale render). */
+  const cur = () => stepsRef.current;
 
   function clearPrep() {
     if (prepTimer.current) clearInterval(prepTimer.current);
@@ -278,29 +328,80 @@ export function MockTest() {
     clearPrep();
     stopVoice();
     setError(null);
+    roundOffRef.current = null;
+    setRoundOff(null);
     idxRef.current = i;
-    if (!plan || i >= plan.length) {
+    const list = cur();
+    if (i >= list.length) {
       closeAudio();
+      setStatus("");
       setStage("report");
       return;
     }
     setIdx(i);
     setPhase("asking");
+    if (live) say(t("live.examinerAsking"));
     setNotes("");
     setPrepLeft(PREP_SECONDS);
-    if (i + 1 < plan.length) prefetchTts(splitForTts(examinerLine(plan, i + 1)));
-    const part = plan[i].part;
-    void speakNatural(examinerLine(plan, i)).then(() => {
+    if (i + 1 < list.length) prefetchTts(splitForTts(examinerLine(list, i + 1)));
+    const part = list[i].part;
+    // The mic opens only after the voice has ended (it must not hear the examiner).
+    void speakNaturalDone(examinerLine(list, i)).then(() => {
       if (tokenRef.current !== token) return; // the learner moved on, or started to answer
       if (part === "part2") startPrep();
-      else if (autoRecord) void startAnswer(true);
+      else if (autoRec) void startAnswer(true);
       else setPhase("ready");
     });
+  }
+
+  /** Live mode, after the Part 2 talk: one short question to round off (not scored). */
+  function startRoundOff(i: number) {
+    const token = ++tokenRef.current;
+    const q = roundOffQuestion(cur(), loaded?.cardQuestions ?? [], round);
+    idxRef.current = i;
+    roundOffRef.current = q;
+    setRoundOff(q);
+    setError(null);
+    setPhase("asking");
+    say(t("live.examinerAsking"));
+    void speakNaturalDone(q).then(() => {
+      if (tokenRef.current === token) void startAnswer(true);
+    });
+  }
+
+  /** Live mode, after the last Part 1 / Part 3 question: the AI examiner asks one more question
+   * about the answer (its transcript comes back with the upload). On any failure or after
+   * FOLLOWUP_WAIT_MS the test simply goes on. */
+  async function askFollowup(i: number, sent: Promise<PronunciationAttempt | null>) {
+    const token = ++tokenRef.current;
+    const step = cur()[i];
+    setPhase("thinking");
+    say(t("live.thinking"));
+    let question: string | null = null;
+    if (step && step.part !== "part2") {
+      const part = step.part;
+      const ask = async () => {
+        const attempt = await sent;
+        const text = attempt?.recognizedText ?? "";
+        if (!canAskFollowup(part, [], text)) return null;
+        const f = await fetchFollowup(part, step.topic, followupTurns([], step.question, text));
+        return f.question?.trim() || null;
+      };
+      question = await Promise.race([ask().catch(() => null), timeout(FOLLOWUP_WAIT_MS)]);
+    }
+    if (tokenRef.current !== token) return; // skipped or ended meanwhile
+    if (question) {
+      stepsRef.current = withFollowup(cur(), i, question);
+      setSteps(stepsRef.current);
+    }
+    goTo(i + 1);
   }
 
   function start() {
     runRef.current++;
     setAnswers([]);
+    stepsRef.current = [...(plan ?? [])];
+    setSteps(stepsRef.current);
     setStage("test");
     // Inside the click: the audio context made here is allowed to run, and every recording of
     // the test (also the automatic ones, started by a timer) uses it.
@@ -323,7 +424,7 @@ export function MockTest() {
       setPrepLeft(left);
       if (left > 0) return;
       clearPrep();
-      if (auto && autoRecord && tokenRef.current === token) void startAnswer(true);
+      if (auto && autoRec && tokenRef.current === token) void startAnswer(true);
     }, 250);
   }
 
@@ -332,7 +433,7 @@ export function MockTest() {
    * its end, so a mic that failed is not tried again by itself). */
   function backToAnswer(message: string, prepLeftMs: number) {
     setError(message);
-    if (plan?.[idxRef.current]?.part !== "part2") {
+    if (roundOffRef.current || cur()[idxRef.current]?.part !== "part2") {
       setPhase("ready");
       return;
     }
@@ -347,41 +448,51 @@ export function MockTest() {
 
   async function startAnswer(auto = false) {
     if (startingRef.current) return; // the mic is already opening (a tap during an automatic start)
-    const step = plan?.[idxRef.current];
+    const step = cur()[idxRef.current];
     if (!step) return;
     const token = auto ? tokenRef.current : ++tokenRef.current;
     const prepLeftMs = step.part === "part2" && prepTimer.current ? prepEndsAt.current - Date.now() : 0;
+    const useLive = live && (roundOffRef.current != null || step.part !== "part2");
     stopVoice(); // the microphone must not hear the examiner
     clearPrep();
     setError(null);
     setPhase("starting");
+    if (live) setStatus("");
     startingRef.current = true;
+    // A tap (the fallback when the mic could not open by itself): this click may start audio.
+    if (!auto && audioCtx.current?.state !== "running") {
+      closeAudio();
+      audioCtx.current = unlockAudioContext();
+    }
     const rec = step.part === "part2" ? talkRec : answerRec;
     let started: boolean;
     try {
-      started = await rec.start({ context: audioCtx.current });
+      started = useLive ? await liveRec.start(audioCtx.current) : await rec.start({ context: audioCtx.current });
     } catch (err) {
       startingRef.current = false;
       if (tokenRef.current !== token) return; // skipped or ended meanwhile
-      backToAnswer(err instanceof AudioStartError ? err.message : t("common.micDenied"), prepLeftMs);
+      const blocked = err instanceof AudioStartError;
+      backToAnswer(blocked && useLive ? t("live.blocked") : blocked ? err.message : t("common.micDenied"), prepLeftMs);
       return;
     }
     startingRef.current = false;
     if (tokenRef.current !== token) {
-      rec.cancel(); // skipped while the microphone was opening
+      if (useLive) liveRec.cancel();
+      else rec.cancel(); // skipped while the microphone was opening
       return;
     }
     if (!started) {
       backToAnswer(t("common.micDenied"), prepLeftMs);
       return;
     }
+    if (live) setStatus(t("live.yourTurn"));
     setPhase("recording");
   }
 
   function finishAnswer() {
     tokenRef.current++;
     const i = idxRef.current;
-    const part2 = plan?.[i]?.part === "part2";
+    const part2 = cur()[i]?.part === "part2";
     let wav: Blob | null;
     try {
       wav = (part2 ? talkRec : answerRec).stop();
@@ -391,22 +502,32 @@ export function MockTest() {
       return;
     }
     if (!wav) return;
-    void sendAnswer(i, wav);
-    afterAnswer(i);
+    afterAnswer(i, sendAnswer(i, wav));
   }
 
-  function afterAnswer(i: number) {
-    if (autoNext) goTo(i + 1);
+  function afterAnswer(i: number, sent: Promise<PronunciationAttempt | null>) {
+    const list = cur();
+    if (live && list[i]?.part === "part2") startRoundOff(i);
+    else if (live && followups && followupAfter(list, i)) void askFollowup(i, sent);
+    else if (autoNx) goTo(i + 1);
     else setPhase("sent");
   }
 
   function skip() {
     // Skipping in the middle of the Part 2 talk throws the talk away: ask first.
-    if (phase === "recording" && plan?.[idxRef.current]?.part === "part2" && !window.confirm(t("mock.skipTalkConfirm"))) return;
+    const i = idxRef.current;
+    // The answer is already sent (waiting for the follow-up, or the rounding-off question): go on.
+    if (phase === "thinking" || roundOffRef.current) {
+      tokenRef.current++;
+      liveRec.cancel();
+      goTo(i + 1);
+      return;
+    }
+    if (phase === "recording" && cur()[i]?.part === "part2" && !window.confirm(t("mock.skipTalkConfirm"))) return;
     tokenRef.current++;
     answerRec.cancel();
     talkRec.cancel();
-    const i = idxRef.current;
+    liveRec.cancel();
     setAnswers((list) => withAnswer(list, i, { status: "skipped" }));
     goTo(i + 1);
   }
@@ -415,11 +536,12 @@ export function MockTest() {
     const recording = phase === "recording";
     if (!window.confirm(t(recording ? "mock.endRecordingConfirm" : "mock.endConfirm"))) return;
     tokenRef.current++;
-    if (recording) {
+    if (recording && !roundOffRef.current) {
       // What was said so far is sent for scoring, like "Done".
       const i = idxRef.current;
+      const part2 = cur()[i]?.part === "part2";
       try {
-        const wav = (plan?.[i]?.part === "part2" ? talkRec : answerRec).stop();
+        const wav = live && !part2 ? liveRec.stop() : (part2 ? talkRec : answerRec).stop();
         if (wav) void sendAnswer(i, wav);
       } catch {
         // silent or empty: nothing to send
@@ -427,6 +549,8 @@ export function MockTest() {
     }
     answerRec.cancel();
     talkRec.cancel();
+    liveRec.cancel();
+    setStatus("");
     clearPrep();
     stopVoice();
     closeAudio();
@@ -436,13 +560,17 @@ export function MockTest() {
   function newTest() {
     runRef.current++; // uploads of the old test that end now are dropped
     setAnswers([]);
+    stepsRef.current = [];
+    setSteps([]);
     setStage("intro");
     setRound((r) => r + 1); // new sets: the ones just done count as done now
   }
 
-  async function sendAnswer(i: number, wav: Blob) {
-    const step = plan?.[i];
-    if (!step) return;
+  /** Uploads one answer (the Part 2 talk in pieces); resolves with the first piece's attempt
+   * (its transcript is what an AI follow-up builds on), null when it could not be sent. */
+  async function sendAnswer(i: number, wav: Blob): Promise<PronunciationAttempt | null> {
+    const step = cur()[i];
+    if (!step) return null;
     const run = runRef.current;
     // Only for the test this answer belongs to (not a new test started meanwhile).
     const update = (fn: (list: (Answer | undefined)[]) => (Answer | undefined)[]) => {
@@ -463,23 +591,50 @@ export function MockTest() {
         : [{ blob: wav, seconds: 0 }];
     update((list) => withAnswer(list, i, { status: "sent", pieces: blobs.map((b) => ({ state: "sending", seconds: b.seconds })) }));
     const prompt = step.part === "part2" ? cueCardText(step) : step.question;
-    await Promise.all(
+    const done: (PronunciationAttempt | null)[] = await Promise.all(
       blobs.map(async (b, k) => {
         // The grader sees that a piece is part of one talk (so a piece that starts mid-story is fine).
         const taskPrompt = blobs.length > 1 ? `${prompt}\n(Mock test: recording ${k + 1} of ${blobs.length} of one Part 2 talk.)` : prompt;
         try {
           const attempt = await submitPronunciationAttempt(b.blob, "", { type: step.part, prompt: taskPrompt, questionSetId: step.setId });
           setPiece(k, { state: "done", attempt, at: Date.now(), seconds: b.seconds });
+          return attempt;
         } catch (err) {
           const quota = (err as { status?: number }).status === 429; // the daily AI limit is used up
           setPiece(k, { state: "failed", error: err instanceof Error ? err.message : t("common.scoringFailed"), quota, seconds: b.seconds });
+          return null;
         }
       }),
     );
     queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
     queryClient.invalidateQueries({ queryKey: ["review"] }); // new weak words
     queryClient.invalidateQueries({ queryKey: ["ielts-sets"] });
+    return done[0] ?? null;
   }
+
+  useEffect(() => {
+    handlers.current = {
+      recorded: (wav) => {
+        tokenRef.current++;
+        const i = idxRef.current;
+        afterAnswer(i, sendAnswer(i, wav));
+      },
+      recordError: (err) => backToAnswer(err.message, 0),
+      liveAnswer: (wav) => {
+        tokenRef.current++;
+        const i = idxRef.current;
+        gotIt.current = true;
+        setStatus(t("live.gotIt"));
+        if (roundOffRef.current) goTo(i + 1); // the rounding-off answer is not scored
+        else afterAnswer(i, sendAnswer(i, wav));
+      },
+      noSpeech: () => {
+        tokenRef.current++;
+        setStatus("");
+        setPhase("nospeech");
+      },
+    };
+  });
 
   if (!plan) {
     return (
@@ -502,13 +657,32 @@ export function MockTest() {
     );
   }
 
-  if (stage === "intro") return <Intro plan={plan} autoNext={autoNext} autoRecord={autoRecord} setAutoNext={setAutoNext} setAutoRecord={setAutoRecord} onStart={start} />;
-  if (stage === "report") return <Report plan={plan} answers={answers} onNew={newTest} />;
+  if (stage === "intro")
+    return (
+      <Intro
+        plan={plan}
+        autoNext={autoNext}
+        autoRecord={autoRecord}
+        live={live}
+        followups={followups}
+        setAutoNext={setAutoNext}
+        setAutoRecord={setAutoRecord}
+        setLive={setLive}
+        setFollowups={setFollowups}
+        onStart={start}
+      />
+    );
+  if (stage === "report") return <Report plan={steps} answers={answers} onNew={newTest} />;
 
-  const step = plan[idx];
-  const pos = stepInPart(plan, idx);
+  const shown = steps;
+  const step = shown[idx];
+  if (!step) return null;
+  const pos = stepInPart(shown, idx);
   const part2 = step.part === "part2";
   const rec = part2 ? talkRec : answerRec;
+  // Live mode answers Part 1 / Part 3 (and the rounding-off question) with end-of-turn detection.
+  const liveTurn = live && (roundOff != null || !part2);
+  const isFollowup = step.part !== "part2" && step.followup === true;
   const maxSecs = part2 ? PART2_TALK_SECONDS : MAX_ANSWER_SECONDS;
   const sentCount = answers.filter((a) => a?.status === "sent").length;
   const gradingCount = answers.filter((a) => isBusy(a, "grading")).length;
@@ -518,7 +692,7 @@ export function MockTest() {
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="ds-card" style={{ padding: "clamp(16px, 4vw, 26px)" }}>
         <div style={{ marginBottom: 16 }}>
-          <StepIndicator plan={plan} idx={idx} answers={answers} />
+          <StepIndicator plan={shown} idx={idx} answers={answers} />
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
           <span style={{ ...chip, background: "var(--ds-info-bg)", color: "var(--ds-info)" }}>{t(PART_INFO[step.part].title)}</span>
@@ -526,11 +700,14 @@ export function MockTest() {
             {t("ielts.topic", { topic: step.topic })}
             {!part2 && t("ielts.questionOf", { n: pos.n, total: pos.total })}
           </span>
+          {isFollowup && <span style={{ ...chip, background: "var(--ds-primary-50)", color: "var(--ds-primary)" }}>{t("ielts.followup.badge")}</span>}
+          {roundOff && <span style={{ ...chip, background: "var(--ds-primary-50)", color: "var(--ds-primary)" }}>{t("live.roundOff")}</span>}
         </div>
 
         <div style={{ textAlign: "center" }} aria-live="polite" aria-atomic="true">
-          <div style={{ font: "600 var(--text-2xl)/1.4 var(--font-display)", color: "var(--ds-text)" }}>{step.question}</div>
-          {step.part === "part2" && (
+          <div style={{ font: "600 var(--text-2xl)/1.4 var(--font-display)", color: "var(--ds-text)" }}>{roundOff ?? step.question}</div>
+          {roundOff && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginTop: 8 }}>{t("live.roundOffHint")}</div>}
+          {step.part === "part2" && !roundOff && (
             <div style={{ display: "inline-block", textAlign: "left", marginTop: 12, fontSize: "var(--text-base)", color: "var(--ds-text-secondary)" }}>
               <div style={{ fontWeight: 600, marginBottom: 4 }}>You should say:</div>
               <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7, listStyle: "disc" }}>
@@ -551,15 +728,21 @@ export function MockTest() {
               {t("mock.examinerSpeaking")}
             </span>
           )}
-          {phase !== "recording" && phase !== "asking" && phase !== "starting" && (
-            <button onClick={() => void speakNatural(examinerLine(plan, idx))} className="ds-btn ds-btn-outline ds-btn-sm">
+          {phase === "thinking" && (
+            <span role="status" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>
+              <Icon name="loading" spin />
+              {t("live.thinking")}
+            </span>
+          )}
+          {phase !== "recording" && phase !== "asking" && phase !== "starting" && phase !== "thinking" && (
+            <button onClick={() => void speakNatural(roundOff ?? examinerLine(shown, idx))} className="ds-btn ds-btn-outline ds-btn-sm">
               <Icon name="listen" />
               <span>{t("ielts.listenQuestion")}</span>
             </button>
           )}
         </div>
 
-        {part2 && (phase === "prep" || phase === "starting" || phase === "recording") && (
+        {part2 && !roundOff && (phase === "prep" || phase === "starting" || phase === "recording") && (
           <div style={{ marginTop: 18, display: "flex", flexDirection: "column", gap: 8 }}>
             {phase === "prep" && (
               <div role="timer" style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: prepLeft > 0 ? "var(--ds-text-secondary)" : "var(--ds-primary)" }}>
@@ -594,8 +777,13 @@ export function MockTest() {
           <div style={{ width: "100%", maxWidth: 520, height: 64, display: "grid", placeItems: "center", overflow: "hidden" }}>
             <Waveform active={phase === "recording"} />
           </div>
+          {live && <LiveStatus text={status} />}
 
-          {phase === "recording" ? (
+          {phase === "recording" && liveTurn ? (
+            <LiveTurnPanel turn={liveRec} />
+          ) : phase === "nospeech" ? (
+            <NoSpeechPanel onRetry={() => void startAnswer()} />
+          ) : phase === "thinking" ? null : phase === "recording" ? (
             <>
               <button onClick={finishAnswer} className="ds-btn ds-btn-lg" style={{ ...bigBtn, animation: "recpulse 1.6s infinite" }}>
                 <Icon name="stop" size="lg" />
@@ -628,7 +816,7 @@ export function MockTest() {
                 {t("mock.sent")}
               </div>
               <button onClick={() => goTo(idx + 1)} className="ds-btn ds-btn-lg" style={bigBtn}>
-                <span>{idx + 1 >= plan.length ? t("mock.toReport") : t("mock.nextQuestion")}</span>
+                <span>{idx + 1 >= shown.length ? t("mock.toReport") : t("mock.nextQuestion")}</span>
                 <Icon name="next" size="lg" />
               </button>
             </>
@@ -646,7 +834,7 @@ export function MockTest() {
             <>
               <button onClick={() => void startAnswer()} disabled={rec.starting} className="ds-btn ds-btn-lg" style={bigBtn}>
                 <Icon name="record" size="lg" />
-                <span>{part2 ? (phase === "prep" && prepLeft > 0 ? t("ielts.startNow") : t("ielts.start")) : t("ielts.tapToAnswer")}</span>
+                <span>{part2 && !roundOff ? (phase === "prep" && prepLeft > 0 ? t("ielts.startNow") : t("ielts.start")) : t("ielts.tapToAnswer")}</span>
               </button>
               {error ? (
                 <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)", textAlign: "center" }}>
@@ -654,7 +842,7 @@ export function MockTest() {
                 </div>
               ) : (
                 <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", textAlign: "center" }}>
-                  {part2 ? t("mock.talkLimit", { min: formatSecs(PART2_MIN_TALK_SECONDS), max: formatSecs(PART2_TALK_SECONDS) }) : t("ielts.maxSeconds", { s: MAX_ANSWER_SECONDS })}
+                  {part2 && !roundOff ? t("mock.talkLimit", { min: formatSecs(PART2_MIN_TALK_SECONDS), max: formatSecs(PART2_TALK_SECONDS) }) : t("ielts.maxSeconds", { s: MAX_ANSWER_SECONDS })}
                 </div>
               )}
             </>
@@ -732,24 +920,16 @@ function StepIndicator({ plan, idx, answers }: { plan: MockStep[]; idx: number; 
   );
 }
 
-function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
-  return (
-    <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer", minHeight: 44 }}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 20, height: 20, marginTop: 2, flex: "none", accentColor: "var(--ds-primary)" }} />
-      <span>
-        <span style={{ display: "block", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text)" }}>{label}</span>
-        <span style={{ display: "block", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{hint}</span>
-      </span>
-    </label>
-  );
-}
-
 function Intro(props: {
   plan: MockStep[];
   autoNext: boolean;
   autoRecord: boolean;
+  live: boolean;
+  followups: boolean;
   setAutoNext: (v: boolean) => void;
   setAutoRecord: (v: boolean) => void;
+  setLive: (v: boolean) => void;
+  setFollowups: (v: boolean) => void;
   onStart: () => void;
 }) {
   const { t } = useI18n();
@@ -776,13 +956,17 @@ function Intro(props: {
       </ol>
       <fieldset style={{ border: "1px solid var(--ds-border-subtle)", borderRadius: "var(--ds-radius-md)", padding: "10px 14px", margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
         <legend style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: "var(--ds-text-muted)", padding: "0 6px" }}>{t("mock.options")}</legend>
-        <Toggle checked={props.autoNext} onChange={props.setAutoNext} label={t("mock.autoNext")} hint={t("mock.autoNextHint")} />
-        <Toggle checked={props.autoRecord} onChange={props.setAutoRecord} label={t("mock.autoRecord")} hint={t("mock.autoRecordHint")} />
+        <Toggle checked={props.live} onChange={props.setLive} label={t("live.mode")} hint={t("live.modeHint")} />
+        {props.live && <Toggle checked={props.followups} onChange={props.setFollowups} label={t("live.followups")} hint={t("live.followupsMockHint")} />}
+        <Toggle checked={props.autoNext || props.live} disabled={props.live} onChange={props.setAutoNext} label={t("mock.autoNext")} hint={t("mock.autoNextHint")} />
+        <Toggle checked={props.autoRecord || props.live} disabled={props.live} onChange={props.setAutoRecord} label={t("mock.autoRecord")} hint={t("mock.autoRecordHint")} />
+        {props.live && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("live.modeOn")}</div>}
       </fieldset>
+      {props.live && <HeadphonesHint />}
       <ul style={{ margin: 0, paddingLeft: 20, fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", lineHeight: 1.7, listStyle: "disc" }}>
         <li>{t("mock.intro.noteRecord", { s: MAX_ANSWER_SECONDS })}</li>
         <li>{t("mock.intro.noteHistory")}</li>
-        <li>{t("mock.intro.noteQuota", { n: scoringsPerTest(plan), limit: FREE_SCORINGS_PER_DAY })}</li>
+        <li>{t("mock.intro.noteQuota", { n: scoringsPerTest(plan, props.live && props.followups), limit: FREE_SCORINGS_PER_DAY })}</li>
       </ul>
       <div style={{ display: "flex", justifyContent: "center" }}>
         <button onClick={props.onStart} className="ds-btn ds-btn-lg" style={bigBtn}>
@@ -822,6 +1006,7 @@ function AnswerRow({ step, answer, n }: { step: MockStep; answer: Answer | undef
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
         <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text)", minWidth: 0 }}>
           {step.part === "part2" ? step.question : `${n}. ${step.question}`}
+          {step.part !== "part2" && step.followup && <span style={{ ...chip, marginLeft: 6, background: "var(--ds-primary-50)", color: "var(--ds-primary)" }}>{t("live.followupRow")}</span>}
         </span>
         <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", whiteSpace: "nowrap" }}>{status}</span>
       </div>

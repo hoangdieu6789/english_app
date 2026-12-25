@@ -20,7 +20,7 @@ export const mockTest = {
   "mock.intro.part3": "{n} câu hỏi thảo luận liên quan đến chủ đề Part 2.",
   "mock.intro.noteRecord":
     "Mỗi câu Part 1 và Part 3 ghi âm tối đa {s} giây. Bài nói Part 2 là một bản ghi liền; sau đó được chia ở chỗ ngắt nghỉ thành các đoạn tối đa {s} giây để chấm, rồi gộp điểm lại.",
-  "mock.intro.noteHistory": "Mỗi câu trả lời được lưu vào Lịch sử. Bài thi thử không có câu hỏi thêm của AI. Tải lại trang sẽ kết thúc bài thi.",
+  "mock.intro.noteHistory": "Mỗi câu trả lời được lưu vào Lịch sử. Câu hỏi thêm của AI chỉ có ở chế độ trực tiếp, khi bạn bật nó. Tải lại trang sẽ kết thúc bài thi.",
   "mock.intro.noteQuota":
     "Một bài thi đầy đủ dùng khoảng {n} lượt chấm AI (mỗi câu một lượt; bài nói Part 2 tối đa 3 lượt). AI miễn phí cho khoảng {limit} lượt mỗi ngày, nên mỗi ngày bạn làm được vài bài thi đầy đủ.",
   "mock.options": "Tùy chọn",

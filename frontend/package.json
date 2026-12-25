@@ -22,7 +22,8 @@
     "test:week": "node --experimental-strip-types --no-warnings --test scripts/week.test.mjs",
     "test:sample-voice": "node --experimental-strip-types --no-warnings --test scripts/sample-voice.test.mjs",
     "test:pitch": "node --experimental-strip-types --no-warnings --test scripts/pitch.test.mjs",
-    "test:mock-test": "node --experimental-strip-types --no-warnings --test scripts/mock-test.test.mjs scripts/wav-split.test.mjs"
+    "test:mock-test": "node --experimental-strip-types --no-warnings --test scripts/mock-test.test.mjs scripts/wav-split.test.mjs",
+    "test:turn-taking": "node --experimental-strip-types --no-warnings --test scripts/turn-taking.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",

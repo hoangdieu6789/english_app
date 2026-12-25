@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { WavRecorder } from "@/lib/wav-recorder";
+import { WavRecorder, type StartOptions } from "@/lib/wav-recorder";
 
 // Azure's REST API for short audio takes at most 60 s; stop a little before that.
 export const MAX_ANSWER_SECONDS = 55;
@@ -47,7 +47,7 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
     return recorder ? recorder.stop() : null;
   }
 
-  async function start(opts: { context?: AudioContext | null } = {}): Promise<boolean> {
+  async function start(opts: { context?: AudioContext | null; onBlock?: StartOptions["onBlock"] } = {}): Promise<boolean> {
     // A second start while the mic opens (a tap during an automatic start) is ignored.
     if (startingRef.current || recorderRef.current) return false;
     const abort = new AbortController();
@@ -56,7 +56,7 @@ export function useRecorder(maxSeconds: number, onAutoStop: (wav: Blob) => void,
     setStarting(true);
     const recorder = new WavRecorder();
     try {
-      await recorder.start({ context: opts.context, signal: abort.signal });
+      await recorder.start({ context: opts.context, signal: abort.signal, onBlock: opts.onBlock });
     } catch (err) {
       if (abort.signal.aborted) return false; // cancelled while opening: the mic is already off
       throw err;

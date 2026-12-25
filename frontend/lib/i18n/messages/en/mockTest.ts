@@ -21,7 +21,7 @@ export const mockTest: Record<keyof typeof source, string> = {
   "mock.intro.part3": "{n} discussion questions linked to the Part 2 topic.",
   "mock.intro.noteRecord":
     "Each Part 1 and Part 3 answer records up to {s} seconds. The Part 2 talk is one recording; it is then cut at pauses into pieces of up to {s} seconds for scoring, and the scores are combined.",
-  "mock.intro.noteHistory": "Every answer is saved in History. The mock test has no AI follow-up questions. Reloading the page ends the test.",
+  "mock.intro.noteHistory": "Every answer is saved in History. AI follow-up questions are only asked in live mode, when you turn them on. Reloading the page ends the test.",
   "mock.intro.noteQuota":
     "A full test uses about {n} AI scorings (one per answer; the Part 2 talk takes up to 3). The free AI gives about {limit} scorings a day, so you can do a few full tests a day.",
   "mock.options": "Options",

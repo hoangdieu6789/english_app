@@ -29,6 +29,8 @@ import { speakEnglish } from "@/lib/text-to-speech";
 import { MAX_ANSWER_SECONDS, formatSecs, useRecorder } from "@/lib/use-recorder";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
+import { LivePractice } from "@/components/live-practice";
+import { Toggle } from "@/components/live-turn";
 
 const PREP_SECONDS = 60; // Part 2 preparation time, as in the real test
 
@@ -71,6 +73,9 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   const [askError, setAskError] = useState<string | null>(null);
   // A follow-up reply that comes back after the learner moved on is dropped (see askFollowup).
   const [askGuard] = useState(createRequestGuard);
+  // Live mode (Part 1 / 3): the hands-free examiner goes through the set (components/live-practice.tsx).
+  const [live, setLive] = useState(false);
+  const liveOn = live && part !== "part2";
   const setQuestion = !set ? "" : part === "part2" ? set.prompt : (set.questions[qIndex] ?? "");
   const question = followup?.question ?? setQuestion;
   const taskPrompt = set && part === "part2" ? cueCardText(set) : question;
@@ -373,6 +378,26 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
           </div>
         )}
 
+        {part !== "part2" && (
+          <div style={{ marginBottom: 14 }}>
+            <Toggle
+              checked={live}
+              disabled={busy || asking}
+              onChange={(v) => {
+                reset();
+                exitFollowup();
+                setLive(v);
+              }}
+              label={t("live.practiceMode")}
+              hint={t("live.practiceModeHint")}
+            />
+          </div>
+        )}
+
+        {liveOn && (part === "part1" || part === "part3") ? (
+          <LivePractice key={`${part}-${set.id}`} part={part} set={set} onNextSet={newSet} />
+        ) : (
+        <>
         {thread.length > 0 && (
           <div
             role="region"
@@ -548,9 +573,11 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
             </>
           )}
         </div>
+        </>
+        )}
       </div>
 
-      {phase === "result" && shown && (
+      {!liveOn && phase === "result" && shown && (
         <div className="fade" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div className="ds-card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
