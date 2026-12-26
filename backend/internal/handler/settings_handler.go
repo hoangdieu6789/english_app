@@ -43,7 +43,7 @@ func (h *SettingsHandler) SetDailyGoal(c echo.Context) error {
 		if errors.Is(err, service.ErrInvalidDailyGoal) {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save daily goal")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save daily goal").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"dailyGoal": req.DailyGoal})
 }
@@ -69,7 +69,7 @@ func (h *SettingsHandler) SetSampleVoice(c echo.Context) error {
 		if errors.Is(err, service.ErrInvalidSampleVoice) {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save sample voice")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save sample voice").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{"sampleVoice": req.SampleVoice})
 }

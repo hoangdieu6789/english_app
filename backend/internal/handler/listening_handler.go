@@ -105,10 +105,10 @@ func (h *ListeningHandler) lessonErr(c echo.Context, err error, what string) err
 	case errors.Is(err, service.ErrLessonBusy):
 		return echo.NewHTTPError(http.StatusConflict, i18n.T(lang, i18n.MsgLessonBusy))
 	case errors.Is(err, service.ErrLessonNoMaker):
-		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgLessonOff))
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgLessonOff)).SetInternal(err)
 	}
 	log.Printf("lessons: %s: %v", what, err)
-	return echo.NewHTTPError(http.StatusInternalServerError, "failed to "+what)
+	return echo.NewHTTPError(http.StatusInternalServerError, "failed to "+what).SetInternal(err)
 }
 
 func idParam(c echo.Context) (uuid.UUID, uuid.UUID, error) {
@@ -286,7 +286,7 @@ func (h *ListeningHandler) TTS(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
 		log.Printf("tts: %v", err)
-		return echo.NewHTTPError(http.StatusBadGateway, "text to speech failed")
+		return echo.NewHTTPError(http.StatusBadGateway, "text to speech failed").SetInternal(err)
 	}
 	c.Response().Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	return c.File(h.tts.Full(rel))
@@ -322,7 +322,7 @@ func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) e
 		}
 		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(lang, i18n.MsgSavedInvalid))
 	case errors.Is(err, service.ErrLessonNoMaker):
-		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgLessonOff))
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgLessonOff)).SetInternal(err)
 	}
 	var noSpeech *service.NoSpeechError
 	if errors.As(err, &noSpeech) {
@@ -330,9 +330,9 @@ func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) e
 	}
 	log.Printf("notebook: %s: %v", what, err)
 	if strings.Contains(err.Error(), "grade sentence") {
-		return echo.NewHTTPError(http.StatusBadGateway, i18n.T(lang, i18n.MsgLLMFailed))
+		return echo.NewHTTPError(http.StatusBadGateway, i18n.T(lang, i18n.MsgLLMFailed)).SetInternal(err)
 	}
-	return echo.NewHTTPError(http.StatusInternalServerError, "failed to "+what)
+	return echo.NewHTTPError(http.StatusInternalServerError, "failed to "+what).SetInternal(err)
 }
 
 func (h *ListeningHandler) Notebook(c echo.Context) error {

@@ -25,13 +25,13 @@ Rules for every round
 ## Round B: code quality (safe refactors, no behaviour change)
 | # | Item | Status |
 |---|------|--------|
-| B1 | CODE-11 `safeGo` with recover for background goroutines | todo |
-| B2 | CODE-10 central HTTPErrorHandler that logs every 5xx cause (+ request id) | todo |
-| B3 | CODE-15 one `lib/band.ts` (bandColor/formatBand) | todo |
-| B4 | CODE-17 `lib/query-keys.ts` factory for React Query keys | todo |
-| B5 | CODE-26 umbrella `npm test` that runs every `test:*` | todo |
-| B6 | CODE-27 dead code (BoltLine, clearGeo, unused tz) — NOT the design bundle (section D) | todo |
-| B7 | CODE-12a max password length (bcrypt 72 bytes) → 400 instead of 500 | todo |
+| B1 | CODE-11 `safeGo` with recover for background goroutines | done (opt/code-safe): `internal/safego` Go/Run on all 8 unprotected background jobs (pronunciation grading already had its own recover); shutdown also waits on the ielts + practice WaitGroups |
+| B2 | CODE-10 central HTTPErrorHandler that logs every 5xx cause (+ request id) | done: `middleware.ErrorHandler` + `SetInternal(err)` on 45 handler 5xx returns + `RequestID`; JSON body unchanged (tested against echo's default handler). slog/RequestLogger switch not done (log format change) |
+| B3 | CODE-15 one `lib/band.ts` (bandColor/formatBand) | done: `bandColor`, `formatBand`, `formatHalfBand`; output checked against the old copies (`scripts/band.test.mjs`). useCountUp/webgl/reduced-motion/math helpers not in this round |
+| B4 | CODE-17 `lib/query-keys.ts` factory for React Query keys | done: all 56 literals; equal arrays, hashes and prefix matches tested. `["me"]` as the single user source not in this round |
+| B5 | CODE-26 umbrella `npm test` that runs every `test:*` | done: `npm test` = `node --test "scripts/*.test.mjs"` (307 tests) |
+| B6 | CODE-27 dead code (BoltLine, clearGeo, unused tz) — NOT the design bundle (section D) | done (+ `sdel`, only used by clearGeo) |
+| B7 | CODE-12a max password length (bcrypt 72 bytes) → 400 instead of 500 | done: register + reset answer 400 with an i18n message (vi/en); the forms check the UTF-8 byte limit first (`lib/password.ts`) |
 
 ## Round C: CI and medium UI
 | # | Item | Status |

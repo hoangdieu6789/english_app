@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authApi, authErrorMessage } from "@/lib/auth-api";
+import { MAX_PASSWORD_BYTES, passwordTooLong } from "@/lib/password";
 import { AuthCard } from "@/components/auth-card";
 import { AuthField } from "@/components/auth-layout";
 import { useI18n } from "@/lib/i18n";
@@ -20,6 +21,10 @@ function ResetPasswordForm() {
     e.preventDefault();
     if (password !== confirm) {
       setError(t("auth.reset.mismatch"));
+      return;
+    }
+    if (passwordTooLong(password)) {
+      setError(t("auth.error.passwordTooLong", { max: MAX_PASSWORD_BYTES }));
       return;
     }
     setError(null);

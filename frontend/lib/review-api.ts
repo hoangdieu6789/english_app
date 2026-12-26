@@ -1,4 +1,5 @@
 import { apiFetch, errorFrom } from "./http";
+import { queryKeys } from "./query-keys";
 import { getLang, translate } from "@/lib/i18n";
 
 // Spaced-repetition review of the words the learner said wrongly (backend: /api/review).
@@ -33,7 +34,7 @@ export type ReviewAttempt = {
 };
 
 export const reviewQuery = {
-  queryKey: ["review"],
+  queryKey: queryKeys.review(),
   queryFn: async (): Promise<ReviewQueue> => {
     const res = await apiFetch("/review");
     if (!res.ok) throw await errorFrom(res, "Failed to load review words");
@@ -77,7 +78,7 @@ export type Goals = {
 };
 
 export const goalsQuery = {
-  queryKey: ["goals"],
+  queryKey: queryKeys.goals(),
   queryFn: async (): Promise<Goals> => {
     const res = await apiFetch("/goals");
     if (!res.ok) throw await errorFrom(res, "Failed to load goals");

@@ -12,13 +12,13 @@ import {
   combineSegments,
   criterionBands,
   examinerLine,
-  formatBand,
   missingQuestions,
   mockReport,
   roundBand,
   stepInPart,
   summarizeBands,
 } from "../lib/mock-test.ts";
+import { formatBand } from "../lib/band.ts";
 
 const set = (id, questions, extra = {}) => ({ id, topic: `Topic ${id}`, prompt: "", points: [], questions, ...extra });
 const card = set("c1", ["P3 a?", "P3 b?", "P3 c?", "P3 d?"], { prompt: "Describe a place you like.", points: ["where", "why"] });

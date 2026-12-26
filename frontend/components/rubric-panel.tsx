@@ -4,7 +4,7 @@ import { useState } from "react";
 import { hasMessage, useI18n, type MessageKey } from "@/lib/i18n";
 import { fluencyChips, type FluencyChip, type FluencyStats, type RateLabel, type Tone } from "@/lib/fluency";
 import type { PronunciationAttempt, RubricResult } from "@/lib/pronunciation-api";
-import { SCORE_AMBER, SCORE_GREEN, SCORE_RED } from "@/lib/score-color";
+import { bandColor, formatBand } from "@/lib/band";
 import { Icon } from "@/components/icon";
 
 // Learner-facing names for the IELTS criteria and the Pronunciation features
@@ -12,17 +12,6 @@ import { Icon } from "@/components/icon";
 function label(t: (key: MessageKey) => string, prefix: string, id: string) {
   const key = `${prefix}.${id}`;
   return hasMessage(key) ? t(key) : id;
-}
-
-// IELTS bands: 7–9 good, 5–6 competent, 1–4 needs work.
-function bandColor(band: number) {
-  if (band >= 7) return SCORE_GREEN;
-  if (band >= 5) return SCORE_AMBER;
-  return SCORE_RED;
-}
-
-function formatBand(band: number) {
-  return Number.isInteger(band) ? `${band}.0` : band.toFixed(1);
 }
 
 // One color per IELTS criterion (bar only); the criterion name is the label.

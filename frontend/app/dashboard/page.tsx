@@ -12,6 +12,7 @@ import { dailyGoalOf, goalProgress } from "@/lib/daily-goal";
 import { trendLabel, weekIsEmpty, weekRows, type WeekCompare, type WeekRow } from "@/lib/week-compare";
 import { reviewQuery } from "@/lib/review-api";
 import { scoreColor } from "@/lib/score-color";
+import { formatHalfBand } from "@/lib/band";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon, IconTile, type IconName, type IconTone } from "@/components/icon";
 import { EmptyState } from "@/components/empty-state";
@@ -36,10 +37,6 @@ function formatDuration(secs: number, t: T): string {
   const m = Math.floor(secs / 60);
   const s = secs % 60;
   return m ? t("dashboard.duration.minSec", { m, s }) : t("dashboard.duration.sec", { s });
-}
-
-function formatBand(b: number): string {
-  return (Math.round(b * 2) / 2).toFixed(1);
 }
 
 // Day and month of a YYYY-MM-DD date in the UI locale (e.g. 03/11 in Vietnamese, 11/03 in US English).
@@ -139,7 +136,7 @@ const TREND_ICON: Record<WeekRow["trend"], IconName | null> = { up: "trendUp", d
 function weekValue(r: WeekRow, n: number | null, t: T): string {
   if (n == null) return "—";
   if (r.metric === "speaking") return formatDuration(n, t);
-  if (r.metric === "band") return formatBand(n);
+  if (r.metric === "band") return formatHalfBand(n);
   return String(Math.round(n));
 }
 
@@ -296,7 +293,7 @@ export default function DashboardPage() {
             icon="band"
             tone="success"
             label={t("dashboard.stat.band30")}
-            value={p.last30Days.banded ? formatBand(p.last30Days.band) : "—"}
+            value={p.last30Days.banded ? formatHalfBand(p.last30Days.band) : "—"}
             note={p.last30Days.banded ? t("dashboard.stat.bandedCount", { n: p.last30Days.banded }) : t("dashboard.stat.noBand")}
           />
           <StatTile

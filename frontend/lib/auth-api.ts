@@ -1,4 +1,5 @@
 import { apiClient, ApiError } from "./api-client";
+import { queryKeys } from "./query-keys";
 import type { SessionUser } from "./session-store";
 import type { MessageKey } from "./i18n/languages";
 
@@ -18,7 +19,7 @@ export const authApi = {
 
 /** GET /auth/me as a shared query: the app shell, the dashboard (daily goal) and Settings read it. */
 export const meQuery = {
-  queryKey: ["me"],
+  queryKey: queryKeys.me(),
   queryFn: authApi.me,
   retry: false,
 } as const;

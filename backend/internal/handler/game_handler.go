@@ -63,7 +63,7 @@ func (h *GameHandler) deckError(c echo.Context, err error) error {
 		return echo.NewHTTPError(http.StatusConflict, i18n.T(lang, i18n.MsgDeckTooSmall))
 	default:
 		log.Printf("games deck: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load the words")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load the words").SetInternal(err)
 	}
 }
 
@@ -76,7 +76,7 @@ func (h *GameHandler) Summary(c echo.Context) error {
 	sum, err := h.svc.Summary(c.Request().Context(), uid, i18n.FromRequest(c))
 	if err != nil {
 		log.Printf("games summary: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load the games")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load the games").SetInternal(err)
 	}
 	bests := make([]map[string]any, 0, len(sum.Bests))
 	for _, b := range sum.Bests {
@@ -163,7 +163,7 @@ func (h *GameHandler) Save(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	case err != nil:
 		log.Printf("games save: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the game")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the game").SetInternal(err)
 	}
 	resp := map[string]any{"best": best, "newBest": best == req.Score && req.Score > 0}
 	if req.Level > 0 {

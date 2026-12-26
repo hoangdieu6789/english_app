@@ -1,4 +1,5 @@
 import { apiFetch, errorFrom } from "./http";
+import { queryKeys } from "./query-keys";
 import { getLang, translate } from "@/lib/i18n";
 import type { Answer, DeckId, GameCard } from "@/lib/games/core";
 
@@ -36,7 +37,7 @@ export type GameResult = {
 };
 
 export const gamesQuery = {
-  queryKey: ["games"],
+  queryKey: queryKeys.games(),
   queryFn: async (): Promise<GamesSummary> => {
     const res = await apiFetch("/games");
     if (!res.ok) throw await errorFrom(res, translate(getLang(), "games.err.load"));

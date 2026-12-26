@@ -16,6 +16,7 @@ import (
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
 	"englishapp/backend/internal/repository"
+	"englishapp/backend/internal/safego"
 	"englishapp/backend/internal/vocab"
 )
 
@@ -103,14 +104,14 @@ func (s *VocabService) SetLang(ctx context.Context, userID uuid.UUID, lang strin
 	}
 	if s.enricher != nil {
 		s.wg.Add(1)
-		go func() {
+		safego.Go(nil, "vocab translate cards", func() {
 			defer s.wg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), 2*enrichTimeout)
 			defer cancel()
 			if err := s.TranslateCards(ctx, userID, lang, maxTranslateCards); err != nil {
 				log.Printf("vocab: translate cards: %v", err)
 			}
-		}()
+		})
 	}
 	return nil
 }
@@ -284,7 +285,7 @@ func (s *VocabService) prefetchNext(userID uuid.UUID, lang string, g *Goals, kno
 		return
 	}
 	s.wg.Add(1)
-	go func() {
+	safego.Go(nil, "vocab prefetch", func() {
 		defer s.wg.Done()
 		defer s.prefetch.Delete(userID)
 		ctx, cancel := context.WithTimeout(context.Background(), enrichTimeout)
@@ -296,7 +297,7 @@ func (s *VocabService) prefetchNext(userID uuid.UUID, lang string, g *Goals, kno
 		if err != nil {
 			log.Printf("vocab: prefetch: %v", err)
 		}
-	}()
+	})
 }
 
 // LLMVocabEnricher asks the LLM for the details of a batch of words in one call.

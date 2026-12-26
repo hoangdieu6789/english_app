@@ -1,0 +1,28 @@
+// React Query keys in one place. Invalidation matches by prefix, so a key built here must stay
+// the exact array the page used before (scripts/query-keys.test.mjs checks them). Kept free of
+// imports so the node tests can load it directly.
+export const queryKeys = {
+  me: () => ["me"] as const,
+  review: () => ["review"] as const,
+  goals: () => ["goals"] as const,
+  games: () => ["games"] as const,
+  /** Prefix of both progress queries (summary and week). */
+  progressSummary: () => ["progress-summary"] as const,
+  progressWeek: () => ["progress-summary", "week"] as const,
+  /** Prefix of every notebook query. */
+  notebook: () => ["notebook"] as const,
+  notebookSentences: <T>(cardId: T) => ["notebook", cardId, "sentences"] as const,
+  /** Prefix of every lesson list. */
+  lessons: () => ["lessons"] as const,
+  lessonsBySource: <T>(source: T) => ["lessons", source] as const,
+  lesson: <T>(id: T) => ["lesson", id] as const,
+  attempt: <T>(id: T) => ["attempt", id] as const,
+  history: <T>(type: T) => ["history", type] as const,
+  /** Prefix of the IELTS set lists of every part. */
+  ieltsSets: () => ["ielts-sets"] as const,
+  ieltsSetsByPart: <T>(part: T) => ["ielts-sets", part] as const,
+  ieltsNext: <P, R>(part: P, request: R) => ["ielts-next", part, request] as const,
+  mockTestPlan: <T>(round: T) => ["mock-test-plan", round] as const,
+  mockAttempt: <T>(id: T) => ["mock-attempt", id] as const,
+  liveAttempt: <T>(id: T) => ["live-attempt", id] as const,
+};

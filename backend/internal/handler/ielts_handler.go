@@ -57,10 +57,10 @@ func (h *IeltsHandler) Followup(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(lang, i18n.MsgFollowupInvalid))
 	case errors.Is(err, service.ErrExaminerUnavailable):
 		log.Printf("examiner follow-up: %v", err)
-		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgExaminerBusy))
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgExaminerBusy)).SetInternal(err)
 	default:
 		log.Printf("examiner follow-up: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(lang, i18n.MsgExaminerBusy))
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(lang, i18n.MsgExaminerBusy)).SetInternal(err)
 	}
 }
 
@@ -98,7 +98,7 @@ func (h *IeltsHandler) Next(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "part must be part1, part2 or part3")
 	}
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load question set")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load question set").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"set":         toQuestionSetJSON(*next.Set),
@@ -118,7 +118,7 @@ func (h *IeltsHandler) List(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "part must be part1, part2 or part3")
 	}
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list question sets")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list question sets").SetInternal(err)
 	}
 	type item struct {
 		questionSetJSON

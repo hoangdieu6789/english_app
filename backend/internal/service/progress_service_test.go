@@ -45,7 +45,7 @@ func TestStreak(t *testing.T) {
 }
 
 type fakeProgressRepo struct {
-	tz, gotTZ string
+	gotTZ     string
 	since     time.Time
 	days      []time.Time
 	daysSince time.Time

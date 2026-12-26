@@ -10,19 +10,20 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
 import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
 import { fetchFollowup, type QuestionSet } from "@/lib/ielts-api";
 import { canAskFollowup, followupTurns } from "@/lib/examiner";
-import { criterionBands, formatBand, summarizeBands } from "@/lib/mock-test";
+import { criterionBands, summarizeBands } from "@/lib/mock-test";
+import { bandColor, formatBand } from "@/lib/band";
 import { fetchPronunciationAttempt, submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { stopTts } from "@/lib/listening-api";
 import { interruptSpeech } from "@/lib/chunk-player";
 import { speakNatural, speakNaturalDone, stopSpeaking } from "@/lib/text-to-speech";
 import { AudioStartError, unlockAudioContext } from "@/lib/wav-recorder";
 import { useLiveTurn } from "@/lib/use-live-turn";
-import { SCORE_AMBER, SCORE_GREEN, SCORE_RED } from "@/lib/score-color";
 import { useI18n } from "@/lib/i18n";
 
 type Answer =
@@ -42,12 +43,6 @@ function stopVoice() {
   interruptSpeech();
   stopTts();
   stopSpeaking();
-}
-
-function bandColor(band: number) {
-  if (band >= 7) return SCORE_GREEN;
-  if (band >= 5) return SCORE_AMBER;
-  return SCORE_RED;
 }
 
 function timeout(ms: number): Promise<null> {
@@ -208,9 +203,9 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
       setAnswer({ state: "failed", error: err instanceof Error ? err.message : t("common.scoringFailed"), quota });
       return null;
     } finally {
-      queryClient.invalidateQueries({ queryKey: ["ielts-sets", part] });
-      queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
-      queryClient.invalidateQueries({ queryKey: ["review"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.ieltsSetsByPart(part) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.review() });
     }
   }
 
@@ -250,7 +245,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
   const pending = items.flatMap((it) => (it.answer.state === "done" && it.answer.attempt.gradingStatus === "pending" && !it.answer.stale ? [{ id: it.answer.attempt.id, at: it.answer.at, last: it.answer.attempt }] : []));
   useQueries({
     queries: pending.map(({ id, at, last }) => ({
-      queryKey: ["live-attempt", id],
+      queryKey: queryKeys.liveAttempt(id),
       queryFn: async () => {
         const expired = Date.now() - at > POLL_LIMIT_MS;
         let attempt: PronunciationAttempt;
@@ -263,7 +258,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
         if (attempt.gradingStatus !== "pending" || expired) {
           const stale = attempt.gradingStatus === "pending";
           setItems((list) => list.map((it) => (it.answer.state === "done" && it.answer.attempt.id === id ? { ...it, answer: { ...it.answer, attempt, stale } } : it)));
-          if (!stale) queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
+          if (!stale) queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary() });
         }
         return attempt;
       },

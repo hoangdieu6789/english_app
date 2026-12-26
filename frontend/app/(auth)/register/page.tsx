@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authApi, authErrorMessage } from "@/lib/auth-api";
+import { MAX_PASSWORD_BYTES, passwordTooLong } from "@/lib/password";
 import { useSessionStore } from "@/lib/session-store";
 import { useRedirectIfSignedIn } from "@/lib/use-redirect-if-signed-in";
 import { saveLang, useI18n } from "@/lib/i18n";
@@ -21,6 +22,10 @@ export default function RegisterPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (passwordTooLong(password)) {
+      setError(t("auth.error.passwordTooLong", { max: MAX_PASSWORD_BYTES }));
+      return;
+    }
     setError(null);
     setLoading(true);
     try {
