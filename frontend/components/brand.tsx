@@ -31,12 +31,3 @@ export function Brand({ size = 40 }: { size?: number }) {
     </span>
   );
 }
-
-/** A thin zig-zag bolt line (decoration only). */
-export function BoltLine({ width = 160, color = "var(--ds-bolt-fill)" }: { width?: number; color?: string }) {
-  return (
-    <svg width={width} height="14" viewBox="0 0 160 14" aria-hidden focusable="false" preserveAspectRatio="none">
-      <path d="M0 7h52l8-6-4 8 10-4-6 8 12-6h88" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
