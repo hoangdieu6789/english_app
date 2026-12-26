@@ -12,6 +12,7 @@ import { bandColor, formatHalfBand } from "@/lib/band";
 import { IconTile, type IconName, type IconTone } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 
 // All numbers come from the learner's own attempts (GET /api/progress/summary).
 
@@ -108,13 +109,14 @@ export default function ProgressPage() {
   const { t, locale } = useI18n();
   const progress = useQuery(progressQuery);
   const p = progress.data;
+  const view = queryView(progress);
 
   if (!p) {
     return (
       <AppShell>
-        {progress.isError ? (
+        {view.failed ? (
           <div className="ds-card" style={{ maxWidth: 1120, margin: "0 auto" }}>
-            <ErrorState message={t("progress.loadFailed")} onRetry={() => void progress.refetch()} retrying={progress.isFetching} />
+            <ErrorState message={t("progress.loadFailed")} onRetry={() => void progress.refetch()} retrying={view.retrying} />
           </div>
         ) : (
           <Loading label={t("progress.loading")} style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>

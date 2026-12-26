@@ -50,7 +50,7 @@ export const notebook = {
   "notebook.speak.result": "Phát âm {n}/100",
   "notebook.speak.quiet": "Hơi nhỏ, nói to hơn một chút nhé.",
   "notebook.history": "Các câu bạn đã viết",
-  "notebook.err.load": "Không tải được Sổ từ.",
+  "notebook.err.load": "Không tải được Sổ từ. Kiểm tra mạng rồi thử lại.",
   "notebook.err.save": "Không lưu được từ này.",
   "notebook.err.grade": "Không chấm được câu này. Thử lại sau ít phút.",
 };

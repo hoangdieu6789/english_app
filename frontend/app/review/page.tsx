@@ -26,6 +26,7 @@ import { Icon } from "@/components/icon";
 import { NotebookView } from "@/components/notebook/notebook-view";
 import { Loading, Skeleton } from "@/components/skeleton";
 import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 
 // A word is a short recording; stop by itself after a few seconds.
 const MAX_WORD_SECONDS = 5;
@@ -99,7 +100,9 @@ function DueReview() {
   const { t, locale } = useI18n();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data, isLoading, isError, refetch: refetchReview, isFetching: reviewFetching } = useQuery(reviewQuery);
+  const review = useQuery(reviewQuery);
+  const { data } = review;
+  const reviewView = queryView(review);
   const goals = useQuery(goalsQuery);
   const [phase, setPhase] = useState<Phase>("ready");
   const [result, setResult] = useState<ReviewAttempt | null>(null);
@@ -252,7 +255,7 @@ function DueReview() {
         )}
 
         <div className="ds-card" style={{ padding: 32, minHeight: 300, display: "flex", flexDirection: "column", gap: 16 }}>
-          {isLoading && (
+          {reviewView.loading && (
             <Loading style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: "8px 0" }}>
               <Skeleton w="100%" h={24} />
               <Skeleton w={220} h={44} r="var(--ds-radius-md)" />
@@ -260,7 +263,7 @@ function DueReview() {
               <Skeleton w={260} h={56} r="var(--ds-radius-full)" />
             </Loading>
           )}
-          {isError && !data && <ErrorState message={t("review.err.load")} onRetry={() => void refetchReview()} retrying={reviewFetching} />}
+          {reviewView.failed && <ErrorState message={t("review.err.load")} onRetry={() => void review.refetch()} retrying={reviewView.retrying} />}
 
           {data && !word && (
             <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 12, alignItems: "center", margin: "auto 0" }}>

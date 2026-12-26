@@ -8,6 +8,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { ErrorState } from "@/components/error-state";
+import { isClientError, queryView } from "@/lib/query-state";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import { useI18n } from "@/lib/i18n";
 import { fetchLesson, lessonAudioSrc, saveLessonProgress, type Lesson } from "@/lib/listening-api";
@@ -21,7 +22,14 @@ import { Dictation } from "@/components/listening/dictation";
 export default function LessonPage() {
   const { t } = useI18n();
   const params = useParams<{ id: string }>();
-  const q = useQuery({ queryKey: queryKeys.lesson(params.id), queryFn: () => fetchLesson(params.id) });
+  const q = useQuery({
+    queryKey: queryKeys.lesson(params.id),
+    queryFn: () => fetchLesson(params.id),
+    // A 4xx (deleted lesson, bad id) will not change: don't refetch it behind the learner's back.
+    refetchOnWindowFocus: (query) => !isClientError(query.state.error),
+    refetchOnReconnect: (query) => !isClientError(query.state.error),
+  });
+  const view = queryView(q);
   return (
     <AppShell width={860}>
       <div className="fade" style={{ maxWidth: 860, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
@@ -29,7 +37,7 @@ export default function LessonPage() {
           <Icon name="back" />
           <span>{t("listen.back")}</span>
         </Link>
-        {q.isLoading && (
+        {view.loading && (
           // The shape of the lesson: header, player, transcript.
           <Loading style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <SkeletonCard lines={2} height={110} />
@@ -37,9 +45,13 @@ export default function LessonPage() {
             <SkeletonCard lines={6} height={280} />
           </Loading>
         )}
-        {q.isError && !q.data && (
+        {view.failed && (
           <div className="ds-card">
-            <ErrorState message={t("listen.err.loadLesson")} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+            {isClientError(q.error) ? (
+              <ErrorState title={t("listen.notFound")} message={t("listen.notFoundBody")} />
+            ) : (
+              <ErrorState message={t("listen.err.loadLesson")} onRetry={() => void q.refetch()} retrying={view.retrying} />
+            )}
           </div>
         )}
         {q.data && <LessonView lesson={q.data} />}

@@ -17,6 +17,7 @@ import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon, IconTile, type IconName, type IconTone } from "@/components/icon";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 import { Loading, Skeleton, SkeletonCard } from "@/components/skeleton";
 import { TiltCard } from "@/components/tilt-card";
 import { ParallaxHero } from "@/components/parallax-hero";
@@ -272,12 +273,15 @@ export default function DashboardPage() {
   const me = useQuery(meQuery);
   const week = useQuery(weekCompareQuery);
   const goal = dailyGoalOf(me.data?.dailyGoal);
+  const progressView = queryView(progress);
+  const weekView = queryView(week);
 
   if (!p) {
     return (
       <AppShell>
-        {progress.isError ? (
+        {progressView.failed ? (
           // The summary failed: keep the hero and "Start speaking", explain in place of the stats.
+          // `failed` stays true while "Try again" runs, so the hero and the focused button stay.
           <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
             <Hero done={null} goal={goal} userId={me.data?.id} />
             <div className="ds-card">
@@ -286,10 +290,10 @@ export default function DashboardPage() {
                 onRetry={() => {
                   void progress.refetch();
                   // The other home cards most likely failed with it: fetch them again too.
-                  if (review.isError) void review.refetch();
-                  if (week.isError) void week.refetch();
+                  if (queryView(review).failed) void review.refetch();
+                  if (weekView.failed) void week.refetch();
                 }}
-                retrying={progress.isFetching}
+                retrying={progressView.retrying}
               />
             </div>
           </div>
@@ -332,7 +336,15 @@ export default function DashboardPage() {
           />
         </div>
 
-        {week.data ? <WeekCard w={week.data} /> : week.isLoading ? <Loading><SkeletonCard lines={3} height={190} /></Loading> : null}
+        {week.data ? (
+          <WeekCard w={week.data} />
+        ) : weekView.failed ? (
+          <div className="ds-card">
+            <ErrorState compact message={t("dashboard.week.loadFailed")} onRetry={() => void week.refetch()} retrying={weekView.retrying} />
+          </div>
+        ) : weekView.loading ? (
+          <Loading><SkeletonCard lines={3} height={190} /></Loading>
+        ) : null}
 
         <div className="dash-cards">
           <TiltCard as="section" className="ds-section" aria-labelledby="dash-weak-title" style={{ gap: 6 }}>

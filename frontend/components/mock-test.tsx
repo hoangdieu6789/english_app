@@ -24,6 +24,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
 import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
 import { PART_INFO, cueCardText, fetchFollowup, fetchNextQuestionSet, type QuestionSet } from "@/lib/ielts-api";
 import { canAskFollowup, followupTurns } from "@/lib/examiner";
@@ -631,10 +632,11 @@ export function MockTest() {
   });
 
   if (!plan) {
+    const planView = queryView(planQuery);
     return (
       <div className="ds-card" style={{ padding: 26, textAlign: "center", color: "var(--ds-text-muted)" }}>
-        {planQuery.isError ? (
-          <ErrorState message={t("ielts.loadFailed")} onRetry={() => void planQuery.refetch()} retrying={planQuery.isFetching} />
+        {planView.failed ? (
+          <ErrorState message={t("ielts.loadFailed")} onRetry={() => void planQuery.refetch()} retrying={planView.retrying} />
         ) : (
           <span>
             <Icon name="loading" spin style={{ marginRight: 8 }} />

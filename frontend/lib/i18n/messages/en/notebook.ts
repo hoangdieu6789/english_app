@@ -50,7 +50,7 @@ export const notebook = {
   "notebook.speak.result": "Pronunciation {n}/100",
   "notebook.speak.quiet": "A bit quiet — speak a little louder.",
   "notebook.history": "Your sentences",
-  "notebook.err.load": "Could not load the notebook.",
+  "notebook.err.load": "Could not load the notebook. Check your connection and try again.",
   "notebook.err.save": "Could not save this word.",
   "notebook.err.grade": "Could not grade this sentence. Try again in a few minutes.",
 };

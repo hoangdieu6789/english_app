@@ -42,6 +42,7 @@ export const dashboard = {
   "dashboard.weak.allGood": "Chưa có từ nào bị chấm sai trong 30 ngày qua. Tốt lắm!",
   "dashboard.noAttempts": "Chưa có bài luyện nào.",
   "dashboard.week.title": "Tuần này so với tuần trước",
+  "dashboard.week.loadFailed": "Chưa tải được phần so sánh tuần này. Kiểm tra mạng rồi thử lại.",
   "dashboard.week.subtitle": "Từ thứ Hai đến giờ, so với cùng khoảng thời gian của tuần trước",
   "dashboard.week.attempts": "Bài đã nói",
   "dashboard.week.speaking": "Thời gian nói",

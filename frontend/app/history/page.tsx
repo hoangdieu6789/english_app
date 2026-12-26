@@ -7,6 +7,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 import { Loading, SkeletonRows } from "@/components/skeleton";
 import { fetchHistory, type HistoryItem } from "@/lib/pronunciation-api";
 import { scoreColor } from "@/lib/score-color";
@@ -47,6 +48,7 @@ export default function HistoryPage() {
   const attempts = q.data?.pages.flatMap((p) => p.attempts) ?? [];
   const counts = q.data?.pages[0]?.counts ?? {};
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const view = queryView(q);
 
   return (
     <AppShell width={860}>
@@ -66,14 +68,12 @@ export default function HistoryPage() {
         </div>
 
         <div className="ds-card" style={{ padding: "6px var(--ds-card-pad)" }}>
-          {q.isLoading && (
+          {view.loading && (
             <Loading>
               <SkeletonRows rows={4} />
             </Loading>
           )}
-          {q.isError && !q.data && (
-            <ErrorState message={t("history.err.load")} onRetry={() => void q.refetch()} retrying={q.isFetching} />
-          )}
+          {view.failed && <ErrorState message={t("history.err.load")} onRetry={() => void q.refetch()} retrying={view.retrying} />}
           {q.isFetchNextPageError && (
             <ErrorState compact message={t("history.err.load")} onRetry={() => void q.fetchNextPage()} retrying={q.isFetchingNextPage} />
           )}

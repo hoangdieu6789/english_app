@@ -43,6 +43,7 @@ export const dashboard: Record<keyof typeof source, string> = {
   "dashboard.weak.allGood": "No words marked wrong in the last 30 days. Well done!",
   "dashboard.noAttempts": "No practice yet.",
   "dashboard.week.title": "This week vs last week",
+  "dashboard.week.loadFailed": "This week's comparison could not be loaded. Check your connection and try again.",
   "dashboard.week.subtitle": "Monday until now, compared with the same span of last week",
   "dashboard.week.attempts": "Answers",
   "dashboard.week.speaking": "Speaking time",

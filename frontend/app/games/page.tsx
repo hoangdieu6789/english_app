@@ -10,14 +10,18 @@ import { gamesQuery } from "@/lib/games-api";
 import { LEVELS } from "@/lib/games/level-climb";
 import { loadState, NO_DATA } from "@/lib/load-state";
 import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 import { Loading, Skeleton } from "@/components/skeleton";
 
 // Games hub: the vocab level (Level Climb) and one card per game that is built.
 export default function GamesPage() {
   const { t } = useI18n();
-  const { data, isLoading, isError, refetch, isFetching } = useQuery(gamesQuery);
+  const games = useQuery(gamesQuery);
+  const { data } = games;
+  const view = queryView(games);
   // A failed request shows "—", never "Not yet / Find my floor" (returning players have a floor).
-  const level = loadState(data, isError, data?.level);
+  // view.failed (not isError) so the floor keeps "—" while "Try again" runs.
+  const level = loadState(data, view.failed, data?.level);
   const levels = data?.levels ?? LEVELS;
   return (
     <AppShell>
@@ -31,7 +35,7 @@ export default function GamesPage() {
             <div className="ds-eyebrow" style={{ color: "var(--ds-text-muted)" }}>
               {t("games.hub.levelTitle")}
             </div>
-            {isLoading ? (
+            {view.loading ? (
               <Loading style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
                 <Skeleton w={160} h={28} />
                 <Skeleton w="100%" h={8} r="var(--ds-radius-full)" />
@@ -59,9 +63,9 @@ export default function GamesPage() {
           </Link>
         </div>
 
-        {isError && !data && (
+        {view.failed && (
           <div className="ds-card">
-            <ErrorState compact message={t("games.err.load")} onRetry={() => void refetch()} retrying={isFetching} />
+            <ErrorState compact message={t("games.err.load")} onRetry={() => void games.refetch()} retrying={view.retrying} />
           </div>
         )}
 
