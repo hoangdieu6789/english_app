@@ -94,7 +94,8 @@ function playOwn(el: HTMLAudioElement, src: string): Promise<boolean> {
 
 const fmt = (v: number) => (Math.round(v * 10) / 10).toString();
 
-export function ShadowCompare({ text, recordingBlob, recordingUrl }: { text: string; recordingBlob: Blob; recordingUrl: string }) {
+// active=false (the "More feedback" block it sits in was closed) stops what it plays.
+export function ShadowCompare({ text, recordingBlob, recordingUrl, active = true }: { text: string; recordingBlob: Blob; recordingUrl: string; active?: boolean }) {
   const { t } = useI18n();
   const [mode, setMode] = useState<Play | null>(null);
   const [phase, setPhase] = useState<"sample" | "mine" | null>(null);
@@ -129,6 +130,14 @@ export function ShadowCompare({ text, recordingBlob, recordingUrl }: { text: str
     },
     [],
   );
+
+  // Closed while playing: stop the sound the way an outside pause (media key) does, so the
+  // running start() settles and resets the buttons itself.
+  useEffect(() => {
+    if (active || !playingRef.current) return;
+    stopTts();
+    ownEl.current?.pause();
+  }, [active]);
 
   function ownAudio(): HTMLAudioElement {
     ownEl.current ??= new Audio();
