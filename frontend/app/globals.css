@@ -3307,6 +3307,39 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   .ls-savebar { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 
+/* Practice (shadowing): the record button and the line under it (app/practice/page.tsx). */
+.pr-recbar,
+.pr-rechint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+}
+/* Phones: the record button sticks to the bottom of the screen, right above the tab bar (69px +
+   the safe area, .app-bottomnav), while the shadowing card is on screen, so it is in the first
+   screen without scrolling. It is sticky, not fixed: it keeps its place in the card, so it never
+   hides content for good (scrolling down brings everything above it into view, and at the end of
+   the card it sits in its own place) and needs no extra bottom padding. The DOM and focus order
+   are unchanged. */
+@media (max-width: 640px) {
+  .pr-recbar {
+    position: sticky;
+    bottom: calc(69px + env(safe-area-inset-bottom));
+    z-index: 5;
+    gap: 6px;
+    margin: 14px calc(-1 * var(--ds-card-pad)) 0;
+    padding: 10px var(--ds-card-pad);
+    background: var(--ds-surface);
+    border-top: 1px solid var(--ds-border);
+    text-align: center;
+  }
+  /* Keyboard focus that scrolls the page keeps the focused control above the bar and the tab bar. */
+  html:has(.pr-recbar) {
+    scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
