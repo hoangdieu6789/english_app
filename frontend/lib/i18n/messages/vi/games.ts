@@ -53,6 +53,7 @@ export const games = {
 
   "games.hub.title": "Chọn game",
   "games.hub.subtitle": "Mọi game dùng từ của bạn ({n} từ) hoặc bộ từ theo band.",
+  "games.hub.subtitleNoCount": "Mọi game dùng từ của bạn hoặc bộ từ theo band.",
   "games.hub.levelTitle": "Tầng tháp phép thuật",
   "games.hub.levelBand": "Từ ở tầng này tương đương band {band}",
   "games.hub.noLevel": "Chưa có. Leo Tháp phép thuật vài phút để biết vốn từ của bạn ở mức nào.",

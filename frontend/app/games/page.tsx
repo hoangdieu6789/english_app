@@ -60,7 +60,7 @@ export default function GamesPage() {
 
         <div>
           <h2 style={{ margin: "0 0 4px", font: "800 var(--text-xl)/1.2 var(--font-display)" }}>{t("games.hub.title")}</h2>
-          <p style={{ margin: 0, color: "var(--ds-text-secondary)" }}>{t("games.hub.subtitle", { n: data?.myWords ?? 0 })}</p>
+          <p style={{ margin: 0, color: "var(--ds-text-secondary)" }}>{data ? t("games.hub.subtitle", { n: data.myWords }) : t("games.hub.subtitleNoCount")}</p>
         </div>
         <div className="game-grid">
           {GAMES.map((g) => {

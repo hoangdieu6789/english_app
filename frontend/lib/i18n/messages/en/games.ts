@@ -54,6 +54,7 @@ export const games: Record<keyof typeof source, string> = {
 
   "games.hub.title": "Pick a game",
   "games.hub.subtitle": "Every game uses your words ({n} words) or a band list.",
+  "games.hub.subtitleNoCount": "Every game uses your words or a band list.",
   "games.hub.levelTitle": "Wizard Tower floor",
   "games.hub.levelBand": "Words on this floor are about band {band}",
   "games.hub.noLevel": "Not yet. Climb the Wizard Tower for a few minutes to see where your vocabulary is.",
