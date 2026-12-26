@@ -69,6 +69,17 @@ export default function PracticePage() {
   }, []);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Try again / Next sentence on the result: the result (and the pressed button) goes away, so
+  // move focus to the record button instead of leaving it on <body>.
+  const recordBtnRef = useRef<HTMLButtonElement>(null);
+  const focusRecordRef = useRef(false);
+  useEffect(() => {
+    const btn = recordBtnRef.current;
+    if (!focusRecordRef.current || rec !== "idle" || !btn || btn.disabled) return;
+    focusRecordRef.current = false;
+    btn.focus();
+  }, [rec, sentence, sentenceLoading]);
+
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
   // (the backend makes it once with Azure and caches it).
   // In the learner's sample voice: a new voice in Settings loads the clips again.
@@ -331,6 +342,7 @@ export default function PracticePage() {
                 {(rec === "idle" || rec === "error") && (
                   <>
                     <button
+                      ref={recordBtnRef}
                       onClick={toggleRecord}
                       disabled={!sentence}
                       className="ds-btn ds-btn-lg"
@@ -378,7 +390,19 @@ export default function PracticePage() {
             </div>
 
             {rec === "result" && result && (
-              <PracticeResult key={result.id} result={result} recording={recording} onRetry={retryRecord} onNext={nextSentence} />
+              <PracticeResult
+                key={result.id}
+                result={result}
+                recording={recording}
+                onRetry={() => {
+                  focusRecordRef.current = true;
+                  retryRecord();
+                }}
+                onNext={() => {
+                  focusRecordRef.current = true;
+                  nextSentence();
+                }}
+              />
             )}
           </>
         )}

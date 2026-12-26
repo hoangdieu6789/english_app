@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ProgressRing } from "@/components/charts/progress-ring";
 import { Icon, type IconName } from "@/components/icon";
 import { PhrasingMarks, pauseIssueCount } from "@/components/phrasing-marks";
@@ -11,7 +11,10 @@ import { WordTips } from "@/components/word-tips";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { phonemeToIpa } from "@/lib/phonemes";
 import {
+  distinctSounds,
+  goodButSlow,
   nextStep,
+  notSaid,
   resultBand,
   soundsWeakestFirst,
   wordStatus,
@@ -49,15 +52,20 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Counts up to target once (about 0.7s); with reduced motion it starts at the target. */
+/** No animation to watch: reduced motion, or a hidden tab (requestAnimationFrame is paused there). */
+function skipAnimation(): boolean {
+  return prefersReducedMotion() || (typeof document !== "undefined" && document.hidden);
+}
+
+/** Counts up to target once (about 0.7s); with reduced motion or a hidden tab it shows the target at once. */
 function useCountUp(target: number, ms = 700): number {
-  const [value, setValue] = useState(() => (prefersReducedMotion() ? target : 0));
+  const [value, setValue] = useState(() => (skipAnimation() ? target : 0));
   useEffect(() => {
     let raf = 0;
     const start = performance.now();
-    const reduced = prefersReducedMotion();
+    const skip = skipAnimation();
     const step = (now: number) => {
-      const k = reduced ? 1 : Math.min(1, (now - start) / ms);
+      const k = skip || document.hidden ? 1 : Math.min(1, (now - start) / ms);
       setValue(Math.round(target * (1 - (1 - k) ** 3)));
       if (k < 1) raf = requestAnimationFrame(step);
     };
@@ -139,7 +147,8 @@ function WordDetail({ w }: { w: WordScore }) {
   const { t } = useI18n();
   const status = wordStatus(w);
   const score = Math.round(w.accuracyScore);
-  const sounds = w.phonemes ?? [];
+  // A missed or extra word's sounds are not real scores (all 0): no sounds, no "How to say it".
+  const sounds = notSaid(w) ? [] : (w.phonemes ?? []);
   const weakest = soundsWeakestFirst(sounds).find((p) => p.score < WEAK_SOUND);
   const error =
     w.errorType === "mispronunciation"
@@ -192,6 +201,13 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
   const detailId = useId();
   const words = result.wordScores;
   const pick = selected != null ? words[selected] : null;
+  // Escape closes the open word detail (the word buttons are aria-pressed toggles).
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && selected != null) {
+      e.stopPropagation();
+      setSelected(null);
+    }
+  };
   return (
     <section className="ds-card ds-section" aria-labelledby={titleId} style={{ minWidth: 0 }}>
       <h3 id={titleId} className="ds-section-title">
@@ -203,7 +219,7 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
       </p>
       <audio controls src={resolveAudioUrl(result.audioUrl)} aria-label={t("practice.result.playMine")} style={{ width: "100%", maxWidth: 360, height: 40 }} />
       {words.length > 0 && (
-        <>
+        <div onKeyDown={onKeyDown} style={{ display: "contents" }}>
           <p className="ds-hint">{t("practice.result.words.hint")}</p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
             {words.map((w, i) => {
@@ -223,6 +239,7 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
                     ...STATUS_LINE[status],
                     font: "600 var(--text-xl)/1.4 var(--font-display)",
                     minHeight: 44,
+                    minWidth: 44,
                     padding: "2px 8px",
                     border: "none",
                     borderRadius: "var(--ds-radius-md)",
@@ -267,7 +284,7 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
               </span>
             ))}
           </div>
-        </>
+        </div>
       )}
     </section>
   );
@@ -278,11 +295,13 @@ function SoundsCard({ result }: { result: PronunciationAttempt }) {
   const [all, setAll] = useState(false);
   const titleId = useId();
   const listId = useId();
-  const sorted = soundsWeakestFirst(result.phonemeScores);
+  // One row per sound that was really said (missed and extra words left out), with the lowest
+  // score and the word it came from.
+  const sorted = distinctSounds(result.wordScores, result.phonemeScores);
   const shown = all ? sorted : sorted.slice(0, SOUNDS_SHOWN);
   // One slot width for the whole list (also the hidden rows), so bars stay the same length.
   const anyWeak = sorted.some((p) => p.score < WEAK_SOUND);
-  const cols = `3.4em minmax(0, 1fr) 2.4em${anyWeak ? " 44px" : ""}`;
+  const cols = `minmax(3.4em, 5.5em) minmax(0, 1fr) 2.4em${anyWeak ? " 44px" : ""}`;
   return (
     <section className="ds-card ds-section" aria-labelledby={titleId} style={{ minWidth: 0 }}>
       <h3 id={titleId} className="ds-section-title">
@@ -293,11 +312,19 @@ function SoundsCard({ result }: { result: PronunciationAttempt }) {
       ) : (
         <>
           <ul id={listId} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column" }}>
-            {shown.map((p, i) => {
+            {shown.map((p) => {
               const s = Math.round(p.score);
               return (
-                <li key={`${p.phoneme}-${i}`} className="ds-keep-cols" style={{ display: "grid", gridTemplateColumns: cols, alignItems: "center", gap: 10, minHeight: 44 }}>
-                  <span style={{ font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{phonemeToIpa(p.phoneme)}</span>
+                <li key={p.phoneme} className="ds-keep-cols" style={{ display: "grid", gridTemplateColumns: cols, alignItems: "center", gap: 10, minHeight: 44 }}>
+                  <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <span style={{ font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{phonemeToIpa(p.phoneme)}</span>
+                    {p.word && (
+                      <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <span className="ds-sr-only">{t("practice.result.sounds.inWord")} </span>
+                        {p.word}
+                      </span>
+                    )}
+                  </span>
                   <span aria-hidden="true" style={{ height: 8, background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", overflow: "hidden" }}>
                     <span style={{ display: "block", height: "100%", borderRadius: "var(--ds-radius-full)", background: scoreColor(p.score), width: `${s}%` }} />
                   </span>
@@ -327,6 +354,7 @@ function SoundsCard({ result }: { result: PronunciationAttempt }) {
 function MoreFeedback({ result, recording }: { result: PronunciationAttempt; recording: PracticeRecording | null }) {
   const { t } = useI18n();
   const [opened, setOpened] = useState(false);
+  const [open, setOpen] = useState(false);
   const parts = [
     recording ? t("practice.compare.title") : null,
     pauseIssueCount(result.wordScores) > 0 ? t("chunk.marks.title") : null,
@@ -334,7 +362,14 @@ function MoreFeedback({ result, recording }: { result: PronunciationAttempt; rec
   ].filter((x): x is string => !!x);
   if (parts.length === 0) return null;
   return (
-    <details className="pr-more" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
+    <details
+      className="pr-more"
+      onToggle={(e) => {
+        const now = e.currentTarget.open;
+        setOpen(now);
+        if (now) setOpened(true);
+      }}
+    >
       <summary className="ds-card" style={{ padding: "14px var(--ds-card-pad)", display: "flex", alignItems: "center", gap: 12, minHeight: 44 }}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: "block", font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("practice.result.more.title")}</span>
@@ -346,7 +381,7 @@ function MoreFeedback({ result, recording }: { result: PronunciationAttempt; rec
       </summary>
       {opened && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)", marginTop: "var(--ds-page-gap)" }}>
-          {recording && <ShadowCompare text={recording.text} recordingBlob={recording.blob} recordingUrl={recording.url} />}
+          {recording && <ShadowCompare text={recording.text} recordingBlob={recording.blob} recordingUrl={recording.url} active={open} />}
           <PhrasingMarks words={result.wordScores} />
           {result.rubric && <RubricPanel rubric={result.rubric} grader={result.grader} fluency={result.fluency} />}
         </div>
@@ -422,7 +457,7 @@ export function PracticeResult({
               {t(BAND[band].title)}
             </h2>
             <p id={ids.text} style={{ margin: 0, fontSize: "var(--text-base)", color: "var(--ds-text-secondary)" }}>
-              {t(BAND[band].text)}
+              {t(goodButSlow(band, result.fluencyScore) ? "practice.result.good.textFluency" : BAND[band].text)}
             </p>
           </div>
         </div>
