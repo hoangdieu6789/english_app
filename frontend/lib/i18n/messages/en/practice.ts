@@ -21,6 +21,10 @@ export const practice: Record<keyof typeof source, string> = {
   "practice.good": "Good",
   "practice.fair": "Fair",
   "practice.needsWork": "Needs work",
+  // IELTS tabs load on first open (components/ielts-practice-slot.tsx)
+  "practice.ieltsLoading": "Loading IELTS practice",
+  "practice.ieltsLoadFailed": "Could not load this part. Check your connection, then reload the page to try again.",
+  "practice.reloadPage": "Reload the page",
   // Result screen (components/practice-result.tsx)
   "practice.result.title": "Your result",
   "practice.result.scoreOutOf": "{score} out of 100",

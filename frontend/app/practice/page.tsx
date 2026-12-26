@@ -7,7 +7,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { ChunkedText } from "@/components/chunked-text";
 import { Waveform } from "@/components/charts/waveform";
-import { IeltsPractice } from "@/components/ielts-practice";
+import { IeltsPracticeSlot, prefetchIeltsPractice } from "@/components/ielts-practice-slot";
 import { PracticeResult } from "@/components/practice-result";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
@@ -207,6 +207,8 @@ export default function PracticePage() {
                 aria-selected={mode === m.id}
                 disabled={rec === "recording" || rec === "processing"}
                 onClick={() => setMode(m.id)}
+                onPointerEnter={m.id === "shadowing" ? undefined : prefetchIeltsPractice}
+                onFocus={m.id === "shadowing" ? undefined : prefetchIeltsPractice}
                 style={{
                   ...segBtnBase,
                   fontSize: "var(--text-sm)",
@@ -226,8 +228,9 @@ export default function PracticePage() {
 
         {mode !== "shadowing" ? (
           <>
-            {/* key: switching part remounts the component, so it starts fresh. */}
-            <IeltsPractice key={mode} part={mode} />
+            {/* key: switching part remounts the component, so it starts fresh. The IELTS code is
+                its own chunk, loaded when a Part tab is first opened (components/ielts-practice-slot.tsx). */}
+            <IeltsPracticeSlot key={mode} part={mode} />
             <div
               className="ds-card"
               style={{ padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}

@@ -20,6 +20,10 @@ export const practice = {
   "practice.good": "Tốt",
   "practice.fair": "Khá",
   "practice.needsWork": "Cần luyện",
+  // IELTS tabs load on first open (components/ielts-practice-slot.tsx)
+  "practice.ieltsLoading": "Đang tải phần luyện IELTS",
+  "practice.ieltsLoadFailed": "Chưa tải được phần luyện này. Kiểm tra kết nối mạng rồi tải lại trang để thử lại.",
+  "practice.reloadPage": "Tải lại trang",
   // Result screen (components/practice-result.tsx)
   "practice.result.title": "Kết quả của bạn",
   "practice.result.scoreOutOf": "{score} trên 100",
