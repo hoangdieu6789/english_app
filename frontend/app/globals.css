@@ -3336,7 +3336,7 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   }
   /* Keyboard focus that scrolls the page keeps the focused control above the bar and the tab bar. */
   html:has(.pr-recbar) {
-    scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: calc(210px + env(safe-area-inset-bottom));
   }
 }
 
