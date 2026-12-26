@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { APP_NAME } from "@/lib/brand";
 import { progressQuery } from "@/lib/progress-api";
+import { loadState, NO_DATA } from "@/lib/load-state";
 import { reviewQuery } from "@/lib/review-api";
 import { meQuery } from "@/lib/auth-api";
 import { useSessionStore } from "@/lib/session-store";
@@ -199,6 +200,9 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const progress = useQuery({ ...progressQuery, enabled: !!data });
   const streak = progress.data?.streak ?? 0;
   const band = progress.data?.last30Days.band ?? 0;
+  // A failed request shows "—", never "No streak yet" (that would read as lost progress).
+  const streakState = loadState(progress.data, progress.isError, streak);
+  const bandState = loadState(progress.data, progress.isError, band);
   const review = useQuery({ ...reviewQuery, enabled: !!data });
   const reviewDue = review.data?.dueCount ?? 0;
 
@@ -222,10 +226,19 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const page = [...NAV_ITEMS, ...OTHER_PAGES].find((i) => pathname === i.href || pathname.startsWith(i.href + "/"))?.key;
   const [pageTitle, pageSubtitle] = page ? [t(`nav.title.${page}`), t(`nav.sub.${page}`)] : ["", ""];
   const email = user?.email ?? "";
-  const streakLabel = streak > 0 ? t("nav.streak", { n: streak }) : t("nav.noStreak");
+  const streakLabel =
+    streakState === "value" ? t("nav.streak", { n: streak }) : streakState === "failed" ? t("nav.streakUnknown") : t("nav.noStreak");
+  const bandLabel =
+    bandState === "value"
+      ? t("nav.band30", { band: band.toFixed(1) })
+      : bandState === "failed"
+        ? t("nav.band30", { band: NO_DATA })
+        : bandState === "loading"
+          ? "\u00a0"
+          : t("nav.noBand");
   const streakSkeletonW = "clamp(56px, 12vw, 140px)";
 
-  const streakChip = progress.isLoading ? (
+  const streakChip = streakState === "loading" ? (
     <Skeleton w={streakSkeletonW} h={36} r="var(--ds-radius-full)" />
   ) : (
     <span
@@ -249,10 +262,10 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
         <Icon name="streak" />
       </span>
       <span className="app-desktop-only" aria-hidden>
-        {streakLabel}
+        {streakState === "failed" ? NO_DATA : streakLabel}
       </span>
       <span className="app-mobile-only" aria-hidden>
-        {streak}
+        {streakState === "failed" ? NO_DATA : streak}
       </span>
     </span>
   );
@@ -301,7 +314,7 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
                 {email}
               </span>
               <span className="app-ellipsis" style={{ display: "block", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
-                {band > 0 ? t("nav.band30", { band: band.toFixed(1) }) : t("nav.noBand")}
+                {bandLabel}
               </span>
             </span>
             <Icon name={menu === "up" ? "chevronDown" : "chevronUp"} style={{ color: "var(--ds-text-muted)" }} />

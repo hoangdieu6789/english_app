@@ -38,6 +38,7 @@ export const nav = {
   "nav.sub.progress": "Streak, phát âm và band IELTS từ các bài bạn đã luyện",
   "nav.streak": "{n} ngày streak",
   "nav.noStreak": "Chưa có streak",
+  "nav.streakUnknown": "Chưa tải được streak",
   "nav.band30": "Band {band} · 30 ngày",
   "nav.noBand": "Chưa có band IELTS",
   "nav.logout": "Đăng xuất",
