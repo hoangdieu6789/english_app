@@ -241,6 +241,9 @@ func main() {
 	// The client IP for rate limits: the direct peer, or X-Forwarded-For when the peer is a
 	// private proxy (Traefik, the Tailscale proxy, Compose). A public client cannot fake it.
 	e.IPExtractor = echo.ExtractIPFromXFFHeader()
+	// Every 5xx is logged with its cause and the request id; the JSON body is unchanged.
+	e.HTTPErrorHandler = middleware.ErrorHandler(e, nil)
+	e.Use(echomw.RequestID())
 	e.Use(echomw.Logger())
 	e.Use(echomw.Recover())
 	e.Use(requestBodyLimit())

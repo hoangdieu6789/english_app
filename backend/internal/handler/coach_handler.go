@@ -40,10 +40,10 @@ func coachError(err error) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrCoachUnavailable):
 		log.Printf("coach: %v", err)
-		return echo.NewHTTPError(http.StatusServiceUnavailable, "AI is busy; try again in a few minutes")
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "AI is busy; try again in a few minutes").SetInternal(err)
 	default:
 		log.Printf("coach: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to write the answer")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to write the answer").SetInternal(err)
 	}
 }
 

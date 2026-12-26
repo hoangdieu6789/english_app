@@ -28,11 +28,11 @@ func (h *PracticeHandler) NextSentence(c echo.Context) error {
 	lang := i18n.FromRequest(c)
 	sentence, err := h.svc.NextSentence(c.Request().Context(), userID, lang)
 	if errors.Is(err, service.ErrSentenceAIBusy) {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgSentenceBusy))
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgSentenceBusy)).SetInternal(err)
 	}
 	if err != nil {
 		log.Printf("practice sentence: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to generate sentence")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to generate sentence").SetInternal(err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]any{

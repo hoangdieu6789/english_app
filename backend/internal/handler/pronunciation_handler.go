@@ -77,7 +77,7 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 
 	audioBytes, err := io.ReadAll(file)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file").SetInternal(err)
 	}
 
 	task := service.SpeakingTask{
@@ -94,7 +94,7 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity,
 				fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgNoSpeechStatus), noSpeech.Status))
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(i18n.FromRequest(c), i18n.MsgScoringFailed))
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(i18n.FromRequest(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
 
 	return c.JSON(http.StatusCreated, attemptJSON(attempt))
@@ -113,7 +113,7 @@ func (h *PronunciationHandler) GetAttempt(c echo.Context) error {
 	}
 	attempt, err := h.svc.Get(c.Request().Context(), id, uid)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load attempt")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load attempt").SetInternal(err)
 	}
 	if attempt == nil {
 		return echo.NewHTTPError(http.StatusNotFound, "attempt not found")
@@ -172,7 +172,7 @@ func (h *PronunciationHandler) questionSetID(c echo.Context, taskType string) (*
 	}
 	set, err := h.questions.Get(c.Request().Context(), id)
 	if err != nil {
-		return nil, echo.NewHTTPError(http.StatusInternalServerError, "failed to load question set")
+		return nil, echo.NewHTTPError(http.StatusInternalServerError, "failed to load question set").SetInternal(err)
 	}
 	if set == nil || set.Kind != kind {
 		return nil, echo.NewHTTPError(http.StatusBadRequest, "unknown questionSetId for this taskType")
@@ -209,7 +209,7 @@ func (h *PronunciationHandler) History(c echo.Context) error {
 	hist, err := h.svc.History(c.Request().Context(), uid, taskType, before)
 	if err != nil {
 		log.Printf("history: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load history")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load history").SetInternal(err)
 	}
 	items := make([]map[string]any, 0, len(hist.Attempts))
 	for _, a := range hist.Attempts {
@@ -266,7 +266,7 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 	defer file.Close()
 	audio, err := io.ReadAll(file)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file").SetInternal(err)
 	}
 	res, err := h.svc.ScoreWord(c.Request().Context(), audio, word)
 	if err != nil {
@@ -275,7 +275,7 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(i18n.FromRequest(c), i18n.MsgNoSpeech))
 		}
 		log.Printf("score word: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(i18n.FromRequest(c), i18n.MsgScoringFailed))
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(i18n.FromRequest(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
 	score, phonemes := res.OverallScore, res.PhonemeScores
 	if len(res.WordScores) > 0 {

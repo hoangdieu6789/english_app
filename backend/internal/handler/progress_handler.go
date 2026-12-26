@@ -54,7 +54,7 @@ func (h *ProgressHandler) Week(c echo.Context) error {
 	}
 	w, err := h.weeks.Compare(c.Request().Context(), userID, loc)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load progress")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load progress").SetInternal(err)
 	}
 	totals := func(t domain.WeekTotals) map[string]any {
 		return map[string]any{
@@ -84,7 +84,7 @@ func (h *ProgressHandler) Summary(c echo.Context) error {
 	}
 	sum, err := h.svc.Summary(c.Request().Context(), userID, loc)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load progress")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load progress").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, toProgressJSON(sum, tz))
 }

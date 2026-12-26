@@ -51,7 +51,7 @@ func (h *AuthHandler) Register(c echo.Context) error {
 		if errors.Is(err, service.ErrSignupClosed) {
 			return echo.NewHTTPError(http.StatusForbidden, i18n.T(i18n.FromRequest(c), i18n.MsgSignupClosed))
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to register")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to register").SetInternal(err)
 	}
 
 	h.setAuthCookies(c, tokens) // signed in right away
@@ -83,7 +83,7 @@ func (h *AuthHandler) Login(c echo.Context) error {
 		if errors.Is(err, service.ErrInvalidCredentials) {
 			return echo.NewHTTPError(http.StatusUnauthorized, "invalid email or password")
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to login")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to login").SetInternal(err)
 	}
 
 	h.setAuthCookies(c, tokens)
@@ -104,7 +104,7 @@ func (h *AuthHandler) Refresh(c echo.Context) error {
 		if errors.Is(err, service.ErrInvalidRefreshToken) {
 			return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired refresh token")
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to refresh")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to refresh").SetInternal(err)
 	}
 
 	h.setAuthCookies(c, tokens)
@@ -114,7 +114,7 @@ func (h *AuthHandler) Refresh(c echo.Context) error {
 func (h *AuthHandler) Logout(c echo.Context) error {
 	if cookie, err := c.Cookie(refreshCookieName); err == nil && cookie.Value != "" {
 		if err := h.svc.Logout(c.Request().Context(), cookie.Value); err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "failed to logout")
+			return echo.NewHTTPError(http.StatusInternalServerError, "failed to logout").SetInternal(err)
 		}
 	}
 	h.clearAuthCookies(c)
@@ -209,7 +209,7 @@ func (h *AuthHandler) ForgotPassword(c echo.Context) error {
 	}
 	if err := h.svc.RequestPasswordReset(c.Request().Context(), req.Email); err != nil {
 		c.Logger().Errorf("password reset request: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to request password reset")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to request password reset").SetInternal(err)
 	}
 	return c.NoContent(http.StatusAccepted)
 }
@@ -233,7 +233,7 @@ func (h *AuthHandler) ResetPassword(c echo.Context) error {
 	}
 	if err != nil {
 		c.Logger().Errorf("password reset: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to reset password")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to reset password").SetInternal(err)
 	}
 	h.clearAuthCookies(c)
 	return c.NoContent(http.StatusNoContent)
