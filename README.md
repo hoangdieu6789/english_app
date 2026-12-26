@@ -81,7 +81,7 @@ Cost: by default the app uses only OpenRouter `:free` models and refuses to star
 
 Pitch analysis (P-04) is **off by default**: the Docker image has no Python, because `praat-parselmouth` has no prebuilt wheel for Linux ARM64, so on Apple Silicon Macs Praat would have to be compiled from source. To turn it on with `go run`: create a venv, `pip install praat-parselmouth numpy`, then set `PITCH_PYTHON=<venv>/bin/python`. Real test: `PITCH_PYTHON=<venv>/bin/python go test ./internal/service/ -run Pitch`.
 
-Tests: `cd backend && go test ./...`
+Tests: `cd backend && go test ./...` and `cd frontend && npm test` (every `scripts/*.test.mjs`; `npm run test:<name>` runs one suite).
 
 If the practice queue is empty and every LLM fails (for example OpenRouter free models answer 429), `GET /api/practice/sentence` gives a built-in sentence the learner has not seen lately (`practice_sentence_starters.json`); with no built-in sentence it answers 503 with a localized "AI is busy" message, never 500.
 
