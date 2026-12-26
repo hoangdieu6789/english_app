@@ -172,8 +172,8 @@ function WordDetail({ w }: { w: WordScore }) {
     >
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 10px" }}>
         <b style={{ font: "700 var(--text-lg)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{w.word}</b>
-        <span style={{ fontWeight: 700, color: scoreColor(w.accuracyScore) }}>{score}/100</span>
-        <span style={{ color: "var(--ds-text-secondary)" }}>· {t(STATUS_LABEL[status])}</span>
+        {!notSaid(w) && <span style={{ fontWeight: 700, color: scoreColor(w.accuracyScore) }}>{score}/100</span>}
+        {!notSaid(w) && <span style={{ color: "var(--ds-text-secondary)" }}>· {t(STATUS_LABEL[status])}</span>}
       </div>
       {error && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{error}</div>}
       {sounds.length > 0 && (
@@ -197,16 +197,23 @@ function WordDetail({ w }: { w: WordScore }) {
 function WordsCard({ result }: { result: PronunciationAttempt }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<number | null>(null);
+  // The word buttons, so Escape can put focus back on the selected word when the detail
+  // (which may hold the focused "How to say" button) unmounts.
+  const wordRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const titleId = useId();
   const detailId = useId();
   const words = result.wordScores;
   const pick = selected != null ? words[selected] : null;
   // Escape closes the open word detail (the word buttons are aria-pressed toggles).
+  // An Escape from inside the sound guide <dialog> (rendered in the detail, no portal) only
+  // closes the dialog: closing the detail too would unmount the dialog's opener, and focus
+  // would drop to <body>.
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && selected != null) {
-      e.stopPropagation();
-      setSelected(null);
-    }
+    if (e.key !== "Escape" || selected == null || e.defaultPrevented) return;
+    if (e.target instanceof Element && e.target.closest("dialog")) return;
+    e.stopPropagation();
+    wordRefs.current[selected]?.focus();
+    setSelected(null);
   };
   return (
     <section className="ds-card ds-section" aria-labelledby={titleId} style={{ minWidth: 0 }}>
@@ -229,10 +236,17 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
               return (
                 <button
                   key={i}
+                  ref={(el) => {
+                    wordRefs.current[i] = el;
+                  }}
                   type="button"
                   aria-pressed={on}
                   aria-controls={detailId}
-                  aria-label={t("practice.result.word.aria", { word: w.word, score, status: t(STATUS_LABEL[status]) })}
+                  aria-label={
+                    notSaid(w)
+                      ? `${w.word}: ${t(w.errorType === "omission" ? "practice.result.word.omission" : "practice.result.word.insertion")}`
+                      : t("practice.result.word.aria", { word: w.word, score, status: t(STATUS_LABEL[status]) })
+                  }
                   onClick={() => setSelected(on ? null : i)}
                   style={{
                     ...LINE_BASE,

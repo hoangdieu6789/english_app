@@ -49,7 +49,7 @@ export const practice = {
   "practice.result.word.omission": "Bạn đã bỏ qua từ này.",
   "practice.result.word.insertion": "Từ thừa: không có trong câu.",
   "practice.result.word.sounds": "Các âm trong từ:",
-  "practice.result.sounds.title": "Các âm, yếu nhất trước",
+  "practice.result.sounds.title": "Các âm cần luyện nhất",
   "practice.result.sounds.inWord": "trong từ",
   "practice.result.sounds.showAll": "Xem cả {n} âm",
   "practice.result.sounds.showFewer": "Thu gọn",
