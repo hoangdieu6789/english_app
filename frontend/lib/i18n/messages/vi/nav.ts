@@ -39,6 +39,7 @@ export const nav = {
   "nav.streak": "{n} ngày streak",
   "nav.noStreak": "Chưa có streak",
   "nav.streakUnknown": "Chưa tải được streak",
+  "nav.reviewDue": "{n} thẻ cần ôn",
   "nav.band30": "Band {band} · 30 ngày",
   "nav.noBand": "Chưa có band IELTS",
   "nav.logout": "Đăng xuất",

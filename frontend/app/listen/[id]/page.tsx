@@ -15,6 +15,9 @@ import { fetchLesson, lessonAudioSrc, saveLessonProgress, type Lesson } from "@/
 import { PlayerControls, useLessonAudio } from "@/components/listening/lesson-audio";
 import { SaveBar, Transcript } from "@/components/listening/transcript";
 import { Dictation } from "@/components/listening/dictation";
+import { useTabs } from "@/lib/use-tabs";
+
+const MODES = ["listen", "dictation"] as const;
 
 // One listening lesson: Listen (player, transcript that can be hidden, save words) and
 // Dictation. YouTube lessons embed the player; the transcript does not follow the video.
@@ -80,6 +83,9 @@ function LessonView({ lesson }: { lesson: Lesson }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audio = useLessonAudio(audioRef, onTime);
   const hasText = lesson.segments.length > 0;
+  // Manual activation: leaving Dictation ends the run (typed lines are lost), so the arrows only
+  // move the focus; Enter / Space switches.
+  const modeTabs = useTabs({ tabs: MODES, selected: mode, onSelect: setMode, label: t("listen.mode"), activation: "manual" });
 
   // Start where the learner stopped last time.
   useEffect(() => {
@@ -142,9 +148,9 @@ function LessonView({ lesson }: { lesson: Lesson }) {
 
       {hasText ? (
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <div role="tablist" aria-label={t("listen.mode")} className="ls-seg">
-            {(["listen", "dictation"] as const).map((m) => (
-              <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>
+          <div {...modeTabs.listProps} className="ls-seg">
+            {MODES.map((m) => (
+              <button key={m} {...modeTabs.tabProps(m)} onClick={() => setMode(m)}>
                 <Icon name={m === "listen" ? "headphones" : "keyboard"} size="sm" />
                 {t(`listen.mode.${m}`)}
               </button>
@@ -163,35 +169,40 @@ function LessonView({ lesson }: { lesson: Lesson }) {
         </div>
       )}
 
-      {hasText && mode === "listen" && (
-        <>
-          {lesson.phrases.length > 0 && (
-            <div className="ds-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ fontWeight: 700 }}>{t("listen.phrases.title")}</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {lesson.phrases.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    className="ls-chip"
-                    onClick={() => setPhrase({ text: p, context: lesson.segments.find((s) => s.text.toLowerCase().includes(p.toLowerCase()))?.text ?? "" })}
-                    aria-label={t("listen.phrases.save", { text: p })}
-                  >
-                    <Icon name="bookmark" size="sm" />
-                    {p}
-                  </button>
-                ))}
+      {hasText && (
+        <div {...modeTabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {mode === "listen" ? (
+            <>
+              {lesson.phrases.length > 0 && (
+                <div className="ds-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ fontWeight: 700 }}>{t("listen.phrases.title")}</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {lesson.phrases.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className="ls-chip"
+                        onClick={() => setPhrase({ text: p, context: lesson.segments.find((s) => s.text.toLowerCase().includes(p.toLowerCase()))?.text ?? "" })}
+                        aria-label={t("listen.phrases.save", { text: p })}
+                      >
+                        <Icon name="bookmark" size="sm" />
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {phrase && <SaveBar key={phrase.text} pick={phrase} lessonId={lesson.id} onClose={() => setPhrase(null)} />}
+              <div className="ds-card" style={{ padding: "14px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+                <p style={{ margin: "0 6px", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{hidden ? t("listen.transcript.hiddenNote") : t("listen.save.hint")}</p>
+                <Transcript lesson={lesson} audio={lesson.videoId ? null : audio} hidden={hidden} />
               </div>
-            </div>
+            </>
+          ) : (
+            <Dictation lesson={lesson} audio={lesson.videoId ? null : audio} />
           )}
-          {phrase && <SaveBar key={phrase.text} pick={phrase} lessonId={lesson.id} onClose={() => setPhrase(null)} />}
-          <div className="ds-card" style={{ padding: "14px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
-            <p style={{ margin: "0 6px", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{hidden ? t("listen.transcript.hiddenNote") : t("listen.save.hint")}</p>
-            <Transcript lesson={lesson} audio={lesson.videoId ? null : audio} hidden={hidden} />
-          </div>
-        </>
+        </div>
       )}
-      {hasText && mode === "dictation" && <Dictation lesson={lesson} audio={lesson.videoId ? null : audio} />}
     </>
   );
 }

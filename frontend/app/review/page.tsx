@@ -27,10 +27,12 @@ import { NotebookView } from "@/components/notebook/notebook-view";
 import { Loading, Skeleton } from "@/components/skeleton";
 import { ErrorState } from "@/components/error-state";
 import { queryView } from "@/lib/query-state";
+import { useTabs } from "@/lib/use-tabs";
 
 // A word is a short recording; stop by itself after a few seconds.
 const MAX_WORD_SECONDS = 5;
 const NEW_WORDS_PER_BATCH = 10;
+const REVIEW_TABS = ["due", "notebook"] as const;
 
 type Phase = "ready" | "recording" | "scoring" | "result" | "error";
 
@@ -77,20 +79,24 @@ export default function ReviewPage() {
     setTab(next);
     history.replaceState(null, "", next === "notebook" ? "#notebook" : window.location.pathname);
   }
+  // Automatic activation: the two views load from the cache and keep no unsaved input.
+  const tabs = useTabs({ tabs: REVIEW_TABS, selected: tab, onSelect: pick, label: t("notebook.tabs") });
   return (
     <AppShell width={720}>
       <div className="fade" style={{ maxWidth: 720, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
-          <div role="tablist" aria-label={t("notebook.tabs")} className="ls-seg">
-            {(["due", "notebook"] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => pick(k)}>
+          <div {...tabs.listProps} className="ls-seg">
+            {REVIEW_TABS.map((k) => (
+              <button key={k} {...tabs.tabProps(k)} onClick={() => pick(k)}>
                 <Icon name={k === "due" ? "refresh" : "notebook"} size="sm" />
                 {t(k === "due" ? "notebook.tab.due" : "notebook.tab.all")}
               </button>
             ))}
           </div>
         </div>
-        {tab === "due" ? <DueReview /> : <NotebookView />}
+        <div {...tabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {tab === "due" ? <DueReview /> : <NotebookView />}
+        </div>
       </div>
     </AppShell>
   );

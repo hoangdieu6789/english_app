@@ -17,6 +17,7 @@ import { prefetchNatural, speakNatural } from "@/lib/text-to-speech";
 import { useSessionStore } from "@/lib/session-store";
 import { splitForTts } from "@/lib/voice-pick";
 import { getLang, translate, useI18n, type MessageKey } from "@/lib/i18n";
+import { useTabs } from "@/lib/use-tabs";
 import { Loading, Skeleton } from "@/components/skeleton";
 import { Icon, IconTile } from "@/components/icon";
 
@@ -30,6 +31,7 @@ const MODES: { id: Mode; label: MessageKey }[] = [
   { id: "part2", label: "practice.tab.part2" },
   { id: "part3", label: "practice.tab.part3" },
 ];
+const MODE_IDS = MODES.map((m) => m.id);
 
 export default function PracticePage() {
   const { t } = useI18n();
@@ -195,17 +197,22 @@ export default function PracticePage() {
     fontFamily: "inherit",
   };
 
+  // Manual activation: the arrows only move the focus, Enter / Space opens the tab. Opening a
+  // Part tab loads the IELTS chunk and a fresh question set (and a new part starts over), so
+  // arrowing across the row must not open every part on the way. Focus still prefetches the chunk.
+  const busy = rec === "recording" || rec === "processing";
+  const modeTabs = useTabs({ tabs: MODE_IDS, selected: mode, onSelect: setMode, label: t("practice.tabs"), activation: "manual", isDisabled: () => busy });
+
   return (
     <AppShell width={940}>
       <div className="fade" style={{ maxWidth: 940, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
-          <div role="tablist" className="ds-tabs" style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
+          <div {...modeTabs.listProps} className="ds-tabs" style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
             {MODES.map((m) => (
               <button
                 key={m.id}
-                role="tab"
-                aria-selected={mode === m.id}
-                disabled={rec === "recording" || rec === "processing"}
+                {...modeTabs.tabProps(m.id)}
+                disabled={busy}
                 onClick={() => setMode(m.id)}
                 onPointerEnter={m.id === "shadowing" ? undefined : prefetchIeltsPractice}
                 onFocus={m.id === "shadowing" ? undefined : prefetchIeltsPractice}
@@ -226,196 +233,199 @@ export default function PracticePage() {
           </div>
         </div>
 
-        {mode !== "shadowing" ? (
-          <>
-            {/* key: switching part remounts the component, so it starts fresh. The IELTS code is
-                its own chunk, loaded when a Part tab is first opened (components/ielts-practice-slot.tsx). */}
-            <IeltsPracticeSlot key={mode} part={mode} />
-            <div
-              className="ds-card"
-              style={{ padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: "1 1 240px" }}>
-                <IconTile name="mockTest" />
-                <div>
-                  <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("mock.practiceLink.title")}</div>
-                  <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("mock.practiceLink.text")}</div>
-                </div>
-              </div>
-              <Link href="/mock-test" className="ds-btn ds-btn-outline">
-                <span>{t("mock.practiceLink.cta")}</span>
-                <Icon name="chevronRight" />
-              </Link>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", columnGap: 12, rowGap: 4, marginBottom: 14 }}>
-                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 4, minWidth: 0 }}>
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                      whiteSpace: "nowrap",
-                      fontSize: "var(--text-xs)",
-                      fontWeight: 600,
-                      padding: "3px 10px",
-                      borderRadius: 99,
-                      background: "var(--ds-info-bg)",
-                      color: "var(--ds-info)",
-                    }}
-                  >
-                    <Icon name="ai" />
-                    {t("practice.aiSentence")}
-                  </span>
-                  <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.topicDaily")}</span>
-                </div>
-                <button onClick={nextSentence} disabled={sentenceLoading || rec === "processing"} className="ds-btn ds-btn-text ds-btn-sm">
-                  <span>{t("practice.otherSentence")}</span>
-                  <Icon name="refresh" />
-                </button>
-              </div>
-
-              <div style={{ textAlign: "center", padding: "8px 0 4px" }}>
-                {sentenceLoading && (
-                  // The sentence's shape while the AI writes it (screen readers hear "Writing a sentence").
-                  <Loading label={t("practice.generating")} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "8px 0 12px" }}>
-                    <Skeleton w={220} h={14} />
-                    <Skeleton w="min(560px, 92%)" h={34} r="var(--ds-radius-md)" />
-                    <Skeleton w="min(420px, 70%)" h={34} r="var(--ds-radius-md)" />
-                    <Skeleton w={180} h={16} />
-                    <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-                      <Skeleton w={96} h={44} r="var(--ds-radius-lg)" />
-                      <Skeleton w={140} h={44} r="var(--ds-radius-lg)" />
-                    </div>
-                  </Loading>
-                )}
-                {sentenceError && (
-                  <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)", padding: "20px 0" }}>{sentenceError}</div>
-                )}
-                {sentence && !sentenceLoading && !sentenceError && (
-                  <>
-                    <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 8 }}>{t("practice.listenThenRead")}</div>
-                    <ChunkedText
-                      key={sentence.text}
-                      text={sentence.text}
-                      size="display"
-                      guideLink
-                      extra={
-                        <>
-                          <button onClick={() => void speakNatural(sentence.text)} className="ds-btn ds-btn-outline ds-btn-sm">
-                            <Icon name="listen" />
-                            <span>{t("common.listenSample")}</span>
-                          </button>
-                          <button onClick={() => void speakNatural(sentence.text, { slow: true })} className="ds-btn ds-btn-outline ds-btn-sm">
-                            <Icon name="listen" />
-                            <span>{t("common.listenSlow")}</span>
-                          </button>
-                        </>
-                      }
-                    >
-                      <div>
-                        <div style={{ fontSize: "var(--text-base)", color: "var(--ds-text-muted)" }}>{sentence.phonetic}</div>
-                        {sentence.gloss && (
-                          <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", marginTop: 6, fontStyle: "italic" }}>
-                            {sentence.gloss}
-                          </div>
-                        )}
-                      </div>
-                    </ChunkedText>
-                  </>
-                )}
-              </div>
-
+        {/* One panel for the selected tab; same column and gap as before (the wrapper only adds the role). */}
+        <div {...modeTabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+          {mode !== "shadowing" ? (
+            <>
+              {/* key: switching part remounts the component, so it starts fresh. The IELTS code is
+                  its own chunk, loaded when a Part tab is first opened (components/ielts-practice-slot.tsx). */}
+              <IeltsPracticeSlot key={mode} part={mode} />
               <div
-                style={{
-                  marginTop: 20,
-                  paddingTop: 20,
-                  borderTop: "1px solid var(--ds-border-subtle)",
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                }}
+                className="ds-card"
+                style={{ padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
               >
-                <div style={{ width: "100%", maxWidth: 520, height: 64, display: "grid", placeItems: "center" }}>
-                  <Waveform active={rec === "recording"} />
+                <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: "1 1 240px" }}>
+                  <IconTile name="mockTest" />
+                  <div>
+                    <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("mock.practiceLink.title")}</div>
+                    <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("mock.practiceLink.text")}</div>
+                  </div>
                 </div>
+                <Link href="/mock-test" className="ds-btn ds-btn-outline">
+                  <span>{t("mock.practiceLink.cta")}</span>
+                  <Icon name="chevronRight" />
+                </Link>
               </div>
+            </>
+          ) : (
+            <>
+              <div className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", columnGap: 12, rowGap: 4, marginBottom: 14 }}>
+                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 4, minWidth: 0 }}>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        whiteSpace: "nowrap",
+                        fontSize: "var(--text-xs)",
+                        fontWeight: 600,
+                        padding: "3px 10px",
+                        borderRadius: 99,
+                        background: "var(--ds-info-bg)",
+                        color: "var(--ds-info)",
+                      }}
+                    >
+                      <Icon name="ai" />
+                      {t("practice.aiSentence")}
+                    </span>
+                    <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.topicDaily")}</span>
+                  </div>
+                  <button onClick={nextSentence} disabled={sentenceLoading || rec === "processing"} className="ds-btn ds-btn-text ds-btn-sm">
+                    <span>{t("practice.otherSentence")}</span>
+                    <Icon name="refresh" />
+                  </button>
+                </div>
 
-              {/* The record button (with a mic or scoring error) is a direct child of the card, so on
-                  phones it can stick to the bottom of the screen above the tab bar while the card is
-                  on screen (.pr-recbar in globals.css). Wide screens: in place, as before. One button,
-                  the same state and handlers on every screen size. */}
-              {rec !== "result" && (
-                <div className="pr-recbar">
-                  {(rec === "idle" || rec === "error") && (
+                <div style={{ textAlign: "center", padding: "8px 0 4px" }}>
+                  {sentenceLoading && (
+                    // The sentence's shape while the AI writes it (screen readers hear "Writing a sentence").
+                    <Loading label={t("practice.generating")} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "8px 0 12px" }}>
+                      <Skeleton w={220} h={14} />
+                      <Skeleton w="min(560px, 92%)" h={34} r="var(--ds-radius-md)" />
+                      <Skeleton w="min(420px, 70%)" h={34} r="var(--ds-radius-md)" />
+                      <Skeleton w={180} h={16} />
+                      <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                        <Skeleton w={96} h={44} r="var(--ds-radius-lg)" />
+                        <Skeleton w={140} h={44} r="var(--ds-radius-lg)" />
+                      </div>
+                    </Loading>
+                  )}
+                  {sentenceError && (
+                    <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)", padding: "20px 0" }}>{sentenceError}</div>
+                  )}
+                  {sentence && !sentenceLoading && !sentenceError && (
                     <>
+                      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 8 }}>{t("practice.listenThenRead")}</div>
+                      <ChunkedText
+                        key={sentence.text}
+                        text={sentence.text}
+                        size="display"
+                        guideLink
+                        extra={
+                          <>
+                            <button onClick={() => void speakNatural(sentence.text)} className="ds-btn ds-btn-outline ds-btn-sm">
+                              <Icon name="listen" />
+                              <span>{t("common.listenSample")}</span>
+                            </button>
+                            <button onClick={() => void speakNatural(sentence.text, { slow: true })} className="ds-btn ds-btn-outline ds-btn-sm">
+                              <Icon name="listen" />
+                              <span>{t("common.listenSlow")}</span>
+                            </button>
+                          </>
+                        }
+                      >
+                        <div>
+                          <div style={{ fontSize: "var(--text-base)", color: "var(--ds-text-muted)" }}>{sentence.phonetic}</div>
+                          {sentence.gloss && (
+                            <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", marginTop: 6, fontStyle: "italic" }}>
+                              {sentence.gloss}
+                            </div>
+                          )}
+                        </div>
+                      </ChunkedText>
+                    </>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 20,
+                    paddingTop: 20,
+                    borderTop: "1px solid var(--ds-border-subtle)",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                  }}
+                >
+                  <div style={{ width: "100%", maxWidth: 520, height: 64, display: "grid", placeItems: "center" }}>
+                    <Waveform active={rec === "recording"} />
+                  </div>
+                </div>
+
+                {/* The record button (with a mic or scoring error) is a direct child of the card, so on
+                    phones it can stick to the bottom of the screen above the tab bar while the card is
+                    on screen (.pr-recbar in globals.css). Wide screens: in place, as before. One button,
+                    the same state and handlers on every screen size. */}
+                {rec !== "result" && (
+                  <div className="pr-recbar">
+                    {(rec === "idle" || rec === "error") && (
+                      <>
+                        <button
+                          ref={recordBtnRef}
+                          onClick={toggleRecord}
+                          disabled={!sentence}
+                          className="ds-btn ds-btn-lg"
+                          style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}
+                        >
+                          <Icon name="record" size="lg" />
+                          <span>{t("practice.tapToSpeak")}</span>
+                        </button>
+                        {error && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>}
+                      </>
+                    )}
+                    {rec === "recording" && (
                       <button
-                        ref={recordBtnRef}
                         onClick={toggleRecord}
-                        disabled={!sentence}
+                        className="ds-btn ds-btn-lg"
+                        style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56, animation: "recpulse 1.6s infinite" }}
+                      >
+                        <Icon name="stop" size="lg" />
+                        <span>{t("practice.recordingStop", { time: `0:${String(recSecs).padStart(2, "0")}` })}</span>
+                      </button>
+                    )}
+                    {rec === "processing" && (
+                      <button
+                        disabled
                         className="ds-btn ds-btn-lg"
                         style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}
                       >
-                        <Icon name="record" size="lg" />
-                        <span>{t("practice.tapToSpeak")}</span>
+                        <Icon name="loading" size="lg" spin />
+                        <span>{t("practice.scoring")}</span>
                       </button>
-                      {error && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>}
-                    </>
-                  )}
-                  {rec === "recording" && (
-                    <button
-                      onClick={toggleRecord}
-                      className="ds-btn ds-btn-lg"
-                      style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56, animation: "recpulse 1.6s infinite" }}
-                    >
-                      <Icon name="stop" size="lg" />
-                      <span>{t("practice.recordingStop", { time: `0:${String(recSecs).padStart(2, "0")}` })}</span>
-                    </button>
-                  )}
-                  {rec === "processing" && (
-                    <button
-                      disabled
-                      className="ds-btn ds-btn-lg"
-                      style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}
-                    >
-                      <Icon name="loading" size="lg" spin />
-                      <span>{t("practice.scoring")}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-              {/* The line under the button stays in the page (not in the sticky bar), so the bar is short. */}
-              {((rec === "idle" && !error) || rec === "recording" || rec === "processing") && (
-                <div className="pr-rechint">
-                  {rec === "idle" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.relax")}</div>}
-                  {rec === "recording" && (
-                    <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>{t("practice.listening")}</div>
-                  )}
-                  {rec === "processing" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.sendingAzure")}</div>}
-                </div>
-              )}
-            </div>
+                    )}
+                  </div>
+                )}
+                {/* The line under the button stays in the page (not in the sticky bar), so the bar is short. */}
+                {((rec === "idle" && !error) || rec === "recording" || rec === "processing") && (
+                  <div className="pr-rechint">
+                    {rec === "idle" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.relax")}</div>}
+                    {rec === "recording" && (
+                      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>{t("practice.listening")}</div>
+                    )}
+                    {rec === "processing" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.sendingAzure")}</div>}
+                  </div>
+                )}
+              </div>
 
-            {rec === "result" && result && (
-              <PracticeResult
-                key={result.id}
-                result={result}
-                recording={recording}
-                onRetry={() => {
-                  focusRecordRef.current = true;
-                  retryRecord();
-                }}
-                onNext={() => {
-                  focusRecordRef.current = true;
-                  nextSentence();
-                }}
-              />
-            )}
-          </>
-        )}
+              {rec === "result" && result && (
+                <PracticeResult
+                  key={result.id}
+                  result={result}
+                  recording={recording}
+                  onRetry={() => {
+                    focusRecordRef.current = true;
+                    retryRecord();
+                  }}
+                  onNext={() => {
+                    focusRecordRef.current = true;
+                    nextSentence();
+                  }}
+                />
+              )}
+            </>
+          )}
+        </div>
       </div>
     </AppShell>
   );

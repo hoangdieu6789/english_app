@@ -11,6 +11,7 @@ export const pairs: Record<keyof typeof source, string> = {
   "pairs.yourScore": "Your score for {sound}: {score}/100",
   "pairs.examples": "{n, plural, one {# pair} other {# pairs}}, e.g. {example}",
   "pairs.selected": "Practising",
+  "pairs.modes": "Drill type",
   "pairs.mode.listen": "Listen and choose",
   "pairs.mode.say": "Say it",
   "pairs.listen.intro": "Listen to a word and pick the one you heard. {n, plural, one {# round} other {# rounds}}.",

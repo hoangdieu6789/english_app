@@ -118,6 +118,23 @@ right, 44px tall) are the one card-heading style. `.ds-sub-title` labels a group
   (deleted or bad id) is "not found" with no retry button.
 - Small icon buttons inside cards: `.ds-icon-btn` (44px). "Back to ..." links: `.ds-back` (icon and
   text on one line, 44px tall).
+- **Tabs** (`role="tab"` rows: Practice, Listening library and lesson, Notebook, Sound pairs, mouth
+  picture type): always through `useTabs` (`lib/use-tabs.ts`; key maths in `lib/tab-keys.ts`,
+  `npm run test:tabs`). One Tab stop (the selected tab), Left / Right wrap, Home / End, each tab has
+  `aria-controls` on one `role="tabpanel"` that is `aria-labelledby` the selected tab, and the
+  tablist has an `aria-label`. Activation: **automatic** (the arrows select) when switching only
+  swaps a view (Listening sources, Notebook, 2D / 3D); **manual** (the arrows move the focus,
+  Enter / Space selects) when switching loads code or ends a run: Practice Part tabs (lazy IELTS
+  chunk, prefetched on hover / focus, and a new question set), lesson Dictation, Sound pairs drills.
+  The look stays with the page (`.ls-seg` or the `.ds-tabs` pill row). A choice that is a setting,
+  not a view, is `RadioButtons` (radiogroup).
+- **Pop-ups from a button** (account menu, phone "More"): a disclosure, not `role="menu"`: the
+  button has `aria-expanded` + `aria-controls`, the list comes right after it in the DOM, Tab moves
+  through the items, Tab out of it / a click outside / Escape closes it, and Escape puts the focus
+  back on the button.
+- Status chips and badges with a short visible value (the streak "6", the Notebook badge "3") give
+  screen readers the full sentence as `.ds-sr-only` text ("6-day streak", "3 cards due") and hide
+  the bare value; never `aria-label` on a plain `span`.
 
 ## Shape and motion
 
@@ -179,7 +196,7 @@ Rules:
 ## Layout
 
 - Sidebar (wide screens): logo + slogan, the five main pages, and an account card at the bottom
-  (email on one line, band) that opens a menu: Settings, Sign out.
+  (email on one line, band) that opens a small list (a disclosure): Settings, Sign out.
 - Active nav item: light purple background, purple icon and text, bold. No extra marker.
 - Top bar: one line, the page title on the left; streak chip and a light/dark toggle on the right
   (plus the account button on phones). The page subtitle is the first line of the content.

@@ -989,7 +989,9 @@ a:hover {
   position: absolute;
   z-index: 20;
   min-width: 220px;
+  margin: 0;
   padding: 6px;
+  list-style: none;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1010,8 +1012,6 @@ a:hover {
 /* The bottom bar's "More" list: phones only (shown in the max-width: 899px block below). */
 .app-menu-more {
   display: none;
-  margin: 0;
-  list-style: none;
 }
 .app-menu .navitem {
   width: 100%;
