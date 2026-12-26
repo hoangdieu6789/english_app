@@ -19,6 +19,7 @@ import (
 	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/repository"
 	"englishapp/backend/internal/rubric"
+	"englishapp/backend/internal/safego"
 	"englishapp/backend/internal/service"
 	"englishapp/backend/internal/storage"
 	"englishapp/backend/pkg/config"
@@ -77,7 +78,8 @@ func main() {
 	defer stopBackground()
 	// Attempt recordings older than AUDIO_RETENTION_DAYS are deleted once a day (0 = keep).
 	if cfg.AudioRetentionDays > 0 {
-		go audioStorage.RunAudioRetention(bgCtx, time.Duration(cfg.AudioRetentionDays)*24*time.Hour)
+		retention := time.Duration(cfg.AudioRetentionDays) * 24 * time.Hour
+		safego.Go(nil, "audio retention", func() { audioStorage.RunAudioRetention(bgCtx, retention) })
 		log.Printf("audio retention: attempt recordings kept %d days", cfg.AudioRetentionDays)
 	}
 	pronunciationScorer := service.NewAzurePronunciationScorer(cfg.AzureSpeechKey, cfg.AzureSpeechRegion, cfg.AzureSpeechConcurrency)
@@ -208,7 +210,8 @@ func main() {
 	gameService := service.NewGameService(repository.NewGameRepository(pool), vocabService)
 	gameHandler := handler.NewGameHandler(gameService)
 	if cfg.VocabBackfill && vocabEnricher != nil {
-		go gameService.Backfill(bgCtx, time.Duration(cfg.VocabBackfillPause)*time.Second)
+		pause := time.Duration(cfg.VocabBackfillPause) * time.Second
+		safego.Go(nil, "games backfill", func() { gameService.Backfill(bgCtx, pause) })
 	}
 	// Listening lessons, dictation and the word notebook (LISTEN-001). AI lessons need the LLM
 	// and Azure text to speech (the same key as pronunciation scoring).
@@ -301,7 +304,8 @@ func main() {
 	// ones stay pending in the database and are resumed at the next start (ResumePending).
 	waitCtx, cancelWait := context.WithDeadline(context.Background(), deadline)
 	defer cancelWait()
-	if !waitFor(waitCtx, pronunciationService.Wait, lessonService.Wait, vocabService.Wait) {
+	if !waitFor(waitCtx, pronunciationService.Wait, lessonService.Wait, vocabService.Wait,
+		ieltsQuestionService.Wait, practiceSentenceService.Wait) {
 		log.Printf("shutdown: background grading still running; it is resumed at the next start")
 		return // a goroutine may still hold a DB connection, and pool.Close would wait for it
 	}

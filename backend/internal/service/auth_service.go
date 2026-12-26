@@ -18,6 +18,7 @@ import (
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
 	"englishapp/backend/internal/repository"
+	"englishapp/backend/internal/safego"
 	"englishapp/backend/pkg/config"
 )
 
@@ -103,13 +104,14 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, email string) er
 	link := strings.TrimRight(s.cfg.FrontendOrigin, "/") + "/reset-password?token=" + raw
 	body := fmt.Sprintf(i18n.T(user.Lang, i18n.MsgResetBody), user.Email, link)
 	subject := i18n.T(user.Lang, i18n.MsgResetSubject)
-	go func(to string) {
+	to := user.Email
+	safego.Go(nil, "password reset e-mail", func() {
 		sendCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := s.mailer.Send(sendCtx, to, subject, body); err != nil {
 			log.Printf("auth: send password reset e-mail: %v", err)
 		}
-	}(user.Email)
+	})
 	return nil
 }
 
