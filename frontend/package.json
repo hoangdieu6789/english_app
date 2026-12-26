@@ -27,7 +27,8 @@
     "test:mouth3d": "node --experimental-strip-types --no-warnings --test scripts/mouth-3d.test.mjs",
     "test:mock-test": "node --experimental-strip-types --no-warnings --test scripts/mock-test.test.mjs scripts/wav-split.test.mjs",
     "test:turn-taking": "node --experimental-strip-types --no-warnings --test scripts/turn-taking.test.mjs",
-    "test:depth": "node --experimental-strip-types --no-warnings --test scripts/depth.test.mjs"
+    "test:depth": "node --experimental-strip-types --no-warnings --test scripts/depth.test.mjs",
+    "test:practice-result": "node --experimental-strip-types --no-warnings --test scripts/practice-result.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",

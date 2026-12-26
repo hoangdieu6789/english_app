@@ -5,19 +5,13 @@ import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { ChunkedText } from "@/components/chunked-text";
-import { ProgressRing } from "@/components/charts/progress-ring";
 import { Waveform } from "@/components/charts/waveform";
 import { IeltsPractice } from "@/components/ielts-practice";
-import { PhrasingMarks } from "@/components/phrasing-marks";
-import { RubricPanel } from "@/components/rubric-panel";
-import { ShadowCompare } from "@/components/shadow-compare";
-import { WordTips } from "@/components/word-tips";
-import { SoundHelpButton } from "@/components/sound-help-button";
+import { PracticeResult } from "@/components/practice-result";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
-import { submitPronunciationAttempt, resolveAudioUrl, type PronunciationAttempt } from "@/lib/pronunciation-api";
+import { submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { WavRecorder } from "@/lib/wav-recorder";
-import { scoreColor, scoreColorSoft } from "@/lib/score-color";
 import { prefetchNatural, speakNatural } from "@/lib/text-to-speech";
 import { useSessionStore } from "@/lib/session-store";
 import { splitForTts } from "@/lib/voice-pick";
@@ -27,9 +21,6 @@ import { Icon, IconTile } from "@/components/icon";
 
 type RecState = "idle" | "recording" | "processing" | "result" | "error";
 type Mode = "shadowing" | IeltsPart;
-
-// Sounds scored below this (the red band, lib/score-color.ts) get a "How to say it" button.
-const WEAK_SOUND = 70;
 
 const MODES: { id: Mode; label: MessageKey }[] = [
   { id: "shadowing", label: "common.task.shadowing" },
@@ -47,7 +38,6 @@ export default function PracticePage() {
   const [sentenceError, setSentenceError] = useState<string | null>(null);
   const [rec, setRec] = useState<RecState>("idle");
   const [recSecs, setRecSecs] = useState(0);
-  const [layout, setLayout] = useState<"A" | "B">("A");
   const [result, setResult] = useState<PronunciationAttempt | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The WAV that was graded and the sentence it was graded against, for "Compare with the
@@ -78,6 +68,17 @@ export default function PracticePage() {
     };
   }, []);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Try again / Next sentence on the result: the result (and the pressed button) goes away, so
+  // move focus to the record button instead of leaving it on <body>.
+  const recordBtnRef = useRef<HTMLButtonElement>(null);
+  const focusRecordRef = useRef(false);
+  useEffect(() => {
+    const btn = recordBtnRef.current;
+    if (!focusRecordRef.current || rec !== "idle" || !btn || btn.disabled) return;
+    focusRecordRef.current = false;
+    btn.focus();
+  }, [rec, sentence, sentenceLoading]);
 
   // Load the natural-voice clip of each new sentence in the background, so "Listen" plays at once
   // (the backend makes it once with Azure and caches it).
@@ -181,24 +182,6 @@ export default function PracticePage() {
     setError(null);
     loadNextSentence();
   }
-
-  const words =
-    result?.wordScores.map((w) => ({
-      text: w.word,
-      score: Math.round(w.accuracyScore),
-      color: scoreColor(w.accuracyScore),
-      colorSoft: scoreColorSoft(w.accuracyScore),
-      errLabel: w.errorType !== "none" ? t("practice.wordNeedsWork", { word: w.word }) : t("practice.wordGood", { word: w.word }),
-    })) ?? [];
-
-  const phonemes =
-    result?.phonemeScores.map((p) => ({
-      sym: p.phoneme,
-      score: Math.round(p.score),
-      color: scoreColor(p.score),
-    })) ?? [];
-
-  const anyWeak = phonemes.some((p) => p.score < WEAK_SOUND);
 
   const segBtnBase: React.CSSProperties = {
     border: "none",
@@ -359,6 +342,7 @@ export default function PracticePage() {
                 {(rec === "idle" || rec === "error") && (
                   <>
                     <button
+                      ref={recordBtnRef}
                       onClick={toggleRecord}
                       disabled={!sentence}
                       className="ds-btn ds-btn-lg"
@@ -406,222 +390,19 @@ export default function PracticePage() {
             </div>
 
             {rec === "result" && result && (
-              <div className="fade" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div style={{ font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{t("practice.resultTitle")}</div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("practice.layout")}</span>
-                    <div style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
-                      <button
-                        onClick={() => setLayout("A")}
-                        style={{
-                          ...segBtnBase,
-                          background: layout === "A" ? "var(--ds-surface)" : "transparent",
-                          color: layout === "A" ? "var(--ds-primary)" : "var(--ds-text-muted)",
-                          boxShadow: layout === "A" ? "var(--ds-shadow-xs)" : "none",
-                        }}
-                      >
-                        {t("practice.layoutA")}
-                      </button>
-                      <button
-                        onClick={() => setLayout("B")}
-                        style={{
-                          ...segBtnBase,
-                          background: layout === "B" ? "var(--ds-surface)" : "transparent",
-                          color: layout === "B" ? "var(--ds-primary)" : "var(--ds-text-muted)",
-                          boxShadow: layout === "B" ? "var(--ds-shadow-xs)" : "none",
-                        }}
-                      >
-                        {t("practice.layoutB")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "12px 16px",
-                    background: "var(--ds-success-bg)",
-                    border: "1px solid var(--ds-success-border)",
-                    borderRadius: "var(--ds-radius-lg)",
-                    color: "var(--ds-success)",
-                  }}
-                >
-                  <Icon name="done" size="lg" />
-                  <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text)", flex: 1 }}>
-                    {t("practice.youSaidLabel")} <b>{result.recognizedText ?? t("common.notRecognized")}</b>
-                  </span>
-                  <audio controls src={resolveAudioUrl(result.audioUrl)} style={{ height: 32 }} />
-                </div>
-
-                {recording && (
-                  <ShadowCompare key={result.id} text={recording.text} recordingBlob={recording.blob} recordingUrl={recording.url} />
-                )}
-
-                {layout === "A" ? (
-                  <div className="fade" style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 16 }}>
-                    <div className="ds-card" style={{ padding: 24, display: "flex", flexDirection: "column", alignItems: "center", gap: 18 }}>
-                      <div style={{ display: "flex", gap: 22 }}>
-                        <div style={{ position: "relative", width: 118, height: 118 }}>
-                          <ProgressRing pct={result.overallScore} color={scoreColor(result.overallScore)} size={118} strokeWidth={11} />
-                          <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center" }}>
-                            <div>
-                              <div style={{ font: "700 var(--text-2xl)/1.3 var(--font-display)" }}>{Math.round(result.overallScore)}</div>
-                              <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("common.accuracy")}</div>
-                            </div>
-                          </div>
-                        </div>
-                        <div style={{ position: "relative", width: 118, height: 118 }}>
-                          <ProgressRing pct={result.fluencyScore} color={scoreColor(result.fluencyScore)} size={118} strokeWidth={11} />
-                          <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center" }}>
-                            <div>
-                              <div style={{ font: "700 var(--text-2xl)/1.3 var(--font-display)" }}>{Math.round(result.fluencyScore)}</div>
-                              <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("common.fluency")}</div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                      <div style={{ width: "100%", borderTop: "1px solid var(--ds-border-subtle)", paddingTop: 14 }}>
-                        <div style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text-secondary)", marginBottom: 10 }}>
-                          {t("practice.soundsToPractice")}
-                        </div>
-                        {phonemes.length === 0 && (
-                          <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.noPhonemes")}</div>
-                        )}
-                        {phonemes.map((p, i) => (
-                          <div key={`${p.sym}-${i}`} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
-                            <span style={{ font: "700 var(--text-base)/1.3 var(--font-display)", width: 34, color: "var(--ds-text)" }}>{p.sym}</span>
-                            <div style={{ flex: 1, height: 8, background: "var(--ds-surface-muted)", borderRadius: 99, overflow: "hidden" }}>
-                              <div style={{ height: "100%", borderRadius: 99, background: p.color, width: `${p.score}%` }} />
-                            </div>
-                            <span style={{ fontSize: "var(--text-xs)", fontWeight: 600, width: 30, textAlign: "right", color: p.color }}>{p.score}</span>
-                            {/* a fixed slot, so every bar keeps the same length */}
-                            {anyWeak && <span style={{ width: 44, flex: "none", display: "inline-flex" }}>{p.score < WEAK_SOUND && <SoundHelpButton phoneme={p.sym} compact />}</span>}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="ds-card" style={{ padding: 26 }}>
-                      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 14 }}>{t("practice.wordByWord")}</div>
-                      <div style={{ font: "600 var(--text-2xl)/1.9 var(--font-display)", display: "flex", flexWrap: "wrap", gap: "2px 4px" }}>
-                        {words.map((w, i) => (
-                          <span
-                            key={i}
-                            title={w.errLabel}
-                            style={{ display: "inline-block", padding: "2px 5px", borderRadius: 6, color: w.color, background: w.colorSoft }}
-                          >
-                            {w.text}
-                          </span>
-                        ))}
-                      </div>
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: 16,
-                          marginTop: 20,
-                          paddingTop: 16,
-                          borderTop: "1px solid var(--ds-border-subtle)",
-                          fontSize: "var(--text-xs)",
-                          color: "var(--ds-text-muted)",
-                        }}
-                      >
-                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ width: 10, height: 10, borderRadius: 3, background: "var(--ds-success)" }} />
-                          {t("practice.good")}
-                        </span>
-                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ width: 10, height: 10, borderRadius: 3, background: "var(--ds-warning)" }} />
-                          {t("practice.fair")}
-                        </span>
-                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ width: 10, height: 10, borderRadius: 3, background: "var(--ds-danger)" }} />
-                          {t("practice.needsWork")}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="fade" style={{ display: "grid", gridTemplateColumns: "1fr 280px", gap: 16 }}>
-                    <div className="ds-card" style={{ padding: 28 }}>
-                      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 18 }}>
-                        {t("practice.readEachWord")}
-                      </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "14px 12px" }}>
-                        {words.map((w, i) => (
-                          <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                            <span style={{ font: "600 var(--text-xl)/1.3 var(--font-display)", color: w.color }}>{w.text}</span>
-                            <div style={{ width: 46, height: 5, borderRadius: 99, background: w.colorSoft }}>
-                              <div style={{ height: "100%", borderRadius: 99, background: w.color, width: `${w.score}%` }} />
-                            </div>
-                            <span style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: w.color }}>{w.score}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                      <div className="ds-card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.accuracyScore")}</span>
-                          <span style={{ font: "700 var(--text-lg)/1.3 var(--font-display)", color: scoreColor(result.overallScore) }}>
-                            {Math.round(result.overallScore)}
-                          </span>
-                        </div>
-                        <div style={{ height: 9, background: "var(--ds-surface-muted)", borderRadius: 99, overflow: "hidden" }}>
-                          <div style={{ height: "100%", background: scoreColor(result.overallScore), width: `${result.overallScore}%` }} />
-                        </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.fluencyScore")}</span>
-                          <span style={{ font: "700 var(--text-lg)/1.3 var(--font-display)", color: scoreColor(result.fluencyScore) }}>
-                            {Math.round(result.fluencyScore)}
-                          </span>
-                        </div>
-                        <div style={{ height: 9, background: "var(--ds-surface-muted)", borderRadius: 99, overflow: "hidden" }}>
-                          <div style={{ height: "100%", background: scoreColor(result.fluencyScore), width: `${result.fluencyScore}%` }} />
-                        </div>
-                      </div>
-                      <div className="ds-card" style={{ padding: 20 }}>
-                        <div style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text-secondary)", marginBottom: 12 }}>{t("practice.soundsShort")}</div>
-                        {phonemes.map((p, i) => (
-                          <div
-                            key={`${p.sym}-${i}`}
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              padding: "7px 0",
-                              borderBottom: "1px solid var(--ds-border-subtle)",
-                            }}
-                          >
-                            <span style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{p.sym}</span>
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                              <span style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: p.color }}>{p.score}</span>
-                              {p.score < WEAK_SOUND && <SoundHelpButton phoneme={p.sym} compact />}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <PhrasingMarks words={result.wordScores} />
-                {result.rubric && <RubricPanel rubric={result.rubric} grader={result.grader} fluency={result.fluency} />}
-                <WordTips words={result.wordScores} />
-
-                <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
-                  <button onClick={retryRecord} className="ds-btn ds-btn-outline">
-                    <Icon name="refresh" />
-                    <span>{t("common.retry")}</span>
-                  </button>
-                  <button onClick={nextSentence} className="ds-btn">
-                    <span>{t("practice.nextSentence")}</span>
-                    <Icon name="next" />
-                  </button>
-                </div>
-              </div>
+              <PracticeResult
+                key={result.id}
+                result={result}
+                recording={recording}
+                onRetry={() => {
+                  focusRecordRef.current = true;
+                  retryRecord();
+                }}
+                onNext={() => {
+                  focusRecordRef.current = true;
+                  nextSentence();
+                }}
+              />
             )}
           </>
         )}

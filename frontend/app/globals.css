@@ -693,6 +693,32 @@ a:hover {
   color: var(--ds-text-muted);
 }
 
+/* "More feedback" on the Practice result (components/practice-result.tsx): a card-like summary
+   with our own chevron instead of the browser's triangle. */
+.pr-more > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.pr-more > summary::-webkit-details-marker {
+  display: none;
+}
+.pr-headline {
+  margin: 0;
+  font: 700 var(--text-2xl) / 1.25 var(--font-display);
+  color: var(--ds-text);
+}
+@media (max-width: 640px) {
+  .pr-headline {
+    font-size: var(--text-xl);
+  }
+}
+.pr-chev {
+  transition: transform 0.2s var(--ds-ease);
+}
+.pr-more[open] .pr-chev {
+  transform: rotate(180deg);
+}
+
 /* Soft square icon button inside cards (say a word, play): 44px tap target. */
 .ds-icon-btn {
   width: 44px;
