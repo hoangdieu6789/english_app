@@ -58,10 +58,12 @@ export const games = {
   "games.hub.noLevel": "Chưa có. Leo Tháp phép thuật vài phút để biết vốn từ của bạn ở mức nào.",
   "games.hub.findLevel": "Tìm tầng của tôi",
   "games.hub.climbOn": "Leo tiếp",
+  "games.hub.openTower": "Vào tháp",
+  "games.hub.levelUnknown": "Chưa tải được tầng của bạn",
   "games.hub.plays": "{n} lượt",
 
   "games.climb.name": "Tháp phép thuật",
-  "games.climb.desc": "Chọn nghĩa đúng để leo tầng tháp; độ khó tự lên xuống theo bạn, 60 tầng.",
+  "games.climb.desc": "Chọn nghĩa đúng để leo tầng tháp; độ khó tự lên xuống theo bạn, {levels} tầng.",
   "games.climb.how1": "Đọc từ tiếng Anh và chọn nghĩa đúng trong 4 lá bùa (bấm hoặc phím 1–4).",
   "games.climb.how2": "4 câu đầu để xếp cấp. Sau đó đúng 3 câu liên tiếp thì lên 1 cấp, sai 1 câu thì xuống 1 cấp.",
   "games.climb.how3": "Từ chọn sai sẽ được hỏi lại sau 3 câu. Chơi bao lâu tuỳ bạn; cấp được lưu khi bạn dừng.",

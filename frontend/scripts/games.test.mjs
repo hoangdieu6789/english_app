@@ -98,3 +98,12 @@ test("level climb: a wrong word comes back 3 questions later", () => {
   assert.equal(dueRetry(s), null);
   assert.equal(s.retry.length, 0);
 });
+
+// Games hub tower card (lib/load-state.ts, used by app/games/page.tsx).
+import { loadState } from "../lib/load-state.ts";
+
+test("tower card: failed request shows no 'Not yet', a 0 floor does", () => {
+  assert.equal(loadState(undefined, true, undefined), "failed");
+  assert.equal(loadState({ level: 0, levels: LEVELS }, false, 0), "empty");
+  assert.equal(loadState({ level: 12, levels: LEVELS }, false, 12), "value");
+});

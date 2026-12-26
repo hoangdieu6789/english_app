@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
 import { gameInfo } from "@/lib/games/catalog";
+import { LEVELS } from "@/lib/games/level-climb";
 import { fetchDeck, fetchLevel, gamesQuery, type GameDeck, type GameId } from "@/lib/games-api";
 import { GameFrame } from "./game-frame";
 
@@ -30,7 +31,7 @@ export function GamePage({ id, board }: { id: GameId; board: (deck: GameDeck) =>
           </span>
           <div style={{ minWidth: 0 }}>
             <h1 style={{ margin: 0, font: "800 var(--text-xl)/1.2 var(--font-display)" }}>{t(info.name)}</h1>
-            <p style={{ margin: 0, color: "var(--ds-text-secondary)", fontSize: "var(--text-sm)" }}>{t(info.desc)}</p>
+            <p style={{ margin: 0, color: "var(--ds-text-secondary)", fontSize: "var(--text-sm)" }}>{t(info.desc, { levels: data?.levels ?? LEVELS })}</p>
           </div>
         </div>
         <GameFrame game={id} howTo={info.howTo} best={best} myWords={data?.myWords} load={(deck) => (id === "level-climb" || !deck ? fetchLevel() : fetchDeck(deck))}>

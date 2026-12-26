@@ -59,10 +59,12 @@ export const games: Record<keyof typeof source, string> = {
   "games.hub.noLevel": "Not yet. Climb the Wizard Tower for a few minutes to see where your vocabulary is.",
   "games.hub.findLevel": "Find my floor",
   "games.hub.climbOn": "Keep climbing",
+  "games.hub.openTower": "Go to the tower",
+  "games.hub.levelUnknown": "Couldn't load your floor",
   "games.hub.plays": "{n} plays",
 
   "games.climb.name": "Wizard Tower",
-  "games.climb.desc": "Pick the right meaning to climb the tower; it follows your level, 60 floors.",
+  "games.climb.desc": "Pick the right meaning to climb the tower; it follows your level, {levels} floors.",
   "games.climb.how1": "Read the English word and pick its meaning out of 4 spell cards (tap or keys 1–4).",
   "games.climb.how2": "The first 4 answers place you. Then 3 right answers in a row move you up a level; a wrong answer moves you down one.",
   "games.climb.how3": "A word you miss comes back 3 questions later. Play as long as you like; your level is saved when you stop.",
