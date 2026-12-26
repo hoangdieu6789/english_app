@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/go-playground/validator/v10"
@@ -18,6 +19,18 @@ const (
 )
 
 var validate = validator.New()
+
+// maxPasswordBytes: bcrypt uses at most 72 bytes and Go's bcrypt refuses longer passwords
+// (it would be a 500), so register and reset answer 400 above it.
+const maxPasswordBytes = 72
+
+// passwordTooLong returns the 400 for a password over maxPasswordBytes, or nil.
+func passwordTooLong(c echo.Context, password string) error {
+	if len(password) <= maxPasswordBytes {
+		return nil
+	}
+	return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgPasswordTooLong), maxPasswordBytes))
+}
 
 type AuthHandler struct {
 	svc *service.AuthService
@@ -39,6 +52,9 @@ func (h *AuthHandler) Register(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
 	req.Email = service.NormalizeEmail(req.Email)
+	if err := passwordTooLong(c, req.Password); err != nil {
+		return err
+	}
 	if err := validate.Struct(req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
@@ -223,6 +239,9 @@ func (h *AuthHandler) ResetPassword(c echo.Context) error {
 	var req resetPasswordRequest
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	if err := passwordTooLong(c, req.Password); err != nil {
+		return err
 	}
 	if err := validate.Struct(req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "token and a password of at least 8 characters are required")

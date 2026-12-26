@@ -53,6 +53,7 @@ export const auth = {
   "auth.error.loginFailed": "Đăng nhập thất bại. Thử lại sau.",
   "auth.error.registerFailed": "Đăng ký thất bại. Thử lại sau.",
   "auth.error.resetFailed": "Không đặt lại được mật khẩu. Thử lại sau.",
+  "auth.error.passwordTooLong": "Mật khẩu quá dài: tối đa {max} byte (khoảng 72 chữ không dấu, ít hơn nếu có dấu).",
   "auth.welcome.title": "Chào mừng bạn đến với Boltwise",
   "auth.welcome.intro": "Cho biết band IELTS Speaking hiện tại (ước lượng) và band bạn muốn đạt. App dùng hai số này để chọn từ mới vừa sức.",
   "auth.notFound.title": "Không tìm thấy trang này",
