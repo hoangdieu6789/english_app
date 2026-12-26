@@ -1,0 +1,60 @@
+# SpeakUp optimize and best-practice plan (2026-12-26)
+
+Sources (full findings, file:line, why it matters):
+- UI review: `~/.hermes/cache/scratch/speakup-review/ui-review.md` (UI-01 .. UI-33)
+- Code review: `~/.hermes/cache/scratch/speakup-review/code-review.md` (CODE-01 .. CODE-30)
+
+Rules for every round
+- One branch + git worktree per round (`../wt-<name>`), built from the latest local `master`.
+- Real checks: `go vet` + `go test ./...`, `npx tsc --noEmit`, `npm run lint`, `npm run check-ui`, every `npm run test:*`, `next build`; browser check at 1280 and 390 px, vi + en, dark + light for UI work.
+- Fresh fail-closed reviewer per round; fix, re-review until it passes; merge locally into `master`.
+- Nothing is pushed or deployed without David's "go". Behaviour changes that affect users, data or security wait for David's decision (section D).
+
+## Round A: UI quick wins (safe, small)
+| # | Item | Status |
+|---|------|--------|
+| A1 | UI-03 header chips say "No streak yet / No band yet" when the request failed: show "—" | todo |
+| A2 | UI-04 Games tower card text one word wide on phones; "Not yet" on error | todo |
+| A3 | UI-05 listening delete button covers the "Making…" chip; block delete while making | todo |
+| A4 | UI-10 aria-live for scores (Notebook review, shadowing result) | todo |
+| A5 | UI-08 remove vendor/dev words from learner copy (Azure, rubric v2, groq/llama, AI calls), vi + en | todo |
+| A6 | UI-09 mock-test rules/hints 16px+, "reloading ends the test" as a warning | todo |
+| A7 | UI-12 + UI-17 Practice tabs fit at 390 px (short labels); one "Record" label | todo |
+| A8 | UI-19, UI-25, UI-30, UI-21, UI-31: hard-coded "band", US spelling, fixed "60 floors", 44 px remove button, label voices | todo |
+
+## Round B: code quality (safe refactors, no behaviour change)
+| # | Item | Status |
+|---|------|--------|
+| B1 | CODE-11 `safeGo` with recover for background goroutines | todo |
+| B2 | CODE-10 central HTTPErrorHandler that logs every 5xx cause (+ request id) | todo |
+| B3 | CODE-15 one `lib/band.ts` (bandColor/formatBand) | todo |
+| B4 | CODE-17 `lib/query-keys.ts` factory for React Query keys | todo |
+| B5 | CODE-26 umbrella `npm test` that runs every `test:*` | todo |
+| B6 | CODE-27 dead code (BoltLine, clearGeo, unused tz) — NOT the design bundle (section D) | todo |
+| B7 | CODE-12a max password length (bcrypt 72 bytes) → 400 instead of 500 | todo |
+
+## Round C: CI and medium UI
+| # | Item | Status |
+|---|------|--------|
+| C1 | CODE-01 CI gate: tests/lint/tsc on PRs, images only after checks pass | todo |
+| C2 | UI-02 shared ErrorState with "Try again", React Query `retry: 1`, keep the Home hero | todo |
+| C3 | UI-07 plural support in i18n (Intl.PluralRules) | todo |
+| C4 | UI-01 sticky record bar on phones (Practice) | todo |
+| C5 | UI-11 + UI-22 keyboard support for tabs and the account menu | todo |
+| C6 | UI-33 load IELTS/live code only on its tab (Practice first-load size) | todo |
+| C7 | CODE-14 split `mock-test.tsx`, share flow hooks with `live-practice.tsx` | todo |
+
+## D: waiting for David's decision (behaviour / security / data)
+- CODE-02 dependency upgrades (next critical CVE fixed > 16.4.4; echo v4.16.0; x/net; Go 1.26.12). Recommended first.
+- CODE-03 + CODE-05 atomic refresh-token rotation + DB transactions (reset password, refresh).
+- CODE-04 JWT_REFRESH_PEPPER unused: use it as HMAC key (everyone logs in again) or remove it.
+- CODE-06 put `/api/tts` cache misses behind the AI quota.
+- CODE-07 `/uploads/*` voice recordings served without auth.
+- CODE-13 COOKIE_SECURE default, minimum secret length.
+- CODE-22 drop unused tables (sessions, vocab_gaps, progress_snapshots), clean expired tokens.
+- CODE-27 delete the 13 MB design bundle `thi-t-k-trang-web-h-c-ti-ng-anh/`.
+- CODE-28 security headers / CSP.
+- UI-06 regroup navigation and use one name per page (Notebook/Words/review).
+
+## Later (Low, not planned yet)
+UI-13..16, UI-18, UI-20, UI-23, UI-24, UI-26..29, UI-32; CODE-08, 09, 16, 18..21, 23..25, 29, 30.
