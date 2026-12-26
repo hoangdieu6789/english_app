@@ -83,3 +83,31 @@ func TestErrorHandlerBodyShape(t *testing.T) {
 		t.Fatalf("body = %s", body)
 	}
 }
+
+// The log must match what the client gets: an internal *echo.HTTPError decides the status
+// (like echo's default), and nothing is logged once the response was already sent.
+func TestErrorHandlerLogMatchesResponse(t *testing.T) {
+	var buf bytes.Buffer
+	logger := log.New(&buf, "", 0)
+	inner := echo.NewHTTPError(http.StatusTeapot, "inner")
+	rec := serveErr(t, echo.NewHTTPError(http.StatusInternalServerError, "outer").SetInternal(inner), true, logger)
+	if rec.Code != http.StatusTeapot {
+		t.Fatalf("status = %d, want 418 (echo default)", rec.Code)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("418 must not be logged as a 5xx, got %q", buf.String())
+	}
+
+	buf.Reset()
+	e := echo.New()
+	e.HTTPErrorHandler = ErrorHandler(e, logger)
+	e.GET("/x", func(c echo.Context) error {
+		_ = c.String(http.StatusOK, "ok")
+		return errors.New("late failure")
+	})
+	rec = httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
+	if rec.Code != http.StatusOK || buf.Len() != 0 {
+		t.Fatalf("committed response: code=%d log=%q, want 200 and no log", rec.Code, buf.String())
+	}
+}

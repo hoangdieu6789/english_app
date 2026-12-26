@@ -26,7 +26,7 @@ export function BandGoalForm({ goals, onSaved, compact }: { goals?: Goals; onSav
     setError(null);
     try {
       const g = await saveGoals(self ? Number(self) : null, target ? Number(target) : null);
-      queryClient.setQueryData(["goals"], g);
+      queryClient.setQueryData(queryKeys.goals(), g);
       queryClient.invalidateQueries({ queryKey: queryKeys.me() });
       onSaved?.(g);
     } catch (err) {

@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"errors"
 	"log"
 	"net/http"
 
@@ -18,12 +17,16 @@ func ErrorHandler(e *echo.Echo, logger *log.Logger) echo.HTTPErrorHandler {
 		logger = log.Default()
 	}
 	return func(err error, c echo.Context) {
+		// Same status rules as echo's DefaultHTTPErrorHandler (plain type check, an internal
+		// *echo.HTTPError wins), so the log always matches what the client gets.
 		code, msg, cause := http.StatusInternalServerError, any(http.StatusText(http.StatusInternalServerError)), err
-		var he *echo.HTTPError
-		if errors.As(err, &he) {
+		if he, ok := err.(*echo.HTTPError); ok {
 			code, msg, cause = he.Code, he.Message, he.Internal
+			if in, ok := he.Internal.(*echo.HTTPError); ok {
+				code, msg = in.Code, in.Message
+			}
 		}
-		if code >= 500 {
+		if code >= 500 && !c.Response().Committed {
 			req := c.Request()
 			id := c.Response().Header().Get(echo.HeaderXRequestID)
 			if id == "" {
