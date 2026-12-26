@@ -10,6 +10,7 @@ import { useRecorder } from "@/lib/use-recorder";
 import { scoreColor } from "@/lib/score-color";
 import { removeReviewWord } from "@/lib/review-api";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import {
   gradeSentence,
@@ -106,7 +107,7 @@ export function NotebookView() {
           ))}
         </Loading>
       )}
-      {q.isError && <div style={{ color: "var(--ds-danger)" }}>{t("notebook.err.load")}</div>}
+      {q.isError && !q.data && <ErrorState message={t("notebook.err.load")} onRetry={() => void q.refetch()} retrying={q.isFetching} />}
       {q.data && cards.length === 0 && <EmptyState compact icon="notebook" title={t("notebook.empty")} />}
       {q.data && cards.length > 0 && shown.length === 0 && <div style={{ color: "var(--ds-text-muted)", textAlign: "center", padding: 20 }}>{t("notebook.noMatch")}</div>}
       {q.data && cards.length > 0 && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("notebook.count", { n: shown.length })}</div>}

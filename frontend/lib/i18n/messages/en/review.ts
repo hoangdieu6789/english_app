@@ -16,7 +16,7 @@ export const review: Record<keyof typeof source, string> = {
   "review.err.addWordsShort": "Could not add new words.",
   "review.err.addWords": "Could not add new words. Try again.",
   "review.err.saveGoals": "Could not save your goal. Try again.",
-  "review.err.load": "Could not load your review list. Reload the page.",
+  "review.err.load": "Could not load your review list. Check your connection and try again.",
   "review.added": "Added {n, plural, one {# new word} other {# new words}}: {words}.",
   "review.newWords.title": "New words for your band",
   "review.goal.status": "Current band {band} ({source}) · target {target} · words of band {from}–{to} · {n} left",

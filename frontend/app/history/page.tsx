@@ -6,6 +6,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { Loading, SkeletonRows } from "@/components/skeleton";
 import { fetchHistory, type HistoryItem } from "@/lib/pronunciation-api";
 import { scoreColor } from "@/lib/score-color";
@@ -70,7 +71,12 @@ export default function HistoryPage() {
               <SkeletonRows rows={4} />
             </Loading>
           )}
-          {q.isError && <div role="alert" style={{ padding: "18px 0", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("history.err.load")}</div>}
+          {q.isError && !q.data && (
+            <ErrorState message={t("history.err.load")} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+          )}
+          {q.isFetchNextPageError && (
+            <ErrorState compact message={t("history.err.load")} onRetry={() => void q.fetchNextPage()} retrying={q.isFetchingNextPage} />
+          )}
           {q.data && attempts.length === 0 && (
             <EmptyState
               eyebrow={t("history.emptyJoke")}

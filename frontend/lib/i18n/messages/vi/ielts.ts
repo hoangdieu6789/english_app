@@ -6,7 +6,7 @@ export const ielts = {
   "ielts.part2.hint": "1 phút chuẩn bị, rồi nói liền mạch về cue card và trả lời đủ các ý.",
   "ielts.part3.title": "Part 3 · Thảo luận",
   "ielts.part3.hint": "Câu hỏi mở: nêu quan điểm, giải thích lý do, đưa ví dụ, so sánh hai mặt.",
-  "ielts.loadFailed": "Không tải được đề. {error}",
+  "ielts.loadFailed": "Không tải được đề. Kiểm tra mạng rồi thử lại.",
   "ielts.loadingSet": "Đang lấy đề chưa làm...",
   "ielts.badge.redo": "Làm lại",
   "ielts.badge.review": "Ôn lại · đã làm hết đề",

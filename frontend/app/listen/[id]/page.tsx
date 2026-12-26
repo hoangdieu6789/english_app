@@ -7,6 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
+import { ErrorState } from "@/components/error-state";
+import { Loading, SkeletonCard } from "@/components/skeleton";
 import { useI18n } from "@/lib/i18n";
 import { fetchLesson, lessonAudioSrc, saveLessonProgress, type Lesson } from "@/lib/listening-api";
 import { PlayerControls, useLessonAudio } from "@/components/listening/lesson-audio";
@@ -27,8 +29,19 @@ export default function LessonPage() {
           <Icon name="back" />
           <span>{t("listen.back")}</span>
         </Link>
-        {q.isLoading && <div style={{ color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>}
-        {q.isError && <div style={{ color: "var(--ds-danger)" }}>{q.error instanceof Error ? q.error.message : t("listen.err.loadLesson")}</div>}
+        {q.isLoading && (
+          // The shape of the lesson: header, player, transcript.
+          <Loading style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <SkeletonCard lines={2} height={110} />
+            <SkeletonCard lines={2} title={false} height={120} />
+            <SkeletonCard lines={6} height={280} />
+          </Loading>
+        )}
+        {q.isError && !q.data && (
+          <div className="ds-card">
+            <ErrorState message={t("listen.err.loadLesson")} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+          </div>
+        )}
         {q.data && <LessonView lesson={q.data} />}
       </div>
     </AppShell>

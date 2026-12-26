@@ -16,6 +16,7 @@ import {
   CircleCheck,
   CircleStop,
   ClipboardCheck,
+  CloudOff,
   Ellipsis,
   ExternalLink,
   Eye,
@@ -137,6 +138,7 @@ export const ICONS = {
   pause: Pause,
   refresh: RefreshCw,
   loading: LoaderCircle,
+  loadFailed: CloudOff, // a request failed (components/error-state.tsx)
   ai: Sparkles,
   tip: Lightbulb,
   timer: Timer,

@@ -1,7 +1,7 @@
 import type { games as source } from "../vi/games";
 
 export const games: Record<keyof typeof source, string> = {
-  "games.err.load": "Could not load the games",
+  "games.err.load": "Could not load the games. Check your connection and try again.",
   "games.err.deck": "Could not load the words",
   "games.err.save": "Could not save the result",
 

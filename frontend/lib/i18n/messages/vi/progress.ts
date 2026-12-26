@@ -20,7 +20,7 @@ export const progress = {
   "progress.stat.band30": "Band IELTS",
   "progress.stat.bandedCount": "TB 30 ngày · {n} bài có band",
   "progress.stat.noBanded": "chưa có bài IELTS có band",
-  "progress.loadFailed": "Không tải được tiến độ. {error}",
+  "progress.loadFailed": "Không tải được tiến độ. Kiểm tra mạng rồi thử lại.",
   "progress.loading": "Đang tải tiến độ...",
   "progress.chart.titleDay": "Chính xác & trôi chảy theo ngày",
   "progress.chart.titleWeek": "Chính xác & trôi chảy theo tuần",

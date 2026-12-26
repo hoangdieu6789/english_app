@@ -4,6 +4,8 @@ export const common = {
   "common.save": "Lưu",
   "common.saving": "Đang lưu...",
   "common.retry": "Thử lại",
+  "common.retrying": "Đang thử lại...",
+  "common.loadFailed": "Chưa tải được",
   "common.close": "Đóng",
   "common.hide": "Ẩn",
   "common.listen": "Nghe",

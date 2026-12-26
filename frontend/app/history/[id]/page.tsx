@@ -15,6 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { formatDateTime, taskLabel } from "@/lib/task-labels";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
+import { ErrorState } from "@/components/error-state";
 
 const IELTS = ["part1", "part2", "part3"];
 
@@ -44,7 +45,15 @@ export default function AttemptPage() {
             <SkeletonCard lines={3} height={170} />
           </Loading>
         )}
-        {q.isError && <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("history.notFound")}</div>}
+        {q.isError && !a && (
+          <div className="ds-card">
+            {(q.error as { status?: number }).status === 404 ? (
+              <ErrorState title={t("history.notFound")} message={t("history.notFoundBody")} />
+            ) : (
+              <ErrorState message={t("history.err.loadAttempt")} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+            )}
+          </div>
+        )}
         {a && (
           <>
             <div className="ds-card ds-section">

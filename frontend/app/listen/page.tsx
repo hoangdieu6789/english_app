@@ -22,6 +22,7 @@ import {
 } from "@/lib/listening-api";
 import { fmtTime } from "@/components/listening/lesson-audio";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 
 // Listening library (LISTEN-001): one tab per source. AI: make a lesson (kind, topic, band).
@@ -90,7 +91,11 @@ function Library({ source }: { source: LessonSource }) {
   return (
     <>
       {source === "ai" ? <NewLessonForm canGenerate={q.data?.canGenerate ?? true} /> : <ImportForm source={source} />}
-      {q.isError && <div style={{ color: "var(--ds-danger)" }}>{t("listen.err.load")}</div>}
+      {q.isError && !q.data && (
+        <div className="ds-card">
+          <ErrorState message={t("listen.err.load")} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+        </div>
+      )}
       {q.isLoading && (
         <Loading className="ls-grid">
           {[0, 1, 2].map((i) => (

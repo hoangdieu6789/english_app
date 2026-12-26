@@ -15,7 +15,7 @@ export const dashboard = {
   "dashboard.details": "Chi tiết",
   "dashboard.trend.thisWeek": "tuần này (0–100)",
   "dashboard.trend.vsWeek": "điểm so với tuần {date}",
-  "dashboard.loadFailed": "Không tải được dữ liệu. {error}",
+  "dashboard.loadFailed": "Số liệu học tập của bạn chưa hiện được. Bạn vẫn luyện nói được; kiểm tra mạng rồi thử lại.",
   "dashboard.hero.goalReached": "Bạn đã đạt mục tiêu hôm nay!",
   "dashboard.hero.ready": "Sẵn sàng luyện nói chưa?",
   "dashboard.hero.doneBefore": "Đã nói ",

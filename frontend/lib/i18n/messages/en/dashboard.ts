@@ -16,7 +16,7 @@ export const dashboard: Record<keyof typeof source, string> = {
   "dashboard.details": "Details",
   "dashboard.trend.thisWeek": "this week (0–100)",
   "dashboard.trend.vsWeek": "points vs. week of {date}",
-  "dashboard.loadFailed": "Could not load data. {error}",
+  "dashboard.loadFailed": "Your stats could not be loaded. You can still practise; check your connection and try again.",
   "dashboard.hero.goalReached": "You reached today's goal!",
   "dashboard.hero.ready": "Ready to practise speaking?",
   "dashboard.hero.doneBefore": "You did ",

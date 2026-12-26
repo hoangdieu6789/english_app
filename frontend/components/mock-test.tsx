@@ -23,6 +23,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
+import { ErrorState } from "@/components/error-state";
 import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
 import { PART_INFO, cueCardText, fetchFollowup, fetchNextQuestionSet, type QuestionSet } from "@/lib/ielts-api";
 import { canAskFollowup, followupTurns } from "@/lib/examiner";
@@ -633,13 +634,7 @@ export function MockTest() {
     return (
       <div className="ds-card" style={{ padding: 26, textAlign: "center", color: "var(--ds-text-muted)" }}>
         {planQuery.isError ? (
-          <>
-            <div style={{ color: "var(--ds-danger)", marginBottom: 12 }}>{t("ielts.loadFailed", { error: planQuery.error.message })}</div>
-            <button onClick={() => planQuery.refetch()} className="ds-btn ds-btn-outline ds-btn-sm">
-              <Icon name="refresh" />
-              <span>{t("common.retry")}</span>
-            </button>
-          </>
+          <ErrorState message={t("ielts.loadFailed")} onRetry={() => void planQuery.refetch()} retrying={planQuery.isFetching} />
         ) : (
           <span>
             <Icon name="loading" spin style={{ marginRight: 8 }} />

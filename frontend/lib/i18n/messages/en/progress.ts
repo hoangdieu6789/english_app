@@ -21,7 +21,7 @@ export const progress: Record<keyof typeof source, string> = {
   "progress.stat.band30": "IELTS band",
   "progress.stat.bandedCount": "30-day avg · {n} with a band",
   "progress.stat.noBanded": "no IELTS answers with a band yet",
-  "progress.loadFailed": "Could not load progress. {error}",
+  "progress.loadFailed": "Could not load your progress. Check your connection and try again.",
   "progress.loading": "Loading progress...",
   "progress.chart.titleDay": "Accuracy & fluency by day",
   "progress.chart.titleWeek": "Accuracy & fluency by week",

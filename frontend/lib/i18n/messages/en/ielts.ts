@@ -7,7 +7,7 @@ export const ielts: Record<keyof typeof source, string> = {
   "ielts.part2.hint": "1 minute to prepare, then speak without stopping about the cue card and cover every point.",
   "ielts.part3.title": "Part 3 · Discussion",
   "ielts.part3.hint": "Open questions: give your view, explain why, add examples, compare both sides.",
-  "ielts.loadFailed": "Could not load the questions. {error}",
+  "ielts.loadFailed": "Could not load the questions. Check your connection and try again.",
   "ielts.loadingSet": "Getting a set you have not done...",
   "ielts.badge.redo": "Redo",
   "ielts.badge.review": "Review · all sets done",

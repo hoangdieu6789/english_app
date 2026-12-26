@@ -15,7 +15,7 @@ export const review = {
   "review.err.addWordsShort": "Không thêm được từ mới.",
   "review.err.addWords": "Không thêm được từ mới. Thử lại.",
   "review.err.saveGoals": "Không lưu được mục tiêu. Thử lại.",
-  "review.err.load": "Không tải được danh sách ôn. Thử tải lại trang.",
+  "review.err.load": "Không tải được danh sách ôn. Kiểm tra mạng rồi thử lại.",
   "review.added": "Đã thêm {n} từ mới: {words}.",
   "review.newWords.title": "Từ mới theo band",
   "review.goal.status": "Band hiện tại {band} ({source}) · mục tiêu {target} · từ band {from}–{to} · còn {n} từ",
