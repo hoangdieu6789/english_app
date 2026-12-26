@@ -12,7 +12,7 @@ export const practice: Record<keyof typeof source, string> = {
   "practice.recordingStop": "Recording {time} · Stop",
   "practice.listening": "🔴 Listening...",
   "practice.scoring": "Scoring...",
-  "practice.sendingAzure": "Sending to Azure Speech for analysis",
+  "practice.sendingAzure": "Checking your pronunciation",
   "practice.noPhonemes": "No scores for single sounds",
   "practice.good": "Good",
   "practice.fair": "Fair",

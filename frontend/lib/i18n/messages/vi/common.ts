@@ -19,7 +19,7 @@ export const common = {
   "common.scoringFailed": "Chấm điểm thất bại. Thử lại.",
   "common.saveFailed": "Không lưu được. Thử lại.",
   "common.notRecognized": "(không nhận diện được)",
-  "common.azureScale": "(điểm Azure 0–100)",
+  "common.azureScale": "(điểm phát âm 0–100)",
   "common.accuracy": "Chính xác",
   "common.fluency": "Trôi chảy",
   "common.prosody": "Ngữ điệu",

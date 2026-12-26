@@ -36,7 +36,7 @@ export const dashboard = {
   "dashboard.stat.noBand": "Làm một bài IELTS Part 1–3 để có band",
   "dashboard.weak.title": "Từ cần luyện lại",
   "dashboard.weak.practice": "Luyện nói",
-  "dashboard.weak.subtitle": "Từ Azure chấm sai hoặc dưới 60 điểm, 30 ngày gần đây",
+  "dashboard.weak.subtitle": "Từ bạn phát âm sai hoặc dưới 60 điểm, 30 ngày gần đây",
   "dashboard.weak.listen": "Nghe từ này",
   "dashboard.weak.times": "{n} lần",
   "dashboard.weak.allGood": "Chưa có từ nào bị chấm sai trong 30 ngày qua. Tốt lắm!",

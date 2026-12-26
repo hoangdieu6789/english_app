@@ -37,7 +37,7 @@ export const dashboard: Record<keyof typeof source, string> = {
   "dashboard.stat.noBand": "Do an IELTS Part 1–3 task to get a band",
   "dashboard.weak.title": "Words to practise again",
   "dashboard.weak.practice": "Practice",
-  "dashboard.weak.subtitle": "Words Azure marked wrong or under 60, last 30 days",
+  "dashboard.weak.subtitle": "Words you said wrong or scored under 60, last 30 days",
   "dashboard.weak.listen": "Listen to this word",
   "dashboard.weak.times": "{n}×",
   "dashboard.weak.allGood": "No words marked wrong in the last 30 days. Well done!",

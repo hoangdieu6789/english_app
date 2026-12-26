@@ -49,7 +49,7 @@ export const review = {
   "review.pressAndSay": "Nhấn rồi đọc \"{word}\"",
   "review.stop": "Dừng ({n}s)",
   "review.quiet": "Micro gần như không thu được tiếng. Nói to hơn.",
-  "review.scoring": "Azure đang chấm...",
+  "review.scoring": "Đang chấm phát âm...",
   "review.passed": "Đạt",
   "review.notPassed": "Chưa đạt",
   "review.srScore": "Điểm {score} trên 100.",

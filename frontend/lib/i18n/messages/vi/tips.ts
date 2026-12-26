@@ -47,7 +47,7 @@ export const tips = {
   "tips.omitted": "bị bỏ qua",
   "tips.soundsToFix": "âm cần sửa: {sounds}",
   "tips.correctSounds": "Âm đúng (màu theo điểm của bạn):",
-  "tips.omittedHint": "Azure không nghe thấy từ này. Hãy đọc rõ từng âm, đừng nuốt từ.",
+  "tips.omittedHint": "Không nghe thấy từ này. Hãy đọc rõ từng âm, đừng nuốt từ.",
   "tips.stop": "Dừng ({secs}s)",
   "tips.scoring": "Đang chấm...",
   "tips.retry": "Tập lại",

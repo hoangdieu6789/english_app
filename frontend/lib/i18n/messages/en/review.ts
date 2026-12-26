@@ -50,7 +50,7 @@ export const review: Record<keyof typeof source, string> = {
   "review.pressAndSay": "Press and say \"{word}\"",
   "review.stop": "Stop ({n}s)",
   "review.quiet": "The microphone hears almost nothing. Speak louder.",
-  "review.scoring": "Azure is scoring...",
+  "review.scoring": "Scoring your pronunciation...",
   "review.passed": "Passed",
   "review.notPassed": "Not yet",
   "review.srScore": "Score {score} out of 100.",

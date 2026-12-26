@@ -164,14 +164,18 @@ export function RubricPanel({
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
           <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("rubric.title")}</div>
-          <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
-            IELTS Speaking · {label(t, "rubric.task", rubric.task_type)} · v{rubric.version}
+          <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }} title={`v${rubric.version}`}>
+            IELTS Speaking · {label(t, "rubric.task", rubric.task_type)}
           </div>
-          <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }} title={t("rubric.graderNote")}>
+          {/* Grader name and version only in the tooltip: learners don't need vendor or model names. */}
+          <div
+            style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}
+            title={grader ? `${t("rubric.graderNote")} · ${grader.provider}${grader.model ? ` · ${grader.model}` : ""}` : t("rubric.graderNote")}
+          >
             {pending
               ? t("rubric.graderPending", { secs: pendingSecs })
               : grader
-              ? t("rubric.gradedBy", { grader: `${grader.provider}${grader.model ? ` · ${grader.model}` : ""}` })
+              ? t("rubric.gradedBy")
               : rubric.task_type === "shadowing"
                 ? t("rubric.gradedByCode")
                 : t("rubric.notGraded")}

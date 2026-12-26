@@ -11,7 +11,7 @@ export const practice = {
   "practice.recordingStop": "Đang ghi âm {time} · Dừng",
   "practice.listening": "🔴 Đang nghe bạn nói...",
   "practice.scoring": "Đang chấm điểm...",
-  "practice.sendingAzure": "Đang gửi lên Azure Speech để phân tích",
+  "practice.sendingAzure": "Đang phân tích phát âm của bạn",
   "practice.noPhonemes": "Chưa có điểm cho từng âm",
   "practice.good": "Tốt",
   "practice.fair": "Khá",

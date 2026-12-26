@@ -20,7 +20,7 @@ export const common: Record<keyof typeof source, string> = {
   "common.scoringFailed": "Scoring failed. Try again.",
   "common.saveFailed": "Could not save. Try again.",
   "common.notRecognized": "(nothing recognised)",
-  "common.azureScale": "(Azure scores 0–100)",
+  "common.azureScale": "(pronunciation score 0–100)",
   "common.accuracy": "Accuracy",
   "common.fluency": "Fluency",
   "common.prosody": "Intonation",
