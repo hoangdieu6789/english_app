@@ -32,8 +32,9 @@ export default function GamesPage() {
             {isLoading ? (
               <div>{t("common.loading")}</div>
             ) : level === "failed" ? (
-              <div style={{ font: "800 var(--text-2xl)/1.2 var(--font-display)" }} aria-label={t("games.hub.levelUnknown")}>
-                {NO_DATA}
+              <div style={{ font: "800 var(--text-2xl)/1.2 var(--font-display)" }}>
+                <span aria-hidden="true">{NO_DATA}</span>
+                <span className="ds-sr-only">{t("games.hub.levelUnknown")}</span>
               </div>
             ) : data && level === "value" ? (
               <>

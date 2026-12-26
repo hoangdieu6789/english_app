@@ -24,7 +24,7 @@ export const mockTest: Record<keyof typeof source, string> = {
   "mock.intro.noteHistory": "Every answer is saved in History. AI follow-up questions are only asked in live mode, when you turn them on.",
   "mock.intro.reloadWarning": "Don't reload the page during the test: reloading ends it.",
   "mock.intro.noteQuota":
-    "A full test uses about {n} of your {limit} free AI scorings a day, so you can do a few full tests a day.",
+    "A full test uses about {n} of your {limit} free AI turns a day, so you can do a few full tests a day.",
   "mock.options": "Options",
   "mock.autoNext": "Go to the next question by itself",
   "mock.autoNextHint": "After each answer the examiner asks the next question at once. Scoring runs in the background.",
@@ -56,7 +56,7 @@ export const mockTest: Record<keyof typeof source, string> = {
   "mock.notScoredYetHint": "The AI is taking long. The score will show in History when it is ready.",
   "mock.noAiScore":
     "The AI could not score fluency, vocabulary and grammar (it may be busy, or its free daily limit is used up). Only Pronunciation counts here.",
-  "mock.quotaShort": "Not scored: today's free scorings are used up.",
+  "mock.quotaShort": "Not scored: today's free AI turns are used up.",
   "mock.quotaRest": "The rest of this test cannot be scored today. You can still finish it to practise.",
   "mock.bandShort": "Band {band}",
   "mock.openHistory": "Open in History",

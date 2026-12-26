@@ -55,7 +55,7 @@ export const mockTest = {
   "mock.notScoredYetHint": "AI chấm lâu hơn bình thường. Điểm sẽ hiện trong Lịch sử khi chấm xong.",
   "mock.noAiScore":
     "AI chưa chấm được độ trôi chảy, từ vựng và ngữ pháp (có thể AI đang bận hoặc đã hết lượt miễn phí trong ngày). Ở đây chỉ tính điểm Phát âm.",
-  "mock.quotaShort": "Chưa chấm: đã hết lượt chấm miễn phí hôm nay.",
+  "mock.quotaShort": "Chưa chấm: đã hết lượt AI miễn phí hôm nay.",
   "mock.quotaRest": "Phần còn lại của bài thi này không chấm được hôm nay. Bạn vẫn có thể làm tiếp để luyện tập.",
   "mock.bandShort": "Band {band}",
   "mock.openHistory": "Xem trong Lịch sử",

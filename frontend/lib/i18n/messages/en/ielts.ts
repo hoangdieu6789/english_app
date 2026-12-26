@@ -28,7 +28,7 @@ export const ielts: Record<keyof typeof source, string> = {
   "ielts.prepOver": "Preparation time is over — start speaking",
   "ielts.notesPlaceholder": "Write a few key words for each point (not scored)",
   "ielts.prepOneMinute": "Prepare 1 minute",
-  "ielts.tapToAnswer": "Tap to answer",
+  "ielts.tapToAnswer": "Record your answer",
   "ielts.maxSeconds": "Each answer records up to {s} seconds",
   "ielts.startNow": "Start speaking now",
   "ielts.start": "Start speaking",

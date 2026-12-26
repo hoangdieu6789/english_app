@@ -48,7 +48,7 @@ export const tips: Record<keyof typeof source, string> = {
   "tips.omitted": "skipped",
   "tips.soundsToFix": "sounds to fix: {sounds}",
   "tips.correctSounds": "Correct sounds (coloured by your score):",
-  "tips.omittedHint": "We did not hear this word. Say each sound clearly, don't swallow the word.",
+  "tips.omittedHint": "This word was not heard. Say each sound clearly, don't swallow the word.",
   "tips.stop": "Stop ({secs}s)",
   "tips.scoring": "Scoring...",
   "tips.retry": "Try again",
