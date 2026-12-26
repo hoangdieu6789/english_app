@@ -36,12 +36,12 @@ Rules for every round
 ## Round C: CI and medium UI
 | # | Item | Status |
 |---|------|--------|
-| C1 | CODE-01 CI gate: tests/lint/tsc on PRs, images only after checks pass | todo |
+| C1 | CODE-01 CI gate: tests/lint/tsc on PRs, images only after checks pass | done (commit eb9bf6d): `ci.yml` on every PR and on master pushes (same paths as images had + both workflow files): `go vet` + `go test`, `npm ci`, tsc, lint, check-ui, `npm test`. `images.yml` now runs on `workflow_run` of CI (success, push event, same repo) and builds CI's `head_sha`; tags (`sha-<short>` + `:latest`), arm64 runner and GHCR login unchanged; `workflow_dispatch` kept as a manual bypass. actionlint clean. Not done: Postgres service for the repository tests (they still skip without `TEST_DATABASE_URL`), SHA-pinned actions and `:latest` removal (CODE-25, David) |
 | C2 | UI-02 shared ErrorState with "Try again", React Query `retry: 1`, keep the Home hero | todo |
 | C3 | UI-07 plural support in i18n (Intl.PluralRules) | todo |
-| C4 | UI-01 sticky record bar on phones (Practice) | todo |
+| C4 | UI-01 sticky record bar on phones (Practice) | done (commit 275d50f): the existing button moved into `.pr-recbar` (direct child of the card), sticky above the tab bar at <= 640px with the safe-area inset; at 390x844 Record sits at y≈709-765 (was ≈1025). Desktop unchanged, no sideways scroll |
 | C5 | UI-11 + UI-22 keyboard support for tabs and the account menu | todo |
-| C6 | UI-33 load IELTS/live code only on its tab (Practice first-load size) | todo |
+| C6 | UI-33 load IELTS/live code only on its tab (Practice first-load size) | done (commit e1e57c5): `components/ielts-practice-slot.tsx` loads `ielts-practice` (+ live mode) with a manual `import()` on first Part tab (prefetch on hover/focus), reload message on chunk failure. /practice first-load JS (rootMainFiles + layout + page chunks from `.next`, gzip -9): 255.4 → 242.1 KB (raw 869.0 → 819.0 KB); Next 16 `next build` no longer prints sizes |
 | C7 | CODE-14 split `mock-test.tsx`, share flow hooks with `live-practice.tsx` | todo |
 
 ## D: waiting for David's decision (behaviour / security / data)
