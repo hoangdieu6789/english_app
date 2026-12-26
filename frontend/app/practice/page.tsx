@@ -7,7 +7,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { ChunkedText } from "@/components/chunked-text";
 import { Waveform } from "@/components/charts/waveform";
-import { IeltsPractice } from "@/components/ielts-practice";
+import { IeltsPracticeSlot, prefetchIeltsPractice } from "@/components/ielts-practice-slot";
 import { PracticeResult } from "@/components/practice-result";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
@@ -207,6 +207,8 @@ export default function PracticePage() {
                 aria-selected={mode === m.id}
                 disabled={rec === "recording" || rec === "processing"}
                 onClick={() => setMode(m.id)}
+                onPointerEnter={m.id === "shadowing" ? undefined : prefetchIeltsPractice}
+                onFocus={m.id === "shadowing" ? undefined : prefetchIeltsPractice}
                 style={{
                   ...segBtnBase,
                   fontSize: "var(--text-sm)",
@@ -226,8 +228,9 @@ export default function PracticePage() {
 
         {mode !== "shadowing" ? (
           <>
-            {/* key: switching part remounts the component, so it starts fresh. */}
-            <IeltsPractice key={mode} part={mode} />
+            {/* key: switching part remounts the component, so it starts fresh. The IELTS code is
+                its own chunk, loaded when a Part tab is first opened (components/ielts-practice-slot.tsx). */}
+            <IeltsPracticeSlot key={mode} part={mode} />
             <div
               className="ds-card"
               style={{ padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
@@ -334,36 +337,35 @@ export default function PracticePage() {
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "center",
-                  gap: 14,
                 }}
               >
                 <div style={{ width: "100%", maxWidth: 520, height: 64, display: "grid", placeItems: "center" }}>
                   <Waveform active={rec === "recording"} />
                 </div>
+              </div>
 
-                {(rec === "idle" || rec === "error") && (
-                  <>
-                    <button
-                      ref={recordBtnRef}
-                      onClick={toggleRecord}
-                      disabled={!sentence}
-                      className="ds-btn ds-btn-lg"
-                      style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}
-                    >
-                      <Icon name="record" size="lg" />
-                      <span>{t("practice.tapToSpeak")}</span>
-                    </button>
-                    {error ? (
-                      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>
-                    ) : (
-                      <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
-                        {t("practice.relax")}
-                      </div>
-                    )}
-                  </>
-                )}
-                {rec === "recording" && (
-                  <>
+              {/* The record button (with a mic or scoring error) is a direct child of the card, so on
+                  phones it can stick to the bottom of the screen above the tab bar while the card is
+                  on screen (.pr-recbar in globals.css). Wide screens: in place, as before. One button,
+                  the same state and handlers on every screen size. */}
+              {rec !== "result" && (
+                <div className="pr-recbar">
+                  {(rec === "idle" || rec === "error") && (
+                    <>
+                      <button
+                        ref={recordBtnRef}
+                        onClick={toggleRecord}
+                        disabled={!sentence}
+                        className="ds-btn ds-btn-lg"
+                        style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}
+                      >
+                        <Icon name="record" size="lg" />
+                        <span>{t("practice.tapToSpeak")}</span>
+                      </button>
+                      {error && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>}
+                    </>
+                  )}
+                  {rec === "recording" && (
                     <button
                       onClick={toggleRecord}
                       className="ds-btn ds-btn-lg"
@@ -372,11 +374,8 @@ export default function PracticePage() {
                       <Icon name="stop" size="lg" />
                       <span>{t("practice.recordingStop", { time: `0:${String(recSecs).padStart(2, "0")}` })}</span>
                     </button>
-                    <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>{t("practice.listening")}</div>
-                  </>
-                )}
-                {rec === "processing" && (
-                  <>
+                  )}
+                  {rec === "processing" && (
                     <button
                       disabled
                       className="ds-btn ds-btn-lg"
@@ -385,10 +384,19 @@ export default function PracticePage() {
                       <Icon name="loading" size="lg" spin />
                       <span>{t("practice.scoring")}</span>
                     </button>
-                    <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.sendingAzure")}</div>
-                  </>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
+              {/* The line under the button stays in the page (not in the sticky bar), so the bar is short. */}
+              {((rec === "idle" && !error) || rec === "recording" || rec === "processing") && (
+                <div className="pr-rechint">
+                  {rec === "idle" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.relax")}</div>}
+                  {rec === "recording" && (
+                    <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>{t("practice.listening")}</div>
+                  )}
+                  {rec === "processing" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.sendingAzure")}</div>}
+                </div>
+              )}
             </div>
 
             {rec === "result" && result && (

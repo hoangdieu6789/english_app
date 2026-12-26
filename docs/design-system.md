@@ -178,5 +178,8 @@ Rules:
 - Home: a full-width greeting panel (text and button left, daily ring right; on phones the small
   ring sits next to the title), a row of three stat tiles, then two cards.
 - One looping animation per screen; `prefers-reduced-motion` stops everything.
+- Practice on phones (<= 640px): the shadowing record button sits in a sticky bar right above the
+  tab bar (`.pr-recbar`), so it is on the first screen. Sticky, not fixed: the same button in the
+  same DOM place, so focus order and content stay as they are.
 - Jokes (Platform 9¾, "Mischief managed", spells) only in taglines and empty states, never in buttons,
   always through i18n keys.
