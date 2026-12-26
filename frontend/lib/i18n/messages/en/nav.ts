@@ -40,6 +40,7 @@ export const nav: Record<keyof typeof source, string> = {
   "nav.streak": "{n}-day streak",
   "nav.noStreak": "No streak yet",
   "nav.streakUnknown": "Couldn't load your streak",
+  "nav.reviewDue": "{n, plural, one {# card due} other {# cards due}}",
   "nav.band30": "Band {band} · 30 days",
   "nav.noBand": "No IELTS band yet",
   "nav.logout": "Sign out",
