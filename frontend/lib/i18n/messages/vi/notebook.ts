@@ -44,7 +44,7 @@ export const notebook = {
   "notebook.check.meaningOk": "Đúng nghĩa",
   "notebook.check.grammarOk": "Đúng ngữ pháp",
   "notebook.check.natural": "Tự nhiên",
-  "notebook.speak": "Đọc to câu này",
+  "notebook.speak": "Bấm để nói câu này",
   "notebook.speak.stop": "Dừng ({n}s)",
   "notebook.speak.scoring": "Đang chấm phát âm…",
   "notebook.speak.result": "Phát âm {n}/100",

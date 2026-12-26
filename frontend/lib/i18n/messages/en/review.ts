@@ -47,7 +47,7 @@ export const review: Record<keyof typeof source, string> = {
   "review.reveal": "Do you remember the meaning? Show it",
   "review.listenExample": "Listen to the example",
   "review.sayToScore": "Say it aloud to score your pronunciation",
-  "review.pressAndSay": "Press and say \"{word}\"",
+  "review.pressAndSay": "Record \"{word}\"",
   "review.stop": "Stop ({n}s)",
   "review.quiet": "The microphone hears almost nothing. Speak louder.",
   "review.scoring": "Scoring your pronunciation...",

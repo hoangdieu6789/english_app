@@ -46,7 +46,7 @@ export const review = {
   "review.reveal": "Bạn nhớ nghĩa từ này chứ? Hiện nghĩa",
   "review.listenExample": "Nghe câu ví dụ",
   "review.sayToScore": "Đọc to để chấm phát âm",
-  "review.pressAndSay": "Nhấn rồi đọc \"{word}\"",
+  "review.pressAndSay": "Bấm để nói \"{word}\"",
   "review.stop": "Dừng ({n}s)",
   "review.quiet": "Micro gần như không thu được tiếng. Nói to hơn.",
   "review.scoring": "Đang chấm phát âm...",

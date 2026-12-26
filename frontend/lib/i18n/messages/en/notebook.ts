@@ -44,7 +44,7 @@ export const notebook = {
   "notebook.check.meaningOk": "Right meaning",
   "notebook.check.grammarOk": "Grammar",
   "notebook.check.natural": "Natural",
-  "notebook.speak": "Read it aloud",
+  "notebook.speak": "Record this sentence",
   "notebook.speak.stop": "Stop ({n}s)",
   "notebook.speak.scoring": "Scoring your pronunciation…",
   "notebook.speak.result": "Pronunciation {n}/100",

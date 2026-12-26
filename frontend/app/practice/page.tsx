@@ -22,11 +22,12 @@ import { Icon, IconTile } from "@/components/icon";
 type RecState = "idle" | "recording" | "processing" | "result" | "error";
 type Mode = "shadowing" | IeltsPart;
 
+// Short tab labels, so all four fit on a 390px phone without a hidden sideways scroll.
 const MODES: { id: Mode; label: MessageKey }[] = [
-  { id: "shadowing", label: "common.task.shadowing" },
-  { id: "part1", label: "common.task.part1" },
-  { id: "part2", label: "common.task.part2" },
-  { id: "part3", label: "common.task.part3" },
+  { id: "shadowing", label: "practice.tab.shadowing" },
+  { id: "part1", label: "practice.tab.part1" },
+  { id: "part2", label: "practice.tab.part2" },
+  { id: "part3", label: "practice.tab.part3" },
 ];
 
 export default function PracticePage() {
@@ -208,7 +209,7 @@ export default function PracticePage() {
                 style={{
                   ...segBtnBase,
                   fontSize: "var(--text-sm)",
-                  padding: "8px 18px",
+                  padding: "8px 14px",
                   minHeight: 44,
                   whiteSpace: "nowrap",
                   background: mode === m.id ? "var(--ds-surface)" : "transparent",
