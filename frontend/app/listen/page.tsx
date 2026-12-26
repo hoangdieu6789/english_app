@@ -22,6 +22,8 @@ import {
 } from "@/lib/listening-api";
 import { fmtTime } from "@/components/listening/lesson-audio";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 
 // Listening library (LISTEN-001): one tab per source. AI: make a lesson (kind, topic, band).
@@ -76,6 +78,7 @@ function Library({ source }: { source: LessonSource }) {
     refetchInterval: (query) => (query.state.data?.lessons.some((l) => l.status === "pending") ? 5000 : false),
   });
   const lessons = q.data?.lessons ?? [];
+  const view = queryView(q);
 
   async function remove(l: LessonSummary) {
     if (!window.confirm(t("listen.confirmDelete", { title: l.title }))) return;
@@ -90,8 +93,12 @@ function Library({ source }: { source: LessonSource }) {
   return (
     <>
       {source === "ai" ? <NewLessonForm canGenerate={q.data?.canGenerate ?? true} /> : <ImportForm source={source} />}
-      {q.isError && <div style={{ color: "var(--ds-danger)" }}>{t("listen.err.load")}</div>}
-      {q.isLoading && (
+      {view.failed && (
+        <div className="ds-card">
+          <ErrorState message={t("listen.err.load")} onRetry={() => void q.refetch()} retrying={view.retrying} />
+        </div>
+      )}
+      {view.loading && (
         <Loading className="ls-grid">
           {[0, 1, 2].map((i) => (
             <SkeletonCard key={i} lines={2} height={150} />

@@ -30,6 +30,9 @@ import { speakEnglish } from "@/lib/text-to-speech";
 import { MAX_ANSWER_SECONDS, formatSecs, useRecorder } from "@/lib/use-recorder";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
+import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
+import { Loading, Skeleton, SkeletonCard } from "@/components/skeleton";
 import { LivePractice } from "@/components/live-practice";
 import { Toggle } from "@/components/live-turn";
 
@@ -255,25 +258,19 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   const busy = phase === "recording" || phase === "processing";
   const info = PART_INFO[part];
   const done = (doneSets.data ?? []).filter((s) => s.attemptCount > 0);
+  const doneView = queryView(doneSets);
 
   if (!set) {
-    return (
-      <div className="ds-card" style={{ padding: 26, textAlign: "center", color: "var(--ds-text-muted)" }}>
-        {next.isError ? (
-          <>
-            <div style={{ color: "var(--ds-danger)", marginBottom: 12 }}>{t("ielts.loadFailed", { error: next.error.message })}</div>
-            <button onClick={() => next.refetch()} className="ds-btn ds-btn-outline ds-btn-sm">
-              <Icon name="refresh" />
-              <span>{t("common.retry")}</span>
-            </button>
-          </>
-        ) : (
-          <span>
-            <Icon name="loading" spin style={{ marginRight: 8 }} />
-            {t("ielts.loadingSet")}
-          </span>
-        )}
+    const nextView = queryView(next);
+    return nextView.failed ? (
+      <div className="ds-card">
+        <ErrorState message={t("ielts.loadFailed")} onRetry={() => void next.refetch()} retrying={nextView.retrying} />
       </div>
+    ) : (
+      // The shape of the question card while a set is found (it can take a few seconds).
+      <Loading label={t("ielts.loadingSet")}>
+        <SkeletonCard lines={4} height={260} />
+      </Loading>
     );
   }
 
@@ -352,8 +349,14 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
               overflowY: "auto",
             }}
           >
-            {doneSets.isLoading ? (
-              <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>
+            {doneView.loading ? (
+              <Loading style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {[0, 1, 2].map((i) => (
+                  <Skeleton key={i} w="100%" h={36} r="var(--ds-radius-md)" />
+                ))}
+              </Loading>
+            ) : doneView.failed ? (
+              <ErrorState compact message={t("ielts.loadFailed")} onRetry={() => void doneSets.refetch()} retrying={doneView.retrying} />
             ) : done.length === 0 ? (
               <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("ielts.noDoneSets")}</div>
             ) : (

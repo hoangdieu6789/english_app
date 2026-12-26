@@ -44,7 +44,7 @@ export const tips: Record<keyof typeof source, string> = {
   "tips.phoneme.hh": "Breathe out a light puff of air from your throat (hat).",
   "tips.finalSound": "This is the last sound of the word: say it clearly, don't drop it.",
   "tips.title": "Pronunciation tips",
-  "tips.intro": "{count} words to fix, weakest first. Tap a word to see the wrong sounds, how to place your tongue and lips, and practise again.",
+  "tips.intro": "{count, plural, one {# word to fix} other {# words to fix}}, weakest first. Tap a word to see the wrong sounds, how to place your tongue and lips, and practise again.",
   "tips.omitted": "skipped",
   "tips.soundsToFix": "sounds to fix: {sounds}",
   "tips.correctSounds": "Correct sounds (coloured by your score):",

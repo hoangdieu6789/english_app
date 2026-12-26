@@ -1,6 +1,6 @@
 // Key prefix: "games.". Placeholders: {n}, {total}, {band}, {word}, {need}.
 export const games = {
-  "games.err.load": "Không tải được danh sách game",
+  "games.err.load": "Không tải được danh sách game. Kiểm tra mạng rồi thử lại.",
   "games.err.deck": "Không tải được bộ từ",
   "games.err.save": "Không lưu được kết quả",
 

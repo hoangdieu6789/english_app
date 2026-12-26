@@ -11,6 +11,8 @@ import { scoreColor } from "@/lib/score-color";
 import { bandColor, formatHalfBand } from "@/lib/band";
 import { IconTile, type IconName, type IconTone } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
+import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 
 // All numbers come from the learner's own attempts (GET /api/progress/summary).
 
@@ -55,7 +57,7 @@ function StatCards({ p }: { p: ProgressSummary }) {
       icon: "streak" as IconName,
       tone: "warning" as IconTone,
       value: String(p.streak),
-      unit: t("progress.stat.days"),
+      unit: t("progress.stat.days", { n: p.streak }),
       note: t("progress.stat.activeDays", { n: p.activeDays }),
     },
     {
@@ -105,14 +107,16 @@ function StatCards({ p }: { p: ProgressSummary }) {
 
 export default function ProgressPage() {
   const { t, locale } = useI18n();
-  const { data: p, isError, error } = useQuery(progressQuery);
+  const progress = useQuery(progressQuery);
+  const p = progress.data;
+  const view = queryView(progress);
 
   if (!p) {
     return (
       <AppShell>
-        {isError ? (
-          <div role="alert" style={{ maxWidth: 1120, margin: "0 auto", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
-            {t("progress.loadFailed", { error: error.message })}
+        {view.failed ? (
+          <div className="ds-card" style={{ maxWidth: 1120, margin: "0 auto" }}>
+            <ErrorState message={t("progress.loadFailed")} onRetry={() => void progress.refetch()} retrying={view.retrying} />
           </div>
         ) : (
           <Loading label={t("progress.loading")} style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>

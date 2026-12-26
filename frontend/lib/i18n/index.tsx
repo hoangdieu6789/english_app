@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { LANGUAGES, DEFAULT_LANG, LANG_COOKIE, isLang, type Lang, type MessageKey } from "./languages";
 import { apiFetch } from "@/lib/http";
 import { getCurrentLang, setCurrentLang } from "./current";
+import { formatMessage, type Params } from "./format";
 
 export { LANGUAGES, DEFAULT_LANG, isLang, type Lang, type MessageKey } from "./languages";
 
@@ -14,15 +15,13 @@ export function getLang(): Lang {
   return isLang(l) ? l : DEFAULT_LANG;
 }
 
-export type Params = Record<string, string | number>;
+export type { Params } from "./format";
 
+/** The message for key in lang, with {name} placeholders and plural blocks filled (lib/i18n/format.ts). */
 export function translate(lang: Lang, key: MessageKey, params?: Params): string {
   const def = LANGUAGES.find((l) => l.code === lang) ?? LANGUAGES[0];
-  let s: string = def.messages[key] ?? LANGUAGES[0].messages[key] ?? key;
-  if (params) {
-    for (const [k, v] of Object.entries(params)) s = s.split(`{${k}}`).join(String(v));
-  }
-  return s;
+  const s: string = def.messages[key] ?? LANGUAGES[0].messages[key] ?? key;
+  return formatMessage(s, params, def.locale);
 }
 
 /** True when key is a message key (for keys built at run time, e.g. "tip.ae"). */

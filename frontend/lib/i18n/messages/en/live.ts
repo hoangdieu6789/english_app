@@ -32,7 +32,7 @@ export const live: Record<keyof typeof source, string> = {
   "live.followupRow": "Follow-up",
   "live.start": "Start live practice",
   "live.stop": "Stop",
-  "live.intro": "{n} questions about {topic}. The examiner asks them one by one; your turn ends when you stop talking.",
+  "live.intro": "{n, plural, one {# question} other {# questions}} about {topic}. The examiner asks them one by one; your turn ends when you stop talking.",
   "live.summaryTitle": "Your answers",
   "live.summaryHint": "Scores come in when the AI has graded each answer. Every answer is also saved in History.",
   "live.again": "Do this set again",

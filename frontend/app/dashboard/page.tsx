@@ -16,6 +16,8 @@ import { formatHalfBand } from "@/lib/band";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { Icon, IconTile, type IconName, type IconTone } from "@/components/icon";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 import { Loading, Skeleton, SkeletonCard } from "@/components/skeleton";
 import { TiltCard } from "@/components/tilt-card";
 import { ParallaxHero } from "@/components/parallax-hero";
@@ -217,21 +219,83 @@ function DashboardSkeleton() {
   );
 }
 
-export default function DashboardPage() {
+/**
+ * The greeting panel with "Start speaking". `done` is null when the summary failed: the panel
+ * still shows (practising works without it), only the count and the ring are left out.
+ */
+function Hero({ done, goal, userId }: { done: number | null; goal: number; userId?: string }) {
   const router = useRouter();
   const { t } = useI18n();
-  const { data: p, isError, error } = useQuery(progressQuery);
+  const left = done === null ? null : goalProgress(done, goal).left;
+  return (
+    <ParallaxHero aria-label={t("dashboard.hero.today")}>
+      <div className="dash-hero-text">
+        <div className="ds-eyebrow" style={{ color: "var(--ds-hero-text-muted)" }}>{t(greeting(new Date().getHours()))}</div>
+        <h2 className="dash-hero-title">{left === 0 ? t("dashboard.hero.goalReached") : t("dashboard.hero.ready")}</h2>
+      </div>
+      <div className="dash-hero-cta">
+        {done !== null && left !== null && (
+          <p style={{ margin: "0 0 16px", fontSize: "var(--text-sm)", color: "var(--ds-hero-text-muted)", lineHeight: 1.5 }}>
+            {left === 0 ? (
+              <>
+                {t("dashboard.hero.doneBefore")}
+                <b style={{ color: "var(--ds-hero-text)" }}>{t("dashboard.hero.doneCount", { n: done })}</b>
+                {t("dashboard.hero.doneAfter")}
+              </>
+            ) : (
+              <>
+                {t("dashboard.hero.leftBefore")}
+                <b style={{ color: "var(--ds-hero-text)" }}>{t("dashboard.hero.leftCount", { n: left })}</b>
+                {t("dashboard.hero.leftAfter", { goal })}
+              </>
+            )}
+          </p>
+        )}
+        <button onClick={() => router.push("/practice")} className="ds-btn">
+          <Icon name="record" />
+          <span>{t("dashboard.hero.start")}</span>
+        </button>
+      </div>
+      {done !== null && (
+        <div className="dash-hero-ring">
+          <GoalRing3D done={done} goal={goal} label={t("dashboard.hero.today")} ariaLabel={t("dashboard.hero.ringLabel", { done, goal })} userId={userId} />
+        </div>
+      )}
+    </ParallaxHero>
+  );
+}
+
+export default function DashboardPage() {
+  const { t } = useI18n();
+  const progress = useQuery(progressQuery);
+  const p = progress.data;
   const review = useQuery(reviewQuery);
   const me = useQuery(meQuery);
   const week = useQuery(weekCompareQuery);
   const goal = dailyGoalOf(me.data?.dailyGoal);
+  const progressView = queryView(progress);
+  const weekView = queryView(week);
 
   if (!p) {
     return (
       <AppShell>
-        {isError ? (
-          <div role="alert" style={{ maxWidth: 1120, margin: "0 auto", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
-            {t("dashboard.loadFailed", { error: error.message })}
+        {progressView.failed ? (
+          // The summary failed: keep the hero and "Start speaking", explain in place of the stats.
+          // `failed` stays true while "Try again" runs, so the hero and the focused button stay.
+          <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+            <Hero done={null} goal={goal} userId={me.data?.id} />
+            <div className="ds-card">
+              <ErrorState
+                message={t("dashboard.loadFailed")}
+                onRetry={() => {
+                  void progress.refetch();
+                  // The other home cards most likely failed with it: fetch them again too.
+                  if (queryView(review).failed) void review.refetch();
+                  if (weekView.failed) void week.refetch();
+                }}
+                retrying={progressView.retrying}
+              />
+            </div>
           </div>
         ) : (
           <DashboardSkeleton />
@@ -241,45 +305,11 @@ export default function DashboardPage() {
   }
 
   const done = p.attemptsToday;
-  const { left } = goalProgress(done, goal);
 
   return (
     <AppShell>
       <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
-        <ParallaxHero aria-label={t("dashboard.hero.today")}>
-          <div className="dash-hero-text">
-            <div className="ds-eyebrow" style={{ color: "var(--ds-hero-text-muted)" }}>{t(greeting(new Date().getHours()))}</div>
-            <h2 className="dash-hero-title">{left === 0 ? t("dashboard.hero.goalReached") : t("dashboard.hero.ready")}</h2>
-          </div>
-          <div className="dash-hero-cta">
-            <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-hero-text-muted)", lineHeight: 1.5 }}>
-              {left === 0 ? (
-                <>
-                  {t("dashboard.hero.doneBefore")}
-                  <b style={{ color: "var(--ds-hero-text)" }}>{t("dashboard.hero.doneCount", { n: done })}</b>
-                  {t("dashboard.hero.doneAfter")}
-                </>
-              ) : (
-                <>
-                  {t("dashboard.hero.leftBefore")}
-                  <b style={{ color: "var(--ds-hero-text)" }}>{t("dashboard.hero.leftCount", { n: left })}</b>
-                  {t("dashboard.hero.leftAfter", { goal })}
-                </>
-              )}
-            </p>
-            <button
-              onClick={() => router.push("/practice")}
-              className="ds-btn"
-              style={{ marginTop: 16 }}
-            >
-              <Icon name="record" />
-              <span>{t("dashboard.hero.start")}</span>
-            </button>
-          </div>
-          <div className="dash-hero-ring">
-            <GoalRing3D done={done} goal={goal} label={t("dashboard.hero.today")} ariaLabel={t("dashboard.hero.ringLabel", { done, goal })} userId={me.data?.id} />
-          </div>
-        </ParallaxHero>
+        <Hero done={done} goal={goal} userId={me.data?.id} />
 
         <div className="dash-stats">
           <StatTile
@@ -306,7 +336,15 @@ export default function DashboardPage() {
           />
         </div>
 
-        {week.data ? <WeekCard w={week.data} /> : week.isLoading ? <Loading><SkeletonCard lines={3} height={190} /></Loading> : null}
+        {week.data ? (
+          <WeekCard w={week.data} />
+        ) : weekView.failed ? (
+          <div className="ds-card">
+            <ErrorState compact message={t("dashboard.week.loadFailed")} onRetry={() => void week.refetch()} retrying={weekView.retrying} />
+          </div>
+        ) : weekView.loading ? (
+          <Loading><SkeletonCard lines={3} height={190} /></Loading>
+        ) : null}
 
         <div className="dash-cards">
           <TiltCard as="section" className="ds-section" aria-labelledby="dash-weak-title" style={{ gap: 6 }}>

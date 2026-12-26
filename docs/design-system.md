@@ -105,6 +105,17 @@ right, 44px tall) are the one card-heading style. `.ds-sub-title` labels a group
 - **Empty states** (`components/empty-state.tsx`): an icon (the bolt by default, or an `IconTile`),
   a short title, one friendly line that says what will fill this place, and at most one action
   (an outline button when the page already has a primary button). A joke may sit in `eyebrow`.
+- **Error states** (`components/error-state.tsx`): when a page's data request fails, show
+  `ErrorState` (danger icon tile, a short title, one plain line, a "Try again" outline button that
+  calls `refetch`) instead of a red text line. The text is `role="alert"`; the button keeps focus
+  and shows a spinner while it retries. Never show raw backend messages. Keep what still works
+  visible (Home keeps the hero and "Start speaking" when the summary fails). Data from an earlier
+  success wins over a failed refetch. Queries retry once, never on a 4xx other than 408/429
+  (`lib/react-query-provider.tsx`). Decide with `queryView(q)` (`lib/query-state.ts`): `failed`
+  stays true while "Try again" runs (React Query v5 puts a never-loaded query back to `pending`,
+  so `isError` would unmount the error state and drop focus); `loading` is for the skeleton.
+  After a successful retry focus moves to the new content's container. A 4xx on a detail page
+  (deleted or bad id) is "not found" with no retry button.
 - Small icon buttons inside cards: `.ds-icon-btn` (44px). "Back to ..." links: `.ds-back` (icon and
   text on one line, 44px tall).
 
