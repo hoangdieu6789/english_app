@@ -3,7 +3,7 @@ export const notebook = {
   "notebook.tab.due": "Due today",
   "notebook.tab.all": "Notebook",
   "notebook.tabs": "Review and notebook",
-  "notebook.count": "{n} entries",
+  "notebook.count": "{n, plural, one {# entry} other {# entries}}",
   "notebook.add.label": "Add a word or phrase",
   "notebook.add.placeholder": "For example: switch off, work-life balance…",
   "notebook.add.button": "Save",

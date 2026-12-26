@@ -55,7 +55,7 @@ function StatCards({ p }: { p: ProgressSummary }) {
       icon: "streak" as IconName,
       tone: "warning" as IconTone,
       value: String(p.streak),
-      unit: t("progress.stat.days"),
+      unit: t("progress.stat.days", { n: p.streak }),
       note: t("progress.stat.activeDays", { n: p.activeDays }),
     },
     {

@@ -9,7 +9,7 @@ export const sounds: Record<keyof typeof source, string> = {
   "sounds.search": "Find a sound or a word",
   "sounds.searchHint": "For example: θ, th, think",
   "sounds.noMatch": "No sound found for \"{q}\".",
-  "sounds.count": "{n} sounds",
+  "sounds.count": "{n, plural, one {# sound} other {# sounds}}",
   "sounds.group.vowel": "Vowels",
   "sounds.group.diphthong": "Diphthongs",
   "sounds.group.stop": "Stops",

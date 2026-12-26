@@ -16,9 +16,9 @@ export const mockTest: Record<keyof typeof source, string> = {
   "mock.intro.title": "Before you start",
   "mock.intro.lead":
     "All three parts in a row, like the real test: about 11–14 minutes. The examiner reads each question and you answer one question at a time. At the end you get an estimated band for each criterion and each part.",
-  "mock.intro.part1": "{n} short questions about you ({topics}).",
+  "mock.intro.part1": "{n, plural, one {# short question} other {# short questions}} about you ({topics}).",
   "mock.intro.part2": "One cue card ({topic}): 1 minute to prepare and take notes, then speak for 1–2 minutes.",
-  "mock.intro.part3": "{n} discussion questions linked to the Part 2 topic.",
+  "mock.intro.part3": "{n, plural, one {# discussion question} other {# discussion questions}} linked to the Part 2 topic.",
   "mock.intro.noteRecord":
     "Each Part 1 and Part 3 answer records up to {s} seconds. The Part 2 talk is one recording; it is then cut at pauses into pieces of up to {s} seconds for scoring, and the scores are combined.",
   "mock.intro.noteHistory": "Every answer is saved in History. AI follow-up questions are only asked in live mode, when you turn them on.",
@@ -64,7 +64,7 @@ export const mockTest: Record<keyof typeof source, string> = {
   "mock.report.title": "Mock test result",
   "mock.report.overall": "Estimated band",
   "mock.report.basis":
-    "From {n} scored answers (of {total} questions). Each criterion band below is rounded like IELTS (.25 up to .5, .75 up to the next band); the estimated band is the mean of these four bands, rounded the same way.",
+    "From {n, plural, one {# scored answer} other {# scored answers}} (of {total} questions). Each criterion band below is rounded like IELTS (.25 up to .5, .75 up to the next band); the estimated band is the mean of these four bands, rounded the same way.",
   "mock.report.noBand": "No answer was scored, so there is no band.",
   "mock.report.waiting": "Waiting for the scores. The band will show here.",
   "mock.report.grading": "Still being scored: {n}. This page updates by itself.",

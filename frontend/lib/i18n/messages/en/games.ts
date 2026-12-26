@@ -16,8 +16,8 @@ export const games: Record<keyof typeof source, string> = {
   "games.deck.bandHint": "Common words (NGSL/NAWL) at this band, in a random order.",
 
   "games.hud.score": "Score",
-  "games.hud.hearts": "{n} lives left",
-  "games.hud.time": "{n} seconds left",
+  "games.hud.hearts": "{n, plural, one {# life left} other {# lives left}}",
+  "games.hud.time": "{n, plural, one {# second left} other {# seconds left}}",
   "games.soundOn": "Read words aloud",
   "games.soundOff": "Stop reading words aloud",
   "games.pause": "Pause (P)",
@@ -36,7 +36,7 @@ export const games: Record<keyof typeof source, string> = {
   "games.end.correct": "{n}/{total} right",
   "games.end.best": "Best {n}",
   "games.end.newBest": "New best!",
-  "games.end.learn": "{n} words to learn",
+  "games.end.learn": "{n, plural, one {# word to learn} other {# words to learn}}",
   "games.end.reviewNote": "Words that are in Review come up for review now.",
   "games.end.perfect": "No mistakes. Great!",
   "games.end.great": "Brilliant!",
@@ -53,7 +53,7 @@ export const games: Record<keyof typeof source, string> = {
   "games.skill.speed": "Speed",
 
   "games.hub.title": "Pick a game",
-  "games.hub.subtitle": "Every game uses your words ({n} words) or a band list.",
+  "games.hub.subtitle": "Every game uses your words ({n, plural, one {# word} other {# words}}) or a band list.",
   "games.hub.subtitleNoCount": "Every game uses your words or a band list.",
   "games.hub.levelTitle": "Wizard Tower floor",
   "games.hub.levelBand": "Words on this floor are about band {band}",
@@ -62,7 +62,7 @@ export const games: Record<keyof typeof source, string> = {
   "games.hub.climbOn": "Keep climbing",
   "games.hub.openTower": "Go to the tower",
   "games.hub.levelUnknown": "Couldn't load your floor",
-  "games.hub.plays": "{n} plays",
+  "games.hub.plays": "{n, plural, one {# play} other {# plays}}",
 
   "games.climb.name": "Wizard Tower",
   "games.climb.desc": "Pick the right meaning to climb the tower; it follows your level, {levels} floors.",
@@ -72,7 +72,7 @@ export const games: Record<keyof typeof source, string> = {
   "games.climb.level": "Floor {n}/{total}",
   "games.climb.levelShort": "Floor {n}",
   "games.climb.band": "≈ band {band}",
-  "games.climb.placing": "Placing you: {n} questions left",
+  "games.climb.placing": "Placing you: {n, plural, one {# question left} other {# questions left}}",
   "games.climb.streak": "{n}/{need} right in a row to climb a floor",
   "games.climb.options": "Meanings to pick from",
 
