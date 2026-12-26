@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
 import { playTts, saveToNotebook, type Lesson } from "@/lib/listening-api";
@@ -141,8 +142,8 @@ export function SaveBar({ pick, lessonId, onClose }: { pick: Pick; lessonId: str
       const r = await saveToNotebook(text, pick.context, lessonId);
       setMsg(r.lookedUp ? t("listen.save.saved", { word: r.card.word, meaning: r.card.meaning }) : t("listen.save.savedNoMeaning", { word: r.card.word }));
       setState("done");
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
-      void qc.invalidateQueries({ queryKey: ["review"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
+      void qc.invalidateQueries({ queryKey: queryKeys.review() });
     } catch (e) {
       setMsg(e instanceof Error ? e.message : t("notebook.err.save"));
       setState("error");

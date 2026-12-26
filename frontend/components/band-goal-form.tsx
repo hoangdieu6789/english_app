@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
 import { BAND_OPTIONS, saveGoals, type Goals } from "@/lib/review-api";
 
@@ -26,7 +27,7 @@ export function BandGoalForm({ goals, onSaved, compact }: { goals?: Goals; onSav
     try {
       const g = await saveGoals(self ? Number(self) : null, target ? Number(target) : null);
       queryClient.setQueryData(["goals"], g);
-      queryClient.invalidateQueries({ queryKey: ["me"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.me() });
       onSaved?.(g);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("progress.form.saveFailed"));

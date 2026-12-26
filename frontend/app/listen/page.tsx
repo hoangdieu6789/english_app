@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
@@ -80,7 +81,7 @@ function Library({ source }: { source: LessonSource }) {
     if (!window.confirm(t("listen.confirmDelete", { title: l.title }))) return;
     try {
       await deleteLesson(l.id);
-      void qc.invalidateQueries({ queryKey: ["lessons", source] });
+      void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource(source) });
     } catch (e) {
       window.alert(e instanceof Error ? e.message : t("listen.err.delete"));
     }
@@ -174,7 +175,7 @@ function NewLessonForm({ canGenerate }: { canGenerate: boolean }) {
     try {
       await generateLesson(kind, topic, myBand);
       setTopic("");
-      void qc.invalidateQueries({ queryKey: ["lessons", "ai"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource("ai") });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("listen.err.generate"));
     } finally {
@@ -252,7 +253,7 @@ function ImportForm({ source }: { source: "voa" | "mine" }) {
       await importLesson(f);
       setF(EMPTY(source));
       setOpen(false);
-      void qc.invalidateQueries({ queryKey: ["lessons", source] });
+      void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource(source) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("listen.err.import"));
     } finally {

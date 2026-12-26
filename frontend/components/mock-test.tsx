@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
 import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
@@ -153,7 +154,7 @@ export function MockTest() {
   const queryClient = useQueryClient();
   const [round, setRound] = useState(0);
   const planQuery = useQuery({
-    queryKey: ["mock-test-plan", round],
+    queryKey: queryKeys.mockTestPlan(round),
     queryFn: loadPlan,
     staleTime: Infinity,
     gcTime: 0,
@@ -286,7 +287,7 @@ export function MockTest() {
   const pending = answers.flatMap((a) => (a?.status === "sent" ? a.pieces.flatMap((p) => (isPending(p) ? [{ id: p.attempt.id, at: p.at, last: p.attempt }] : [])) : []));
   useQueries({
     queries: pending.map(({ id, at, last }) => ({
-      queryKey: ["mock-attempt", id],
+      queryKey: queryKeys.mockAttempt(id),
       queryFn: async () => {
         const expired = Date.now() - at > POLL_LIMIT_MS;
         let attempt: PronunciationAttempt;
@@ -305,7 +306,7 @@ export function MockTest() {
                 : ans,
             ),
           );
-          if (!stale) queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
+          if (!stale) queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary() });
         }
         return attempt;
       },
@@ -598,9 +599,9 @@ export function MockTest() {
         }
       }),
     );
-    queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
-    queryClient.invalidateQueries({ queryKey: ["review"] }); // new weak words
-    queryClient.invalidateQueries({ queryKey: ["ielts-sets"] });
+    queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary() });
+    queryClient.invalidateQueries({ queryKey: queryKeys.review() }); // new weak words
+    queryClient.invalidateQueries({ queryKey: queryKeys.ieltsSets() });
     return done[0] ?? null;
   }
 

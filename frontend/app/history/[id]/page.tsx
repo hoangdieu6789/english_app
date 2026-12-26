@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { ImprovedAnswerBox, SampleAnswerBox } from "@/components/answer-coach";
 import { PhrasingMarks } from "@/components/phrasing-marks";
@@ -23,7 +24,7 @@ export default function AttemptPage() {
   const { t, locale } = useI18n();
   const { id } = useParams<{ id: string }>();
   const q = useQuery({
-    queryKey: ["attempt", id],
+    queryKey: queryKeys.attempt(id),
     queryFn: () => fetchPronunciationAttempt(id),
     refetchInterval: (s) => (s.state.data?.gradingStatus === "pending" ? 3000 : false),
   });

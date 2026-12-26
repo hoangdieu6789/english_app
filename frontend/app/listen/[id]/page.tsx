@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
@@ -18,7 +19,7 @@ import { Dictation } from "@/components/listening/dictation";
 export default function LessonPage() {
   const { t } = useI18n();
   const params = useParams<{ id: string }>();
-  const q = useQuery({ queryKey: ["lesson", params.id], queryFn: () => fetchLesson(params.id) });
+  const q = useQuery({ queryKey: queryKeys.lesson(params.id), queryFn: () => fetchLesson(params.id) });
   return (
     <AppShell width={860}>
       <div className="fade" style={{ maxWidth: 860, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>

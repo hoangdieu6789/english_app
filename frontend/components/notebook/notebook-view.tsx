@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
 import { useRecorder } from "@/lib/use-recorder";
@@ -58,8 +59,8 @@ export function NotebookView() {
       setAdd("");
       setOpen(r.card.id);
       setAddMsg(r.lookedUp ? t("listen.save.saved", { word: r.card.word, meaning: r.card.meaning }) : t("listen.save.savedNoMeaning", { word: r.card.word }));
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
-      void qc.invalidateQueries({ queryKey: ["review"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
+      void qc.invalidateQueries({ queryKey: queryKeys.review() });
     } catch (err) {
       setAddMsg(err instanceof Error ? err.message : t("notebook.err.save"));
     } finally {
@@ -129,7 +130,7 @@ function NotebookItem({ card, open, onToggle, passScore }: { card: NotebookCard;
     setBusy(true);
     try {
       await saveToNotebook(card.word, card.context, card.lessonId);
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
     } finally {
       setBusy(false);
     }
@@ -138,8 +139,8 @@ function NotebookItem({ card, open, onToggle, passScore }: { card: NotebookCard;
   async function remove() {
     if (!window.confirm(t("notebook.confirmRemove", { word: card.word }))) return;
     await removeReviewWord(card.id);
-    void qc.invalidateQueries({ queryKey: ["notebook"] });
-    void qc.invalidateQueries({ queryKey: ["review"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
+    void qc.invalidateQueries({ queryKey: queryKeys.review() });
   }
 
   return (
@@ -241,7 +242,7 @@ function SentencePractice({ card, passScore }: { card: NotebookCard; passScore: 
       const s = await gradeSentence(card.id, text);
       setLast(s);
       if (s.accepted) setText("");
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("notebook.err.grade"));
     } finally {

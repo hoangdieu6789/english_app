@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { EmptyState } from "@/components/empty-state";
 import { Loading, SkeletonRows } from "@/components/skeleton";
@@ -37,7 +38,7 @@ export default function HistoryPage() {
   const { t, locale } = useI18n();
   const [type, setType] = useState("");
   const q = useInfiniteQuery({
-    queryKey: ["history", type],
+    queryKey: queryKeys.history(type),
     queryFn: ({ pageParam }) => fetchHistory(type, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.next ?? undefined,

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { Waveform } from "@/components/charts/waveform";
 import { ImprovedAnswerBox, SampleAnswerBox } from "@/components/answer-coach";
 import { PhrasingMarks } from "@/components/phrasing-marks";
@@ -44,7 +45,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   const [picked, setPicked] = useState<QuestionSet | null>(null); // a done set chosen to redo
   const [showDone, setShowDone] = useState(false);
   const next = useQuery({
-    queryKey: ["ielts-next", part, request],
+    queryKey: queryKeys.ieltsNext(part, request),
     queryFn: () => fetchNextQuestionSet(part, request.exclude),
     staleTime: Infinity,
     gcTime: 0,
@@ -52,7 +53,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
     retry: 1,
   });
   const doneSets = useQuery({
-    queryKey: ["ielts-sets", part],
+    queryKey: queryKeys.ieltsSetsByPart(part),
     queryFn: () => listQuestionSets(part),
     enabled: showDone,
   });
@@ -143,9 +144,9 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
       const attempt = await submitPronunciationAttempt(wav, "", { type: part, prompt: taskPrompt, questionSetId: set?.id });
       setResult(attempt);
       setPhase("result");
-      queryClient.invalidateQueries({ queryKey: ["ielts-sets", part] });
-      queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
-      queryClient.invalidateQueries({ queryKey: ["review"] }); // new weak words
+      queryClient.invalidateQueries({ queryKey: queryKeys.ieltsSetsByPart(part) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.review() }); // new weak words
       // The AI grades FC/LR/GRA in the background: keep the timer running until it is done.
       if (attempt.gradingStatus !== "pending") stopWaitTimer();
     } catch (err) {
@@ -162,13 +163,13 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
 
   // Poll the attempt while the AI is still grading; the panel fills in when it is done.
   const graded = useQuery({
-    queryKey: ["attempt", result?.id],
+    queryKey: queryKeys.attempt(result?.id),
     queryFn: async () => {
       const a = await fetchPronunciationAttempt(result!.id);
       if (a.gradingStatus !== "pending") {
         stopWaitTimer();
-        queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
-        queryClient.invalidateQueries({ queryKey: ["ielts-sets", part] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary() });
+        queryClient.invalidateQueries({ queryKey: queryKeys.ieltsSetsByPart(part) });
       }
       return a;
     },

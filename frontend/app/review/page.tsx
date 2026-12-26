@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { BoltMark } from "@/components/brand";
@@ -159,7 +160,7 @@ function DueReview() {
   function next() {
     resetCard();
     setDone((n) => n + 1);
-    queryClient.invalidateQueries({ queryKey: ["review"] });
+    queryClient.invalidateQueries({ queryKey: queryKeys.review() });
   }
 
   async function rate(q: 1 | 3 | 4 | 5) {
@@ -177,8 +178,8 @@ function DueReview() {
     try {
       await removeReviewWord(current.id);
       resetCard();
-      queryClient.invalidateQueries({ queryKey: ["review"] });
-      queryClient.invalidateQueries({ queryKey: ["goals"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.review() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.goals() });
     } catch (err) {
       fail(err instanceof Error ? err.message : t("review.err.removeShort"));
     }
@@ -190,8 +191,8 @@ function DueReview() {
     try {
       const added = await addNewWords(NEW_WORDS_PER_BATCH);
       setAddMsg(t("review.added", { n: added.length, words: added.map((w) => w.word).join(", ") }));
-      queryClient.invalidateQueries({ queryKey: ["review"] });
-      queryClient.invalidateQueries({ queryKey: ["goals"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.review() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.goals() });
     } catch (err) {
       setAddMsg(err instanceof Error ? err.message : t("review.err.addWordsShort"));
     } finally {

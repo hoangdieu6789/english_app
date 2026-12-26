@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { ChunkedText } from "@/components/chunked-text";
 import { Waveform } from "@/components/charts/waveform";
@@ -151,8 +152,8 @@ export default function PracticePage() {
       keepRecording({ blob: wavBlob, text: gradedText });
       setResult(attempt);
       setRec("result");
-      queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
-      queryClient.invalidateQueries({ queryKey: ["review"] }); // new weak words
+      queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.review() }); // new weak words
     } catch (err) {
       setError(err instanceof Error ? err.message : t("common.scoringFailed"));
       setRec("error");
