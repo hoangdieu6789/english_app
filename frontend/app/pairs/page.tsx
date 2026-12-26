@@ -13,9 +13,11 @@ import { scoreWord, type PhonemeScore } from "@/lib/pronunciation-api";
 import { scoreColor } from "@/lib/score-color";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { useRecorder } from "@/lib/use-recorder";
+import { useTabs } from "@/lib/use-tabs";
 
 const WIDTH = 940;
 const ROUNDS = 10;
+const PAIR_MODES = ["listen", "say"] as const;
 const MAX_WORD_SECONDS = 5;
 const GOOD = 85; // same bands as lib/score-color.ts
 const OK = 70;
@@ -433,6 +435,9 @@ export default function PairsPage() {
     setPicked(id);
     drillRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  // Manual activation: a new mode starts the drill over (its rounds are lost), so the arrows only
+  // move the focus; Enter / Space switches.
+  const modeTabs = useTabs({ tabs: PAIR_MODES, selected: mode, onSelect: setMode, label: t("pairs.modes"), activation: "manual" });
 
   const tabStyle = (on: boolean): React.CSSProperties => ({
     border: "none",
@@ -470,16 +475,18 @@ export default function PairsPage() {
             </div>
           </div>
           <div style={{ display: "flex", minWidth: 0 }}>
-            <div role="tablist" className="ds-tabs" style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
-              {(["listen", "say"] as const).map((m) => (
-                <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} style={tabStyle(mode === m)}>
+            <div {...modeTabs.listProps} className="ds-tabs" style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
+              {PAIR_MODES.map((m) => (
+                <button key={m} {...modeTabs.tabProps(m)} onClick={() => setMode(m)} style={tabStyle(mode === m)}>
                   {t(`pairs.mode.${m}`)}
                 </button>
               ))}
             </div>
           </div>
           {/* key: a new contrast or mode starts a fresh drill */}
-          {mode === "listen" ? <ListenDrill key={`l-${contrast.id}`} contrast={contrast} /> : <SayDrill key={`s-${contrast.id}`} contrast={contrast} />}
+          <div {...modeTabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {mode === "listen" ? <ListenDrill key={`l-${contrast.id}`} contrast={contrast} /> : <SayDrill key={`s-${contrast.id}`} contrast={contrast} />}
+          </div>
         </section>
 
         <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>

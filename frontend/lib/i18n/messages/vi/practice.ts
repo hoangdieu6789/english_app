@@ -7,6 +7,7 @@ export const practice = {
   "practice.generating": "Đang tạo câu mới...",
   "practice.listenThenRead": "Nghe rồi đọc to câu sau",
   "practice.tapToSpeak": "Bấm để nói",
+  "practice.tabs": "Kiểu luyện",
   "practice.tab.shadowing": "Shadowing",
   "practice.tab.part1": "Part 1",
   "practice.tab.part2": "Part 2",

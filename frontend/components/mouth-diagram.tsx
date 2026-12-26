@@ -1,11 +1,12 @@
 "use client";
 
-import { Component, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
+import { Component, useEffect, useId, useMemo, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
 import type { Mouth3DProps } from "@/components/mouth-3d";
 import { RadioButtons } from "@/components/radio-buttons";
 import { Loading, Skeleton } from "@/components/skeleton";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useTabs, type TabsApi } from "@/lib/use-tabs";
 import { blendPose, cycleBlend, frontGeometry, poseOf, shapeFacts, sideGeometry, type MouthSound, type Pose, type Shape } from "@/lib/mouth-shapes";
 
 // Schematic mouth pictures drawn from lib/mouth-shapes.ts (no hand-drawn picture per sound):
@@ -262,18 +263,11 @@ function Mouth3DSlot({ pose, shape, description, reduced, fallback }: { pose: Po
 
 type PictureKind = "2d" | "3d";
 
-/** 2D pictures (default) or the 3D model: a two-tab switch (arrow keys move between the tabs). */
-function ViewTabs({ kind, onChange, panelId }: { kind: PictureKind; onChange: (k: PictureKind) => void; panelId: string }) {
+const KINDS: readonly PictureKind[] = ["2d", "3d"];
+
+/** 2D pictures (default) or the 3D model: a two-tab switch (lib/use-tabs.ts: arrow keys, Home / End). */
+function ViewTabs({ kind, onChange, tabs }: { kind: PictureKind; onChange: (k: PictureKind) => void; tabs: TabsApi<PictureKind> }) {
   const { t } = useI18n();
-  const refs = useRef<Record<PictureKind, HTMLButtonElement | null>>({ "2d": null, "3d": null });
-  const kinds: PictureKind[] = ["2d", "3d"];
-  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
-    e.preventDefault();
-    const next: PictureKind = e.key === "Home" ? "2d" : e.key === "End" ? "3d" : kind === "2d" ? "3d" : "2d";
-    onChange(next);
-    refs.current[next]?.focus();
-  }
   const tab = (on: boolean): React.CSSProperties => ({
     border: "none",
     cursor: "pointer",
@@ -289,22 +283,9 @@ function ViewTabs({ kind, onChange, panelId }: { kind: PictureKind; onChange: (k
     boxShadow: on ? "var(--ds-shadow-xs)" : "none",
   });
   return (
-    <div role="tablist" aria-label={t("sounds.view.tabs")} className="ds-tabs" onKeyDown={onKeyDown} style={{ display: "inline-flex", alignSelf: "flex-start", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
-      {kinds.map((k) => (
-        <button
-          key={k}
-          ref={(el) => {
-            refs.current[k] = el;
-          }}
-          type="button"
-          role="tab"
-          id={`${panelId}-${k}`}
-          aria-selected={kind === k}
-          aria-controls={panelId}
-          tabIndex={kind === k ? 0 : -1}
-          onClick={() => onChange(k)}
-          style={tab(kind === k)}
-        >
+    <div {...tabs.listProps} className="ds-tabs" style={{ display: "inline-flex", alignSelf: "flex-start", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
+      {KINDS.map((k) => (
+        <button key={k} {...tabs.tabProps(k)} onClick={() => onChange(k)} style={tab(kind === k)}>
           {t(k === "2d" ? "sounds.view.2d" : "sounds.view.3d")}
         </button>
       ))}
@@ -331,7 +312,7 @@ export function MouthDiagram({ sound }: { sound: MouthSound }) {
   const [blend, setBlend] = useState(0);
   const [kind, setKind] = useState<PictureKind>("2d");
   const [pick, setPick] = useState<0 | 1>(0);
-  const panelId = "mouth-view-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const viewTabs = useTabs({ tabs: KINDS, selected: kind, onSelect: setKind, label: t("sounds.view.tabs") });
 
   useEffect(() => {
     if (!b || reduced || !playing) return;
@@ -384,7 +365,7 @@ export function MouthDiagram({ sound }: { sound: MouthSound }) {
   const three = kind === "3d";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <ViewTabs kind={kind} onChange={setKind} panelId={panelId} />
+      <ViewTabs kind={kind} onChange={setKind} tabs={viewTabs} />
       {b && (
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
           <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", flex: "1 1 220px" }}>{t("sounds.moves")}</p>
@@ -410,7 +391,7 @@ export function MouthDiagram({ sound }: { sound: MouthSound }) {
           })}
         </ol>
       )}
-      <div role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${kind}`}>
+      <div {...viewTabs.panelProps}>
         {three ? <Mouth3DSlot pose={pose} shape={shown} description={b && !reduced ? `${steps[0]}: ${startWords}. ${steps[1]}: ${endWords}` : shownWords} reduced={reduced} fallback={pictures} /> : pictures}
       </div>
       <Legend shape={a} />

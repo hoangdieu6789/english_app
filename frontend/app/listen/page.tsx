@@ -7,6 +7,7 @@ import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
+import { useTabs } from "@/lib/use-tabs";
 import { goalsQuery } from "@/lib/review-api";
 import {
   AI_KINDS,
@@ -46,21 +47,23 @@ export default function ListenPage() {
     setTab(s);
     localStorage.setItem(TAB_KEY, s);
   }
+  // Automatic activation: a source tab only swaps the list (cached per source).
+  const tabs = useTabs({ tabs: SOURCES, selected: tab, onSelect: pick, label: t("listen.tabs") });
 
   return (
     <AppShell width={980}>
       <div className="fade" style={{ maxWidth: 980, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
-          <div role="tablist" aria-label={t("listen.tabs")} className="ls-seg">
+          <div {...tabs.listProps} className="ls-seg">
             {SOURCES.map((s) => (
-              <button key={s} type="button" role="tab" id={`tab-${s}`} aria-controls="lesson-panel" aria-selected={tab === s} onClick={() => pick(s)}>
+              <button key={s} {...tabs.tabProps(s)} onClick={() => pick(s)}>
                 <Icon name={s === "ai" ? "ai" : s === "voa" ? "headphones" : "upload"} size="sm" />
                 {t(`listen.tab.${s}`)}
               </button>
             ))}
           </div>
         </div>
-        <div id="lesson-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        <div {...tabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <p style={{ margin: 0, color: "var(--ds-text-muted)", textAlign: "center" }}>{t(`listen.tabHint.${tab}`)}</p>
           <Library key={tab} source={tab} />
         </div>

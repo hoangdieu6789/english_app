@@ -11,6 +11,7 @@ export const pairs = {
   "pairs.yourScore": "Điểm âm {sound} của bạn: {score}/100",
   "pairs.examples": "{n} cặp, ví dụ: {example}",
   "pairs.selected": "Đang luyện",
+  "pairs.modes": "Cách luyện",
   "pairs.mode.listen": "Nghe và chọn",
   "pairs.mode.say": "Nói thử",
   "pairs.listen.intro": "Nghe một từ rồi chọn từ bạn nghe được. {n} lượt.",

@@ -8,6 +8,7 @@ export const practice: Record<keyof typeof source, string> = {
   "practice.generating": "Making a new sentence...",
   "practice.listenThenRead": "Listen, then read this sentence aloud",
   "practice.tapToSpeak": "Record",
+  "practice.tabs": "Practice type",
   "practice.tab.shadowing": "Shadowing",
   "practice.tab.part1": "Part 1",
   "practice.tab.part2": "Part 2",
