@@ -360,6 +360,14 @@ function DueReview() {
               {phase === "recording" && recorder.quiet && (
                 <div style={{ textAlign: "center", fontSize: "var(--text-sm)", color: "var(--ds-warning)" }}>{t("review.quiet")}</div>
               )}
+              {/* Always mounted, so screen readers hear "Scoring…" and then the score. */}
+              <div className="ds-sr-only" aria-live="polite" aria-atomic="true">
+                {phase === "scoring"
+                  ? t("review.scoring")
+                  : phase === "result" && result
+                    ? `${t("review.srScore", { score: Math.round(result.score) })}${isVocab ? "" : ` ${result.passed ? t("review.srPassed") : t("review.srNotPassed")}`}`
+                    : ""}
+              </div>
               {phase === "scoring" && (
                 <div style={{ textAlign: "center", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
                   <Icon name="loading" spin style={{ marginRight: 6 }} />
@@ -384,10 +392,14 @@ function DueReview() {
                       {result.phonemes.map((p, i) => (
                         <span
                           key={i}
-                          title={`${Math.round(p.score)}/100`}
-                          style={{ padding: "3px 8px", borderRadius: 8, background: "var(--ds-surface-subtle)", color: scoreColor(p.score), fontWeight: 600, fontSize: "var(--text-sm)" }}
+                          style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: "3px 8px", borderRadius: 8, background: "var(--ds-surface-subtle)", color: scoreColor(p.score), fontWeight: 600, fontSize: "var(--text-sm)" }}
                         >
                           {phonemeToIpa(p.phoneme)}
+                          {/* The score as text, not only a tooltip. */}
+                          <span style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+                            {Math.round(p.score)}
+                            <span className="ds-sr-only">/100</span>
+                          </span>
                         </span>
                       ))}
                     </div>
