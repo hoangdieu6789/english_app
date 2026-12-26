@@ -23,7 +23,7 @@ export const mockTest = {
   "mock.intro.noteHistory": "Mỗi câu trả lời được lưu vào Lịch sử. Câu hỏi thêm của AI chỉ có ở chế độ trực tiếp, khi bạn bật nó.",
   "mock.intro.reloadWarning": "Đừng tải lại trang khi đang thi: tải lại sẽ kết thúc bài thi.",
   "mock.intro.noteQuota":
-    "Một bài thi đầy đủ dùng khoảng {n} trong {limit} lượt chấm AI miễn phí mỗi ngày, nên mỗi ngày bạn làm được vài bài thi đầy đủ.",
+    "Một bài thi đầy đủ dùng khoảng {n} trong {limit} lượt AI miễn phí mỗi ngày, nên mỗi ngày bạn làm được vài bài thi đầy đủ.",
   "mock.options": "Tùy chọn",
   "mock.autoNext": "Tự chuyển sang câu tiếp theo",
   "mock.autoNextHint": "Sau mỗi câu trả lời, giám khảo hỏi ngay câu tiếp. Việc chấm điểm chạy ngầm.",

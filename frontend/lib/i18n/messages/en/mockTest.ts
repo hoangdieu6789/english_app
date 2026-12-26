@@ -30,7 +30,7 @@ export const mockTest: Record<keyof typeof source, string> = {
   "mock.autoNextHint": "After each answer the examiner asks the next question at once. Scoring runs in the background.",
   "mock.autoRecord": "Start recording by itself",
   "mock.autoRecordHint":
-    "The mic turns on when the examiner finishes the question (and when the Part 2 minute is over). Use headphones, so the mic does not hear the examiner. If your browser does not let the mic start by itself, tap the record button.",
+    "The mic turns on when the examiner finishes the question (and when the Part 2 minute is over). Use headphones, so the mic does not hear the examiner. If your browser does not let the mic start by itself, use the Record button.",
   "mock.start": "Start the test",
   "mock.end": "End the test",
   "mock.endConfirm": "End the test now? Questions you have not answered will not count.",
