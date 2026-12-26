@@ -220,8 +220,3 @@ export function mockReport(answers: MockAnswer[]): { overall: BandSummary; parts
     },
   };
 }
-
-/** A band as IELTS writes it: 6 → "6.0", 6.5 → "6.5". */
-export function formatBand(band: number): string {
-  return band.toFixed(1);
-}

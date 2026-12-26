@@ -44,7 +44,6 @@ import {
   criterionBands,
   examinerLine,
   followupAfter,
-  formatBand,
   missingQuestions,
   mockReport,
   roundOffQuestion,
@@ -55,7 +54,7 @@ import {
   type MockPart,
   type MockStep,
 } from "@/lib/mock-test";
-import { SCORE_AMBER, SCORE_GREEN, SCORE_RED } from "@/lib/score-color";
+import { bandColor, formatBand } from "@/lib/band";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 
 // done: sent; `at` is when, `stale` = still pending after POLL_LIMIT_MS (polling stopped).
@@ -138,12 +137,6 @@ function scoringsPerTest(plan: MockStep[], followups = false): number {
 
 function timeout(ms: number): Promise<null> {
   return new Promise((resolve) => setTimeout(() => resolve(null), ms));
-}
-
-function bandColor(band: number) {
-  if (band >= 7) return SCORE_GREEN;
-  if (band >= 5) return SCORE_AMBER;
-  return SCORE_RED;
 }
 
 function stopVoice() {
