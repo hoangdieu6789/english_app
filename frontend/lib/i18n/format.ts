@@ -30,7 +30,7 @@ function pluralRules(locale: string): Intl.PluralRules {
 }
 
 function warn(msg: string) {
-  if (typeof process !== "undefined" && process.env?.NODE_ENV === "production") return;
+  if (process.env.NODE_ENV === "production") return; // inlined by Next at build time
   console.warn(`[i18n] ${msg}`);
 }
 

@@ -24,7 +24,7 @@ export type QueryView = {
 };
 
 export function queryView(q: QueryLike): QueryView {
-  const failed = q.data == null && (q.isError || q.errorUpdatedAt > 0);
+  const failed = q.data === undefined && (q.isError || q.errorUpdatedAt > 0);
   return { failed, retrying: failed && q.isFetching, loading: !failed && q.isLoading };
 }
 
