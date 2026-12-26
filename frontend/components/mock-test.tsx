@@ -747,7 +747,7 @@ export function MockTest() {
                 {prepLeft > 0 ? t("ielts.prepTime", { time: formatSecs(prepLeft) }) : t("ielts.prepOver")}
               </div>
             )}
-            <label htmlFor="mock-notes" style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
+            <label htmlFor="mock-notes" style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>
               {t("mock.notes")}
             </label>
             <textarea
@@ -953,20 +953,28 @@ function Intro(props: {
         ))}
       </ol>
       <fieldset style={{ border: "1px solid var(--ds-border-subtle)", borderRadius: "var(--ds-radius-md)", padding: "10px 14px", margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-        <legend style={{ fontSize: "var(--text-xs)", fontWeight: 700, color: "var(--ds-text-muted)", padding: "0 6px" }}>{t("mock.options")}</legend>
+        <legend style={{ fontSize: "var(--text-sm)", fontWeight: 700, color: "var(--ds-text-secondary)", padding: "0 6px" }}>{t("mock.options")}</legend>
         <Toggle checked={props.live} onChange={props.setLive} label={t("live.mode")} hint={t("live.modeHint")} />
         {props.live && <Toggle checked={props.followups} onChange={props.setFollowups} label={t("live.followups")} hint={t("live.followupsMockHint")} />}
         <Toggle checked={props.autoNext || props.live} disabled={props.live} onChange={props.setAutoNext} label={t("mock.autoNext")} hint={t("mock.autoNextHint")} />
         <Toggle checked={props.autoRecord || props.live} disabled={props.live} onChange={props.setAutoRecord} label={t("mock.autoRecord")} hint={t("mock.autoRecordHint")} />
-        {props.live && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("live.modeOn")}</div>}
+        {props.live && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("live.modeOn")}</div>}
       </fieldset>
       {props.live && <HeadphonesHint />}
       {props.live && <HoldTip />}
-      <ul style={{ margin: 0, paddingLeft: 20, fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", lineHeight: 1.7, listStyle: "disc" }}>
+      <ul style={{ margin: 0, paddingLeft: 20, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", lineHeight: 1.6, listStyle: "disc", display: "flex", flexDirection: "column", gap: 6 }}>
         <li>{t("mock.intro.noteRecord", { s: MAX_ANSWER_SECONDS })}</li>
         <li>{t("mock.intro.noteHistory")}</li>
         <li>{t("mock.intro.noteQuota", { n: scoringsPerTest(plan, props.live && props.followups), limit: FREE_SCORINGS_PER_DAY })}</li>
       </ul>
+      {/* The one rule that loses a test: a warning right above the Start button, not a grey bullet. */}
+      <div
+        role="note"
+        style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 14px", borderRadius: "var(--ds-radius-md)", background: "var(--ds-warning-bg)", color: "var(--ds-text)", fontSize: "var(--text-sm)", fontWeight: 600 }}
+      >
+        <Icon name="refresh" style={{ flex: "none", marginTop: 2, color: "var(--ds-warning)" }} />
+        <span>{t("mock.intro.reloadWarning")}</span>
+      </div>
       <div style={{ display: "flex", justifyContent: "center" }}>
         <button onClick={props.onStart} className="ds-btn ds-btn-lg" style={bigBtn}>
           <Icon name="play" size="lg" />

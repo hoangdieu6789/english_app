@@ -25,7 +25,7 @@ export function Toggle({ checked, onChange, label, hint, disabled }: { checked: 
       />
       <span>
         <span style={{ display: "block", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text)" }}>{label}</span>
-        <span style={{ display: "block", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{hint}</span>
+        <span style={{ display: "block", fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{hint}</span>
       </span>
     </label>
   );
