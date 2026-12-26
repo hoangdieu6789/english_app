@@ -48,7 +48,7 @@ function Badge({ n, label, small = false }: { n: number; label: string; small?: 
         {n}
       </span>
       {/* The link's name says what the number means: "Notebook, 3 cards due". */}
-      <span className="ds-sr-only">, {label}</span>
+      <span className="ds-sr-only">{label}</span>
     </>
   );
 }

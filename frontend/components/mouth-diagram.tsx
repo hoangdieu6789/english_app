@@ -391,7 +391,8 @@ export function MouthDiagram({ sound }: { sound: MouthSound }) {
           })}
         </ol>
       )}
-      <div {...viewTabs.panelProps}>
+      {/* The 2D pictures have nothing focusable, so the panel itself takes the Tab stop (WAI-ARIA tabs). */}
+      <div {...viewTabs.panelProps} tabIndex={three ? undefined : 0}>
         {three ? <Mouth3DSlot pose={pose} shape={shown} description={b && !reduced ? `${steps[0]}: ${startWords}. ${steps[1]}: ${endWords}` : shownWords} reduced={reduced} fallback={pictures} /> : pictures}
       </div>
       <Legend shape={a} />
