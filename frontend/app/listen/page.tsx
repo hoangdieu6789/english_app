@@ -109,9 +109,12 @@ function Library({ source }: { source: LessonSource }) {
 
 function LessonCard({ l, onDelete }: { l: LessonSummary; onDelete: () => void }) {
   const { t } = useI18n();
+  // A lesson that is still being made can't be deleted (its "Making…" chip must stay visible).
+  const canDelete = l.canDelete && l.status !== "pending";
   const body = (
     <>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {/* The chip row keeps room on the right for the round delete button, so it never covers a chip. */}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingRight: canDelete ? 48 : 0 }}>
         <span className="ls-tag" data-tone="accent">
           {t(`listen.kind.${l.kind}`)}
         </span>
@@ -147,7 +150,7 @@ function LessonCard({ l, onDelete }: { l: LessonSummary; onDelete: () => void })
       ) : (
         <div className="ds-card ls-lesson">{body}</div>
       )}
-      {l.canDelete && (
+      {canDelete && (
         <button type="button" className="ls-round" onClick={onDelete} aria-label={t("listen.delete")} title={t("listen.delete")} style={{ position: "absolute", top: 10, right: 10 }}>
           <Icon name="trash" size="sm" />
         </button>
