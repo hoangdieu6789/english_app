@@ -21,6 +21,7 @@ export const ielts = {
   "ielts.attempts": "{n} lần",
   "ielts.best": " · cao nhất {band}",
   "ielts.relatedPart2": "Liên quan tới Part 2: {prompt}",
+  "ielts.cueHint": "Bạn nên nói về:",
   "ielts.listenQuestion": "Nghe câu hỏi",
   "ielts.prepTime": "Thời gian chuẩn bị: {time}",
   "ielts.prepOver": "Hết giờ chuẩn bị — bắt đầu nói",

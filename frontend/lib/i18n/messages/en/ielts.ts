@@ -22,6 +22,7 @@ export const ielts: Record<keyof typeof source, string> = {
   "ielts.attempts": "{n} times",
   "ielts.best": " · best {band}",
   "ielts.relatedPart2": "Linked to Part 2: {prompt}",
+  "ielts.cueHint": "",
   "ielts.listenQuestion": "Listen to the question",
   "ielts.prepTime": "Preparation time: {time}",
   "ielts.prepOver": "Preparation time is over — start speaking",

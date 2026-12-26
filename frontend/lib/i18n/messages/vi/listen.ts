@@ -43,6 +43,7 @@ export const listen = {
   "listen.status.pending": "Đang tạo…",
   "listen.status.failed": "Tạo lỗi",
   "listen.lines": "{n} câu",
+  "listen.voices": "Giọng đọc: {names}",
   "listen.duration": "{m}:{s}",
   "listen.best": "Chép đúng {n}%",
   "listen.listened": "Đã nghe",

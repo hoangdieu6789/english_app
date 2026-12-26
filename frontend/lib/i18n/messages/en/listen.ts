@@ -43,6 +43,7 @@ export const listen = {
   "listen.status.pending": "Making…",
   "listen.status.failed": "Failed",
   "listen.lines": "{n} lines",
+  "listen.voices": "Voices: {names}",
   "listen.duration": "{m}:{s}",
   "listen.best": "Dictation {n}%",
   "listen.listened": "Listened",

@@ -435,8 +435,10 @@ function DueReview() {
 
               {phase === "ready" && (
                 <button
+                  type="button"
                   onClick={remove}
-                  style={{ alignSelf: "center", border: "none", background: "none", cursor: "pointer", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}
+                  className="ds-btn ds-btn-text"
+                  style={{ alignSelf: "center", padding: "0 12px", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text-muted)" }}
                 >
                   {isVocab ? t("review.removeVocab") : t("review.removePron")}
                 </button>
