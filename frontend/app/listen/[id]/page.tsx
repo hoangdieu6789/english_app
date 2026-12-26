@@ -77,11 +77,9 @@ function LessonView({ lesson }: { lesson: Lesson }) {
             {t(`listen.kind.${lesson.kind}`)}
           </span>
           {lesson.band > 0 && <span className="ls-tag">Band {lesson.band.toFixed(1)}</span>}
-          {lesson.speakers?.map((s) => (
-            <span key={s.name} className="ls-tag">
-              {s.name}
-            </span>
-          ))}
+          {lesson.speakers && lesson.speakers.length > 0 && (
+            <span className="ls-tag">{t("listen.voices", { names: lesson.speakers.map((s) => s.name).join(", ") })}</span>
+          )}
         </div>
         <h2 style={{ margin: 0, font: "700 var(--text-2xl)/1.25 var(--font-display)" }}>{lesson.title}</h2>
         {(lesson.credit || lesson.sourceUrl) && (

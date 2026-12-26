@@ -443,7 +443,15 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
           </div>
           {part === "part2" && (
             <div style={{ display: "inline-block", textAlign: "left", marginTop: 12, fontSize: "var(--text-base)", color: "var(--ds-text-secondary)" }}>
-              <div style={{ fontWeight: 600, marginBottom: 4 }}>You should say:</div>
+              {/* Real cue-card wording stays in English; a translation hint follows (empty in English). */}
+              <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                You should say:
+                {t("ielts.cueHint") && (
+                  <span style={{ fontWeight: 400, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginLeft: 8 }}>
+                    ({t("ielts.cueHint")})
+                  </span>
+                )}
+              </div>
               <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7, listStyle: "disc" }}>
                 {set.points.map((p) => (
                   <li key={p}>{p}</li>

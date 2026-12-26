@@ -10,7 +10,7 @@ export const pairs: Record<keyof typeof source, string> = {
   "pairs.listDefault": "Not enough data on your sounds yet: this is the suggested order for Vietnamese speakers.",
   "pairs.yourScore": "Your score for {sound}: {score}/100",
   "pairs.examples": "{n} pairs, e.g. {example}",
-  "pairs.selected": "Practicing",
+  "pairs.selected": "Practising",
   "pairs.mode.listen": "Listen and choose",
   "pairs.mode.say": "Say it",
   "pairs.listen.intro": "Listen to a word and pick the one you heard. {n} rounds.",

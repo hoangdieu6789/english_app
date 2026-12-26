@@ -22,7 +22,7 @@ function Score({ a }: { a: HistoryItem }) {
     return (
       <span style={{ font: "700 var(--text-lg)/1.3 var(--font-display)", color: "var(--ds-primary)" }}>
         {a.band.toFixed(1)}
-        <span style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--ds-text-muted)", marginLeft: 4 }}>band</span>
+        <span style={{ fontSize: "var(--text-xs)", fontWeight: 600, color: "var(--ds-text-muted)", marginLeft: 4 }}>{t("history.bandUnit")}</span>
       </span>
     );
   return (

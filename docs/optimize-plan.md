@@ -13,14 +13,14 @@ Rules for every round
 ## Round A: UI quick wins (safe, small)
 | # | Item | Status |
 |---|------|--------|
-| A1 | UI-03 header chips say "No streak yet / No band yet" when the request failed: show "—" | todo |
-| A2 | UI-04 Games tower card text one word wide on phones; "Not yet" on error | todo |
-| A3 | UI-05 listening delete button covers the "Making…" chip; block delete while making | todo |
-| A4 | UI-10 aria-live for scores (Notebook review, shadowing result) | todo |
-| A5 | UI-08 remove vendor/dev words from learner copy (Azure, rubric v2, groq/llama, AI calls), vi + en | todo |
-| A6 | UI-09 mock-test rules/hints 16px+, "reloading ends the test" as a warning | todo |
-| A7 | UI-12 + UI-17 Practice tabs fit at 390 px (short labels); one "Record" label | todo |
-| A8 | UI-19, UI-25, UI-30, UI-21, UI-31: hard-coded "band", US spelling, fixed "60 floors", 44 px remove button, label voices | todo |
+| A1 | UI-03 header chips say "No streak yet / No band yet" when the request failed: show "—" | done (commit fe84dd9) |
+| A2 | UI-04 Games tower card text one word wide on phones; "Not yet" on error | done (commit 615fd57, 7518763) |
+| A3 | UI-05 listening delete button covers the "Making…" chip; block delete while making | done (commit 923f56f) |
+| A4 | UI-10 aria-live for scores (Notebook review, shadowing result) | done (commit 8fe7ff5; shadowing already announces the score by moving focus to the result heading, so no second live region) |
+| A5 | UI-08 remove vendor/dev words from learner copy (Azure, rubric v2, groq/llama, AI calls), vi + en | done (commit fad40c7; the Progress "IELTS graders" card still lists provider/model data, see UI-08 follow-up) |
+| A6 | UI-09 mock-test rules/hints 16px+, "reloading ends the test" as a warning | done (commit dcbfa04) |
+| A7 | UI-12 + UI-17 Practice tabs fit at 390 px (short labels); one "Record" label | done (commit 034869b) |
+| A8 | UI-19, UI-25, UI-30, UI-21, UI-31: hard-coded "band", US spelling, fixed "60 floors", 44 px remove button, label voices | done (commit 3de2f7a; UI-30 in 615fd57; vi cue-card hint only in Practice, mock-test left as is) |
 
 ## Round B: code quality (safe refactors, no behaviour change)
 | # | Item | Status |

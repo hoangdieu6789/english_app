@@ -7,11 +7,16 @@ import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
 import { GAMES } from "@/lib/games/catalog";
 import { gamesQuery } from "@/lib/games-api";
+import { LEVELS } from "@/lib/games/level-climb";
+import { loadState, NO_DATA } from "@/lib/load-state";
 
 // Games hub: the vocab level (Level Climb) and one card per game that is built.
 export default function GamesPage() {
   const { t } = useI18n();
-  const { data, isLoading, error } = useQuery(gamesQuery);
+  const { data, isLoading, isError, error } = useQuery(gamesQuery);
+  // A failed request shows "—", never "Not yet / Find my floor" (returning players have a floor).
+  const level = loadState(data, isError, data?.level);
+  const levels = data?.levels ?? LEVELS;
   return (
     <AppShell>
       <div className="fade" style={{ display: "grid", gap: 20 }}>
@@ -19,13 +24,19 @@ export default function GamesPage() {
           <span className="game-tile-icon" aria-hidden>
             <Icon name="gameClimb" size="lg" />
           </span>
-          <div style={{ minWidth: 0, flex: 1 }}>
+          {/* flex-basis lets the button wrap under the text on phones instead of squeezing it */}
+          <div style={{ minWidth: 0, flex: "1 1 14rem" }}>
             <div className="ds-eyebrow" style={{ color: "var(--ds-text-muted)" }}>
               {t("games.hub.levelTitle")}
             </div>
             {isLoading ? (
               <div>{t("common.loading")}</div>
-            ) : data && data.level > 0 ? (
+            ) : level === "failed" ? (
+              <div style={{ font: "800 var(--text-2xl)/1.2 var(--font-display)" }}>
+                <span aria-hidden="true">{NO_DATA}</span>
+                <span className="ds-sr-only">{t("games.hub.levelUnknown")}</span>
+              </div>
+            ) : data && level === "value" ? (
               <>
                 <div style={{ font: "800 var(--text-2xl)/1.2 var(--font-display)" }}>{t("games.climb.level", { n: data.level, total: data.levels })}</div>
                 <div className="game-ladder-track" aria-hidden style={{ margin: "6px 0" }}>
@@ -38,7 +49,7 @@ export default function GamesPage() {
             )}
           </div>
           <Link href="/games/level-climb" className="ds-btn">
-            {t(data && data.level > 0 ? "games.hub.climbOn" : "games.hub.findLevel")} <Icon name="next" size="sm" />
+            {t(level === "value" ? "games.hub.climbOn" : level === "empty" ? "games.hub.findLevel" : "games.hub.openTower")} <Icon name="next" size="sm" />
           </Link>
         </div>
 
@@ -50,7 +61,7 @@ export default function GamesPage() {
 
         <div>
           <h2 style={{ margin: "0 0 4px", font: "800 var(--text-xl)/1.2 var(--font-display)" }}>{t("games.hub.title")}</h2>
-          <p style={{ margin: 0, color: "var(--ds-text-secondary)" }}>{t("games.hub.subtitle", { n: data?.myWords ?? 0 })}</p>
+          <p style={{ margin: 0, color: "var(--ds-text-secondary)" }}>{data ? t("games.hub.subtitle", { n: data.myWords }) : t("games.hub.subtitleNoCount")}</p>
         </div>
         <div className="game-grid">
           {GAMES.map((g) => {
@@ -62,7 +73,7 @@ export default function GamesPage() {
                 </span>
                 <span style={{ display: "grid", gap: 4, minWidth: 0 }}>
                   <span style={{ font: "800 var(--text-lg)/1.2 var(--font-display)", color: "var(--ds-text)" }}>{t(g.name)}</span>
-                  <span style={{ color: "var(--ds-text-secondary)", fontSize: "var(--text-sm)" }}>{t(g.desc)}</span>
+                  <span style={{ color: "var(--ds-text-secondary)", fontSize: "var(--text-sm)" }}>{t(g.desc, { levels })}</span>
                   <span style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
                     <span className="game-chip">{t(g.skill)}</span>
                     {best && best.plays > 0 && (

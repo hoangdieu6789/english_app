@@ -29,7 +29,7 @@ export const pairs = {
   "pairs.again": "Làm lại",
   "pairs.say.intro": "Đọc to từ bên dưới. Ứng dụng chấm riêng âm {sound}.",
   "pairs.say.word": "Từ {i}/{n}",
-  "pairs.say.record": "Ghi âm",
+  "pairs.say.record": "Bấm để nói",
   "pairs.say.starting": "Đang mở mic...",
   "pairs.say.targetScore": "Âm {sound}: {score}/100",
   "pairs.say.wordScore": "Cả từ: {score}/100",
