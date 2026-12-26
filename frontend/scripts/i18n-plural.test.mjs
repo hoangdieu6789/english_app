@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
-import { formatMessage, resolvePlurals } from "../lib/i18n/format.ts";
+import { formatMessage } from "../lib/i18n/format.ts";
 
 const CARDS = "{n, plural, one {# card due} other {# cards due}}";
 
@@ -49,13 +49,62 @@ test("two blocks with different variables", () => {
   assert.equal(formatMessage(s, { a: 1, b: 3 }, "en-US"), "1 line and 3 words");
 });
 
-test("missing variable, malformed block or no params: the text is left as written", () => {
-  assert.equal(formatMessage(CARDS, { m: 1 }, "en-US"), CARDS);
-  assert.equal(formatMessage(CARDS, undefined, "en-US"), CARDS);
-  const noOther = "{n, plural, one {# card}}";
-  assert.equal(resolvePlurals(noOther, { n: 1 }, "en-US"), noOther);
-  const unclosed = "{n, plural, one {# card} other {# cards}";
-  assert.equal(resolvePlurals(unclosed, { n: 1 }, "en-US"), unclosed);
+// Run fn with console.warn captured; returns [result, warnings].
+function withWarnings(fn) {
+  const orig = console.warn;
+  const seen = [];
+  console.warn = (...a) => seen.push(a.join(" "));
+  try {
+    return [fn(), seen];
+  } finally {
+    console.warn = orig;
+  }
+}
+
+test("the raw block is never shown: missing param renders 'other' and warns", () => {
+  const [a, w1] = withWarnings(() => formatMessage(CARDS, { m: 1 }, "en-US"));
+  assert.equal(a, "cards due");
+  assert.equal(w1.length, 1);
+  const [b] = withWarnings(() => formatMessage(CARDS, undefined, "en-US"));
+  assert.equal(b, "cards due");
+  const [c] = withWarnings(() => formatMessage("You have {n, plural, one {# card} other {# cards}} left", {}, "en-US"));
+  assert.equal(c, "You have cards left");
+});
+
+test("params are read as own properties only", () => {
+  const [s] = withWarnings(() => formatMessage("{constructor, plural, one {# x} other {# xs}}", {}, "en-US"));
+  assert.equal(s, "xs");
+  assert.ok(!s.includes("function"));
+});
+
+test("no spaces around the commas: same parser, still resolved", () => {
+  assert.equal(formatMessage("{n,plural,one {# card} other {# cards}}", { n: 1 }, "en-US"), "1 card");
+  assert.equal(formatMessage("{ n , plural , one {# card} other {# cards}}", { n: 2 }, "en-US"), "2 cards");
+});
+
+test("broken blocks: 'other' when it parses, otherwise the block is dropped", () => {
+  const quiet = (s, p) => withWarnings(() => formatMessage(s, p, "en-US"));
+  // no "other": dropped, the rest of the message stays
+  assert.deepEqual(quiet("A {n, plural, one {# card}} B", { n: 1 })[0], "A  B");
+  // unclosed outer block, "other" readable
+  assert.equal(quiet("{n, plural, one {# card} other {# cards}", { n: 1 })[0], "1 cards");
+  // unknown selector before "other": nothing after it can be trusted -> dropped
+  assert.equal(quiet("x {n, plural, lots {# many} other {# cards}} y", { n: 2 })[0], "x  y");
+  // unknown selector after "other": "other" is used
+  assert.equal(quiet("{n, plural, one {# card} other {# cards} lots {# many}}", { n: 1 })[0], "1 cards");
+  // unclosed form: dropped
+  assert.equal(quiet("{n, plural, other {# cards", { n: 1 })[0], "");
+  // warnings were raised for every broken block
+  assert.equal(quiet("{n, plural, one {# card}}", { n: 1 })[1].length, 1);
+  for (const s of ["{n, plural, one {# card}}", "{n,plural,", "{n, plural, other {", "{n, plural, one {a} other {b} {"]) {
+    const [out] = quiet(s, { n: 1 });
+    assert.ok(!/plural/.test(out), `raw block shown for ${JSON.stringify(s)}: ${JSON.stringify(out)}`);
+  }
+});
+
+test("a valid block raises no warning", () => {
+  const [, w] = withWarnings(() => formatMessage(CARDS, { n: 1 }, "en-US"));
+  assert.equal(w.length, 0);
 });
 
 test("a non-number falls back to 'other'", () => {
@@ -81,13 +130,14 @@ test("every plural block in the message files resolves and matches the vi placeh
   let blocks = 0;
   for (const [lang, msgs, locale] of [["vi", vi, "vi-VN"], ["en", en, "en-US"]]) {
     for (const [key, s] of Object.entries(msgs)) {
-      const vars = [...s.matchAll(/\{(\w+),\s*plural,/g)].map((m) => m[1]);
+      const vars = [...s.matchAll(/\{\s*(\w+)\s*,\s*plural\s*,/g)].map((m) => m[1]);
       if (!vars.length) continue;
       blocks += vars.length;
       for (const n of [0, 1, 2]) {
         const params = Object.fromEntries(vars.map((v) => [v, n]));
-        const out = resolvePlurals(s, params, locale);
-        assert.ok(!out.includes(", plural,"), `${lang} ${key}: block did not resolve`);
+        const [out, warnings] = withWarnings(() => formatMessage(s, params, locale));
+        assert.deepEqual(warnings, [], `${lang} ${key}: broken block`);
+        assert.ok(!/plural/.test(out), `${lang} ${key}: block did not resolve`);
         assert.ok(!out.includes("#"), `${lang} ${key}: '#' left in "${out}"`);
       }
       // A unit-only block ("{n, plural, one {day} other {days}}") never shows the number, so vi may not either.
