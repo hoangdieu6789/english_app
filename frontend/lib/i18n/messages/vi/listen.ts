@@ -51,6 +51,7 @@ export const listen = {
   "listen.confirmDelete": "Xoá bài “{title}”?",
   "listen.deleteYes": "Xoá",
   "listen.deleting": "Đang xoá…",
+  "listen.deleted": "Đã xoá bài “{title}”.",
   "listen.lessons": "Bài nghe của bạn",
   "listen.open": "Mở bài",
   "listen.back": "Về thư viện",

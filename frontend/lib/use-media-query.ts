@@ -22,5 +22,6 @@ export function useMediaQuery(query: string, serverValue = false): boolean {
   );
 }
 
-/** Phone width, the same breakpoint as the phone rules in globals.css (<= 640px). */
-export const PHONE_QUERY = "(max-width: 640px)";
+/** Narrow phones, the same breakpoint as the `max-width: 640px` rules in globals.css. (The
+ * phone tab bar uses PHONE_QUERY in lib/nav.ts, < 900px.) */
+export const NARROW_PHONE_QUERY = "(max-width: 640px)";

@@ -51,6 +51,7 @@ export const listen = {
   "listen.confirmDelete": "Delete “{title}”?",
   "listen.deleteYes": "Delete",
   "listen.deleting": "Deleting…",
+  "listen.deleted": "Deleted “{title}”.",
   "listen.lessons": "Your lessons",
   "listen.open": "Open lesson",
   "listen.back": "Back to the library",
