@@ -235,6 +235,10 @@ func main() {
 	}
 	notebookService := service.NewNotebookService(repository.NewNotebookRepository(pool), notebookLLM, pronunciationScorer)
 	listeningHandler := handler.NewListeningHandler(lessonService, notebookService, ttsCache, cfg.AudioPublicURLPrefix)
+	if cfg.TTSDailyMissLimit > 0 {
+		listeningHandler.LimitTTSMisses(middleware.NewDailyQuota(cfg.TTSDailyMissLimit))
+		log.Printf("tts: %d new Azure clips per learner per day", cfg.TTSDailyMissLimit)
+	}
 	// Model answers and improved answers at the learner's target band.
 	coachHandler := handler.NewCoachHandler(service.NewCoachService(graderLLM, repository.NewCoachRepository(pool), pronunciationRepo, vocabService))
 

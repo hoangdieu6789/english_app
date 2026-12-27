@@ -95,6 +95,7 @@ Three settings in `backend/env.example`. Their defaults keep local use unchanged
 |---------|---------|--------------|
 | `SIGNUP_ALLOWED_EMAILS` | empty = anyone | Who may sign up: a comma list of e-mails and `*@domain` patterns, or `none`. Others get 403 with a localized message; existing users can still log in. Real e-mails: keep them in `.env`, never in git. |
 | `AI_DAILY_LIMIT_PER_USER` | `0` = no limit | AI requests (speech scoring, LLM, AI lessons) per learner per day; the day starts 00:00 UTC (07:00 Vietnam). Over the limit → 429. Failed requests do not count. Covers the Claude bridge too. |
+| `TTS_DAILY_MISS_LIMIT` | `300`; `0` = no limit | New Azure text-to-speech clips (`GET /api/tts` cache misses) per learner per day, separate from the AI limit (listening and chunk practice play many clips). Cached clips never count. Over the limit → 429 and the app quietly uses the browser voice. Counted in memory like the AI limit. |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `20` (`0` = off) | Login, sign-up and password-reset requests per client IP per minute → 429. The client IP is read from `X-Forwarded-For` only when the request comes from a private proxy (Traefik, Caddy), so an internet client cannot fake it. |
 
 Before a public launch also set spending caps in the provider consoles (OpenRouter key limit, Azure budget alert). How this app runs on Kubernetes and the public plan: `david_studio` repo, `docs/architecture/README.md` and `docs/tickets/DS-009-plan.md`.

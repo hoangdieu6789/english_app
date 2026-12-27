@@ -53,6 +53,32 @@ func (q *DailyQuota) release(user uuid.UUID) {
 	}
 }
 
+// Reserve takes one unit from the learner's quota for handlers that count only some requests
+// (GET /api/tts counts Azure cache misses). False when it is used up. A nil quota or a limit
+// <= 0 always allows.
+func (q *DailyQuota) Reserve(user uuid.UUID) bool {
+	if q == nil || q.limit <= 0 {
+		return true
+	}
+	return q.reserve(user)
+}
+
+// Release gives back a unit taken with Reserve (the request failed).
+func (q *DailyQuota) Release(user uuid.UUID) {
+	if q == nil || q.limit <= 0 {
+		return
+	}
+	q.release(user)
+}
+
+// Max is the daily limit (<= 0: none).
+func (q *DailyQuota) Max() int {
+	if q == nil {
+		return 0
+	}
+	return q.limit
+}
+
 // Limit is route middleware for AI routes. Put it after RequireAuth: it needs the user id.
 // Over the limit it answers 429 with a message in the learner's language.
 func (q *DailyQuota) Limit(next echo.HandlerFunc) echo.HandlerFunc {

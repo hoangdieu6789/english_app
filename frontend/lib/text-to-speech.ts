@@ -2,6 +2,7 @@ import { interruptSpeech } from "@/lib/chunk-player";
 import { markTtsDown, playTts, prefetchTts, stopTts, takeTtsTurn, ttsIsDown, unlockAudio } from "@/lib/listening-api";
 import { ttsVoiceParam } from "@/lib/sample-voice";
 import { useSessionStore } from "@/lib/session-store";
+import { errorStatus, ttsPauseMs } from "@/lib/tts-pause";
 import { pickEnglishVoice, splitForTts } from "@/lib/voice-pick";
 
 // Two voices:
@@ -122,7 +123,7 @@ export async function speakNaturalDone(text: string, opts: NaturalOpts = {}): Pr
     } catch (e) {
       // The clip could not be made (remember it for a minute) or not played (e.g. the browser
       // blocked sound): say the rest with the browser voice.
-      if (!(e instanceof DOMException && e.name === "NotAllowedError")) markTtsDown();
+      if (!(e instanceof DOMException && e.name === "NotAllowedError")) markTtsDown(ttsPauseMs(errorStatus(e)));
       return browserVoice(pieces.slice(i));
     }
     if (!finished) return false; // stopped, or someone else started speaking

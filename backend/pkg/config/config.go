@@ -70,6 +70,10 @@ type Config struct {
 	// AIDailyLimitPerUser: AI requests (speech scoring, LLM, AI lessons) one learner may make per
 	// day (UTC). 0 = no limit.
 	AIDailyLimitPerUser int
+	// TTSDailyMissLimit: Azure text-to-speech clips one learner may have made per day (UTC);
+	// only cache misses of GET /api/tts count, cached clips are free. Separate from the AI
+	// limit: listening and chunk practice play many clips. 0 = no limit.
+	TTSDailyMissLimit int
 	// AuthRateLimitPerMinute: login / sign-up / password-reset requests per client IP per minute.
 	// 0 = no limit.
 	AuthRateLimitPerMinute int
@@ -124,6 +128,7 @@ func Load() *Config {
 
 		SignupAllowedEmails:    getEnv("SIGNUP_ALLOWED_EMAILS", ""),
 		AIDailyLimitPerUser:    getEnvInt("AI_DAILY_LIMIT_PER_USER", 0),
+		TTSDailyMissLimit:      getEnvInt("TTS_DAILY_MISS_LIMIT", 300),
 		AuthRateLimitPerMinute: getEnvInt("AUTH_RATE_LIMIT_PER_MINUTE", 20),
 	}
 }

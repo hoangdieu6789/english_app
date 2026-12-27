@@ -6,7 +6,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
-import { playTts, saveToNotebook, type Lesson } from "@/lib/listening-api";
+import { saveToNotebook, type Lesson } from "@/lib/listening-api";
+import { speakNatural } from "@/lib/text-to-speech";
 import type { LessonAudio } from "./lesson-audio";
 
 // The transcript of a lesson: the line being heard is lit (timed lessons) and scrolled into
@@ -82,7 +83,7 @@ export function Transcript({ lesson, audio, hidden }: { lesson: Lesson; audio: L
   function playLine(i: number) {
     const s = lesson.segments[i];
     if (lesson.timed && audio && s.start != null) audio.seek(s.start, true);
-    else void playTts(s.text).catch(() => undefined);
+    else void speakNatural(s.text, { voice: "" }); // browser voice when no clip can be made
   }
 
   return (
