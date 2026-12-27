@@ -12,6 +12,9 @@ CREATE TABLE invites (
   max_uses    INT NOT NULL DEFAULT 1 CONSTRAINT invites_max_uses_check CHECK (max_uses BETWEEN 1 AND 500),
   uses        INT NOT NULL DEFAULT 0,
   note        TEXT NOT NULL DEFAULT '' CONSTRAINT invites_note_check CHECK (char_length(note) <= 200),
+  -- [BR] P1-a: cohort / channel ('founding', 'tutor:lan', 'referral'), copied to
+  -- users.signup_source at sign-up. Same rule as the API: lower-case, digits, : _ -, ≤ 40.
+  label       TEXT NULL CONSTRAINT invites_label_check CHECK (label ~ '^[a-z0-9:_-]{1,40}$'),
   created_by  UUID REFERENCES users(id) ON DELETE SET NULL,
   expires_at  TIMESTAMPTZ NOT NULL,
   revoked_at  TIMESTAMPTZ NULL,

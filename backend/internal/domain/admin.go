@@ -18,6 +18,12 @@ type AdminUser struct {
 	LastSeenAt *time.Time
 	CreatedAt  time.Time
 	Attempts   int64 // recorded pronunciation/speaking attempts, all time
+	// Attempts7d: attempts in the last 7 days (P1-c).
+	Attempts7d int64
+	// ActivatedAt is the first scored attempt (a pronunciation_attempts row is only written
+	// after Azure scored it); nil = not activated yet (P1-c).
+	ActivatedAt  *time.Time
+	SignupSource string // invite label at sign-up; "" = no invite (P1-a)
 }
 
 // UserFilter selects users in the admin list. Empty fields do not filter.
@@ -34,7 +40,8 @@ type UserUsage struct {
 	AttemptsTotal int64
 	Attempts7d    int64
 	LastAttemptAt *time.Time
-	Lessons       int64 // own listening lessons (imported or AI)
+	ActivatedAt   *time.Time // first scored attempt; nil = not activated (P1-c)
+	Lessons       int64      // own listening lessons (imported or AI)
 	ReviewWords   int64
 	GamePlays     int64
 	LiveSessions  int64 // refresh tokens not revoked and not expired
@@ -93,6 +100,7 @@ type Invite struct {
 	MaxUses        int
 	Uses           int
 	Note           string
+	Label          string // cohort / channel copied to users.signup_source; "" = none (P1-a)
 	CreatedBy      *uuid.UUID
 	CreatedByEmail string
 	ExpiresAt      time.Time
@@ -120,6 +128,7 @@ type NewInvite struct {
 	Role      string
 	MaxUses   int
 	Note      string
+	Label     string // "" = none
 	CreatedBy uuid.UUID
 	ExpiresAt time.Time
 }

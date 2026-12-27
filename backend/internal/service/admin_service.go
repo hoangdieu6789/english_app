@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -237,6 +238,29 @@ type InviteInput struct {
 	MaxUses int // 0 = 1
 	Days    int // valid for; 0 = InviteDefaultDays
 	Note    string
+	// Label (optional): cohort / channel copied to the new account's signup_source, e.g.
+	// "founding", "tutor:lan". Trimmed and lower-cased; then [a-z0-9:_-], at most 40.
+	Label string
+}
+
+// InviteMaxLabel is the longest invite label (the DB CHECK says the same).
+const InviteMaxLabel = 40
+
+var inviteLabelRE = regexp.MustCompile(`^[a-z0-9:_-]{1,40}$`)
+
+// ErrInviteBadLabel is an invite label outside [a-z0-9:_-]{1,40} (still an ErrInviteBadInput).
+var ErrInviteBadLabel = fmt.Errorf("%w: label must be 1-40 of a-z 0-9 : _ -", ErrInviteBadInput)
+
+// NormalizeInviteLabel trims and lower-cases a label and checks it; "" stays "" (no label).
+func NormalizeInviteLabel(label string) (string, error) {
+	label = strings.ToLower(strings.TrimSpace(label))
+	if label == "" {
+		return "", nil
+	}
+	if !inviteLabelRE.MatchString(label) {
+		return "", ErrInviteBadLabel
+	}
+	return label, nil
 }
 
 // CreatedInvite is a new invite with its raw token and link: shown once, never stored.
@@ -280,6 +304,10 @@ func (s *AdminService) CreateInvite(ctx context.Context, actor Actor, in InviteI
 			return nil, ErrInviteBadInput
 		}
 	}
+	label, err := NormalizeInviteLabel(in.Label)
+	if err != nil {
+		return nil, err
+	}
 	raw, err := generateRandomToken()
 	if err != nil {
 		return nil, fmt.Errorf("generate invite token: %w", err)
@@ -288,7 +316,7 @@ func (s *AdminService) CreateInvite(ctx context.Context, actor Actor, in InviteI
 	err = s.tx.InTx(ctx, func(r repository.AdminRepository) error {
 		inv, err = r.CreateInvite(ctx, domain.NewInvite{
 			TokenHash: hashToken(raw), Email: email, Role: string(in.Role), MaxUses: in.MaxUses,
-			Note: note, CreatedBy: actor.ID, ExpiresAt: s.now().Add(time.Duration(in.Days) * 24 * time.Hour),
+			Note: note, Label: label, CreatedBy: actor.ID, ExpiresAt: s.now().Add(time.Duration(in.Days) * 24 * time.Hour),
 		})
 		if err != nil {
 			return fmt.Errorf("create invite: %w", err)
@@ -297,7 +325,7 @@ func (s *AdminService) CreateInvite(ctx context.Context, actor Actor, in InviteI
 			ActorID: &actor.ID, Action: AuditInviteCreate, TargetType: "invite", TargetID: inv.ID.String(),
 			Detail: map[string]any{
 				"email": email, "role": string(in.Role), "maxUses": in.MaxUses,
-				"expiresAt": inv.ExpiresAt.UTC().Format(time.RFC3339), "note": note,
+				"expiresAt": inv.ExpiresAt.UTC().Format(time.RFC3339), "note": note, "label": label,
 			},
 			IP: actor.IP,
 		})

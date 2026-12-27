@@ -102,6 +102,7 @@ const (
 	MsgAccountDisabled = "account_disabled"
 	MsgInviteInvalid   = "invite_invalid"
 	MsgInviteEmail     = "invite_email"
+	MsgTermsRequired   = "terms_required"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -131,6 +132,7 @@ var backendMessages = map[string]map[string]string{
 		MsgAccountDisabled: "Tài khoản này đã bị khoá. Hãy liên hệ người quản lý.",
 		MsgInviteInvalid:   "Lời mời không hợp lệ, đã hết hạn hoặc đã được dùng hết.",
 		MsgInviteEmail:     "Lời mời này dành cho một email khác.",
+		MsgTermsRequired:   "Bạn cần đồng ý với Điều khoản và Chính sách quyền riêng tư, và xác nhận đủ 16 tuổi hoặc đã được cha mẹ/người giám hộ đồng ý.",
 		MsgResetBody: "Xin chào,\n\nBạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu Boltwise cho %[1]s.\n" +
 			"Mở link sau trong 30 phút để đặt mật khẩu mới:\n\n%[2]s\n\n" +
 			"Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu cũ vẫn dùng được.\n",
@@ -161,6 +163,7 @@ var backendMessages = map[string]map[string]string{
 		MsgAccountDisabled: "This account is disabled. Contact the owner.",
 		MsgInviteInvalid:   "The invite is not valid, has expired or has been used up.",
 		MsgInviteEmail:     "This invite is for a different e-mail.",
+		MsgTermsRequired:   "Please accept the Terms and the Privacy notice and confirm you are 16 or older or have a parent's or guardian's consent.",
 		MsgResetBody: "Hello,\n\nYou (or someone else) asked to reset the Boltwise password for %[1]s.\n" +
 			"Open this link within 30 minutes to set a new password:\n\n%[2]s\n\n" +
 			"If you did not ask for this, ignore this email; your current password still works.\n",

@@ -20,13 +20,14 @@ type memUsers struct {
 	users map[string]*domain.User
 }
 
-func (m *memUsers) Create(_ context.Context, email, hash string) (*domain.User, error) {
+func (m *memUsers) Create(_ context.Context, email, hash, termsVersion string) (*domain.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.users == nil {
 		m.users = map[string]*domain.User{}
 	}
-	u := &domain.User{ID: uuid.New(), Email: email, PasswordHash: hash}
+	now := time.Now()
+	u := &domain.User{ID: uuid.New(), Email: email, PasswordHash: hash, TermsAcceptedAt: &now, TermsVersion: termsVersion}
 	m.users[email] = u
 	return u, nil
 }

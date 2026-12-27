@@ -8,7 +8,16 @@ ALTER TABLE users
   ADD COLUMN role TEXT NOT NULL DEFAULT 'learner'
     CONSTRAINT users_role_check CHECK (role IN ('owner', 'admin', 'teacher', 'learner')),
   ADD COLUMN disabled_at TIMESTAMPTZ NULL,
-  ADD COLUMN last_seen_at TIMESTAMPTZ NULL; -- set on sign-in and refresh, for the admin list
+  ADD COLUMN last_seen_at TIMESTAMPTZ NULL, -- set on sign-in and refresh, for the admin list
+  -- [BR] P1-a: the label of the invite the account signed up with ('founding', 'tutor:lan');
+  -- NULL = signed up without an invite (and every account older than this migration).
+  ADD COLUMN signup_source TEXT NULL,
+  -- [BR] P1-b: consent record (PDPL): when the person accepted the terms + privacy notice and
+  -- confirmed being 16+ or having a parent's/guardian's consent, and which text version.
+  -- NULL for accounts older than this migration: they are asked again later.
+  ADD COLUMN terms_accepted_at TIMESTAMPTZ NULL,
+  ADD COLUMN terms_version TEXT NULL,
+  ADD CONSTRAINT users_terms_pair CHECK ((terms_accepted_at IS NULL) = (terms_version IS NULL));
 
 -- The admin user list filters by role (few owners/admins) and sorts by creation.
 CREATE INDEX idx_users_role ON users(role) WHERE role <> 'learner';

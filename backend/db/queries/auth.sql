@@ -1,6 +1,7 @@
 -- name: CreateUser :one
-INSERT INTO users (email, password_hash)
-VALUES ($1, $2)
+-- Sign-up without an invite; the consent record is part of the same row (P1-b).
+INSERT INTO users (email, password_hash, terms_accepted_at, terms_version)
+VALUES ($1, $2, now(), sqlc.arg(terms_version))
 RETURNING *;
 
 -- name: GetUserByEmail :one

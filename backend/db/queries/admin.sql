@@ -6,21 +6,39 @@ SELECT role, disabled_at FROM users WHERE id = $1;
 UPDATE users SET last_seen_at = now() WHERE id = $1;
 
 -- name: CreateUserWithRole :one
--- Sign-up with an invite (the invite's role).
-INSERT INTO users (email, password_hash, role)
-VALUES ($1, $2, $3)
+-- Sign-up with an invite: the invite's role and label (signup_source), and the consent record.
+INSERT INTO users (email, password_hash, role, signup_source, terms_accepted_at, terms_version)
+VALUES ($1, $2, $3, sqlc.narg(signup_source), now(), sqlc.arg(terms_version))
 RETURNING *;
 
 -- name: AdminListUsers :many
 -- q is matched as a substring of the e-mail; the caller escapes % _ and \ (ESCAPE '\').
-SELECT u.id, u.email, u.role, u.disabled_at, u.last_seen_at, u.created_at,
-  (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = u.id)::bigint AS attempts
-FROM users u
-WHERE (sqlc.narg(q)::text IS NULL OR u.email ILIKE '%' || sqlc.narg(q)::text || '%' ESCAPE '\')
-  AND (sqlc.narg(role)::text IS NULL OR u.role = sqlc.narg(role)::text)
-  AND (sqlc.narg(disabled)::boolean IS NULL OR (u.disabled_at IS NOT NULL) = sqlc.narg(disabled)::boolean)
-ORDER BY u.created_at DESC, u.id
-LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(page_offset);
+-- [BR] P1-c: activation and engagement in the same query (no N+1): the page of users is cut
+-- first, then one LATERAL aggregate per row over pronunciation_attempts, served by
+-- idx_pronunciation_attempts_user_created (user_id, created_at DESC). "Activated" = at least
+-- one row in pronunciation_attempts: a row is written only after Azure returned scores
+-- (overall_score is NOT NULL; failed scoring writes nothing), so every row is a scored answer.
+SELECT u.id, u.email, u.role, u.disabled_at, u.last_seen_at, u.created_at, u.signup_source,
+  s.attempts::bigint AS attempts,
+  s.attempts_7d::bigint AS attempts_7d,
+  s.first_attempt_at::timestamptz AS first_attempt_at
+FROM (
+  SELECT u.id, u.email, u.role, u.disabled_at, u.last_seen_at, u.created_at, u.signup_source
+  FROM users u
+  WHERE (sqlc.narg(q)::text IS NULL OR u.email ILIKE '%' || sqlc.narg(q)::text || '%' ESCAPE '\')
+    AND (sqlc.narg(role)::text IS NULL OR u.role = sqlc.narg(role)::text)
+    AND (sqlc.narg(disabled)::boolean IS NULL OR (u.disabled_at IS NOT NULL) = sqlc.narg(disabled)::boolean)
+  ORDER BY u.created_at DESC, u.id
+  LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(page_offset)
+) u
+CROSS JOIN LATERAL (
+  SELECT count(*) AS attempts,
+    count(*) FILTER (WHERE a.created_at > now() - interval '7 days') AS attempts_7d,
+    min(a.created_at) AS first_attempt_at
+  FROM pronunciation_attempts a
+  WHERE a.user_id = u.id
+) s
+ORDER BY u.created_at DESC, u.id;
 
 -- name: AdminCountUsers :one
 SELECT count(*) FROM users u
@@ -53,6 +71,7 @@ SELECT
   (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = $1)::bigint AS attempts_total,
   (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = $1 AND a.created_at > now() - interval '7 days')::bigint AS attempts_7d,
   (SELECT max(a.created_at) FROM pronunciation_attempts a WHERE a.user_id = $1)::timestamptz AS last_attempt_at,
+  (SELECT min(a.created_at) FROM pronunciation_attempts a WHERE a.user_id = $1)::timestamptz AS first_attempt_at,
   (SELECT count(*) FROM lessons l WHERE l.owner_id = $1)::bigint AS lessons,
   (SELECT count(*) FROM review_words r WHERE r.user_id = $1)::bigint AS review_words,
   (SELECT count(*) FROM game_plays g WHERE g.user_id = $1)::bigint AS game_plays,
@@ -96,12 +115,12 @@ WHERE (sqlc.narg(actor_id)::uuid IS NULL OR l.actor_id = sqlc.narg(actor_id)::uu
   AND (sqlc.narg(action)::text IS NULL OR l.action = sqlc.narg(action)::text);
 
 -- name: CreateInvite :one
-INSERT INTO invites (token_hash, email, role, max_uses, note, created_by, expires_at)
-VALUES ($1, sqlc.narg(email), $2, $3, $4, $5, $6)
+INSERT INTO invites (token_hash, email, role, max_uses, note, created_by, expires_at, label)
+VALUES ($1, sqlc.narg(email), $2, $3, $4, $5, $6, sqlc.narg(label))
 RETURNING *;
 
 -- name: ListInvites :many
-SELECT i.id, i.email, i.role, i.max_uses, i.uses, i.note, i.created_by, cu.email AS created_by_email,
+SELECT i.id, i.email, i.role, i.max_uses, i.uses, i.note, i.label, i.created_by, cu.email AS created_by_email,
   i.expires_at, i.revoked_at, i.created_at
 FROM invites i
 LEFT JOIN users cu ON cu.id = i.created_by

@@ -73,6 +73,7 @@ type Invite struct {
 	MaxUses   int32              `json:"max_uses"`
 	Uses      int32              `json:"uses"`
 	Note      string             `json:"note"`
+	Label     pgtype.Text        `json:"label"`
 	CreatedBy pgtype.UUID        `json:"created_by"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
@@ -229,21 +230,24 @@ type SampleAnswer struct {
 }
 
 type User struct {
-	ID           uuid.UUID          `json:"id"`
-	Email        string             `json:"email"`
-	PasswordHash string             `json:"password_hash"`
-	Level        pgtype.Text        `json:"level"`
-	TargetGoal   pgtype.Text        `json:"target_goal"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	SelfBand     pgtype.Float4      `json:"self_band"`
-	TargetBand   pgtype.Float4      `json:"target_band"`
-	Lang         string             `json:"lang"`
-	VocabLevel   pgtype.Int2        `json:"vocab_level"`
-	DailyGoal    int32              `json:"daily_goal"`
-	SampleVoice  pgtype.Text        `json:"sample_voice"`
-	Role         string             `json:"role"`
-	DisabledAt   pgtype.Timestamptz `json:"disabled_at"`
-	LastSeenAt   pgtype.Timestamptz `json:"last_seen_at"`
+	ID              uuid.UUID          `json:"id"`
+	Email           string             `json:"email"`
+	PasswordHash    string             `json:"password_hash"`
+	Level           pgtype.Text        `json:"level"`
+	TargetGoal      pgtype.Text        `json:"target_goal"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	SelfBand        pgtype.Float4      `json:"self_band"`
+	TargetBand      pgtype.Float4      `json:"target_band"`
+	Lang            string             `json:"lang"`
+	VocabLevel      pgtype.Int2        `json:"vocab_level"`
+	DailyGoal       int32              `json:"daily_goal"`
+	SampleVoice     pgtype.Text        `json:"sample_voice"`
+	Role            string             `json:"role"`
+	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
+	LastSeenAt      pgtype.Timestamptz `json:"last_seen_at"`
+	SignupSource    pgtype.Text        `json:"signup_source"`
+	TermsAcceptedAt pgtype.Timestamptz `json:"terms_accepted_at"`
+	TermsVersion    pgtype.Text        `json:"terms_version"`
 }
 
 type VocabTranslation struct {

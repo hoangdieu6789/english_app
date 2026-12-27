@@ -56,7 +56,9 @@ func (r *ownerRepo) InsertAudit(_ context.Context, rec domain.AuditRecord) error
 
 type ownerTx struct{ r *ownerRepo }
 
-func (t ownerTx) InTx(_ context.Context, fn func(repository.AdminRepository) error) error { return fn(t.r) }
+func (t ownerTx) InTx(_ context.Context, fn func(repository.AdminRepository) error) error {
+	return fn(t.r)
+}
 
 func TestSetOwnerBootstrap(t *testing.T) {
 	now := time.Now()
@@ -164,7 +166,7 @@ func TestDisabledAccountCannotSignInOrRefresh(t *testing.T) {
 	svc := NewAuthService(users, tokens, cfg)
 	ctx := context.Background()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("Passw0rd!"), bcrypt.MinCost)
-	u, _ := users.Create(ctx, "a@b.co", string(hash))
+	u, _ := users.Create(ctx, "a@b.co", string(hash), TermsVersion)
 	_, tok, err := svc.Login(ctx, "a@b.co", "Passw0rd!", true)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +191,7 @@ func TestDisabledAccountCannotSignInOrRefresh(t *testing.T) {
 // Sign-up with an invite token but no invite store is refused (not silently allowed).
 func TestInviteSignupWithoutStore(t *testing.T) {
 	svc := NewAuthService(&memUsers{}, &memTokens{}, &config.Config{JWTAccessSecret: "s"})
-	if _, _, err := svc.RegisterWithInvite(context.Background(), "a@b.co", "Passw0rd!", "tok", ""); !errors.Is(err, ErrInviteInvalid) {
+	if _, _, err := svc.Signup(context.Background(), SignupInput{Email: "a@b.co", Password: "Passw0rd!", InviteToken: "tok", AcceptedTerms: true}); !errors.Is(err, ErrInviteInvalid) {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := svc.CheckInvite(context.Background(), "tok"); !errors.Is(err, ErrInviteInvalid) {

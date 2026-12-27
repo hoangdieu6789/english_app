@@ -74,13 +74,13 @@ func (s *AuthService) createInvited(ctx context.Context, email, passwordHash, ra
 		if err != nil {
 			return fmt.Errorf("redeem invite: %w", err)
 		}
-		user, err = r.CreateUserWithRole(ctx, email, passwordHash, inv.Role)
+		user, err = r.CreateUserWithRole(ctx, email, passwordHash, inv.Role, inv.Label, TermsVersion)
 		if err != nil {
 			return err
 		}
 		return r.InsertAudit(ctx, domain.AuditRecord{
 			ActorID: &user.ID, Action: AuditInviteRedeem, TargetType: "invite", TargetID: inv.ID.String(),
-			Detail: map[string]any{"userId": user.ID.String(), "email": email, "role": inv.Role},
+			Detail: map[string]any{"userId": user.ID.String(), "email": email, "role": inv.Role, "label": inv.Label},
 			IP:     ip,
 		})
 	})

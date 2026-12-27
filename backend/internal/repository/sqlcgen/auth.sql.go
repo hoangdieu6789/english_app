@@ -76,18 +76,20 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, password_hash)
-VALUES ($1, $2)
-RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at
+INSERT INTO users (email, password_hash, terms_accepted_at, terms_version)
+VALUES ($1, $2, now(), $3)
+RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version
 `
 
 type CreateUserParams struct {
-	Email        string `json:"email"`
-	PasswordHash string `json:"password_hash"`
+	Email        string      `json:"email"`
+	PasswordHash string      `json:"password_hash"`
+	TermsVersion pgtype.Text `json:"terms_version"`
 }
 
+// Sign-up without an invite; the consent record is part of the same row (P1-b).
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, createUser, arg.Email, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, createUser, arg.Email, arg.PasswordHash, arg.TermsVersion)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -105,6 +107,9 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Role,
 		&i.DisabledAt,
 		&i.LastSeenAt,
+		&i.SignupSource,
+		&i.TermsAcceptedAt,
+		&i.TermsVersion,
 	)
 	return i, err
 }
@@ -165,7 +170,7 @@ func (q *Queries) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at FROM users
+SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version FROM users
 WHERE lower(email) = lower($1)
 `
 
@@ -189,12 +194,15 @@ func (q *Queries) GetUserByEmail(ctx context.Context, lower string) (User, error
 		&i.Role,
 		&i.DisabledAt,
 		&i.LastSeenAt,
+		&i.SignupSource,
+		&i.TermsAcceptedAt,
+		&i.TermsVersion,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at FROM users
+SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version FROM users
 WHERE id = $1
 `
 
@@ -217,6 +225,9 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Role,
 		&i.DisabledAt,
 		&i.LastSeenAt,
+		&i.SignupSource,
+		&i.TermsAcceptedAt,
+		&i.TermsVersion,
 	)
 	return i, err
 }

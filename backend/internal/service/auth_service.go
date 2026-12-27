@@ -28,7 +28,26 @@ var (
 	ErrInvalidRefreshToken = errors.New("invalid or expired refresh token")
 	// ErrAccountDisabled: an admin disabled the account; it cannot sign in or refresh.
 	ErrAccountDisabled = errors.New("account disabled")
+	// ErrTermsRequired: sign-up without the consent box (terms + privacy, 16+ or a parent's /
+	// guardian's consent) ticked.
+	ErrTermsRequired = errors.New("terms not accepted")
 )
+
+// TermsVersion is the version of the terms + privacy text a new account accepts, stored in
+// users.terms_version with terms_accepted_at. Bump it when the text changes (the real text is
+// still to come: /terms and /privacy are DRAFT placeholders).
+const TermsVersion = "2026-12-draft"
+
+// SignupInput is one sign-up.
+type SignupInput struct {
+	Email, Password string
+	// InviteToken (optional, from an invite link): a valid invite skips the
+	// SIGNUP_ALLOWED_EMAILS allowlist and gives the account the invite's role and label.
+	InviteToken string
+	// AcceptedTerms: the consent box was ticked; required (ErrTermsRequired).
+	AcceptedTerms bool
+	IP            string // client IP, for the audit row of an invite sign-up
+}
 
 type AuthTokens struct {
 	AccessToken  string
@@ -162,19 +181,15 @@ func (s *AuthService) ResetPassword(ctx context.Context, rawToken, newPassword s
 	})
 }
 
-// Register creates the account and signs the learner in (remembered), so they go straight
-// into the app.
-func (s *AuthService) Register(ctx context.Context, email, password string) (*domain.User, *AuthTokens, error) {
-	return s.RegisterWithInvite(ctx, email, password, "", "")
-}
-
-// RegisterWithInvite is Register with an optional invite token (from an invite link). A valid
-// invite skips the SIGNUP_ALLOWED_EMAILS allowlist and gives the account the invite's role;
-// using the invite, creating the account and the audit row are one transaction. inviteToken
-// "" = a plain sign-up. ip is the client IP for the audit row.
-func (s *AuthService) RegisterWithInvite(ctx context.Context, email, password, inviteToken, ip string) (*domain.User, *AuthTokens, error) {
-	email = NormalizeEmail(email)
-	inviteToken = strings.TrimSpace(inviteToken)
+// Signup creates the account and signs the learner in (remembered), so they go straight into
+// the app. The consent record (TermsVersion, now) is stored in the same row. With an invite,
+// using the invite, creating the account and the audit row are one transaction.
+func (s *AuthService) Signup(ctx context.Context, in SignupInput) (*domain.User, *AuthTokens, error) {
+	if !in.AcceptedTerms {
+		return nil, nil, ErrTermsRequired
+	}
+	email, password, ip := NormalizeEmail(in.Email), in.Password, in.IP
+	inviteToken := strings.TrimSpace(in.InviteToken)
 	if inviteToken == "" && !SignupAllowed(s.cfg.SignupAllowedEmails, email) {
 		return nil, nil, ErrSignupClosed
 	}
@@ -196,7 +211,7 @@ func (s *AuthService) RegisterWithInvite(ctx context.Context, email, password, i
 
 	var user *domain.User
 	if inviteToken == "" {
-		user, err = s.users.Create(ctx, email, string(hash))
+		user, err = s.users.Create(ctx, email, string(hash), TermsVersion)
 	} else {
 		user, err = s.createInvited(ctx, email, string(hash), inviteToken, ip)
 	}

@@ -76,7 +76,9 @@ type AdminRepository interface {
 	// RedeemInvite uses one use of a valid invite for email; ErrNotFound when the invite is
 	// unknown, revoked, expired, used up or bound to another e-mail.
 	RedeemInvite(ctx context.Context, tokenHash, email string) (*domain.Invite, error)
-	CreateUserWithRole(ctx context.Context, email, passwordHash, role string) (*domain.User, error)
+	// CreateUserWithRole creates an invited account: the invite's role and label (signup_source,
+	// "" = NULL) and the consent record (terms_accepted_at = now(), termsVersion).
+	CreateUserWithRole(ctx context.Context, email, passwordHash, role, signupSource, termsVersion string) (*domain.User, error)
 }
 
 // AdminTxRunner runs multi-step admin writes (change + session revoke + audit row) in one
@@ -150,6 +152,7 @@ func (r *adminRepository) ListUsers(ctx context.Context, f domain.UserFilter) ([
 		out = append(out, domain.AdminUser{
 			ID: row.ID, Email: row.Email, Role: row.Role, DisabledAt: timePtr(row.DisabledAt),
 			LastSeenAt: timePtr(row.LastSeenAt), CreatedAt: row.CreatedAt.Time, Attempts: row.Attempts,
+			Attempts7d: row.Attempts7d, ActivatedAt: timePtr(row.FirstAttemptAt), SignupSource: row.SignupSource.String,
 		})
 	}
 	return out, total, nil
@@ -172,7 +175,7 @@ func (r *adminRepository) UserUsage(ctx context.Context, id uuid.UUID) (*domain.
 		return nil, err
 	}
 	return &domain.UserUsage{
-		AttemptsTotal: row.AttemptsTotal, Attempts7d: row.Attempts7d, LastAttemptAt: timePtr(row.LastAttemptAt),
+		AttemptsTotal: row.AttemptsTotal, Attempts7d: row.Attempts7d, LastAttemptAt: timePtr(row.LastAttemptAt), ActivatedAt: timePtr(row.FirstAttemptAt),
 		Lessons: row.Lessons, ReviewWords: row.ReviewWords, GamePlays: row.GamePlays, LiveSessions: row.LiveSessions,
 	}, nil
 }
@@ -281,7 +284,7 @@ func (r *adminRepository) ListAudit(ctx context.Context, f domain.AuditFilter) (
 func toDomainInvite(row sqlcgen.Invite) *domain.Invite {
 	return &domain.Invite{
 		ID: row.ID, Email: row.Email.String, Role: row.Role, MaxUses: int(row.MaxUses), Uses: int(row.Uses),
-		Note: row.Note, CreatedBy: uuidPtr(row.CreatedBy), ExpiresAt: row.ExpiresAt.Time,
+		Note: row.Note, Label: row.Label.String, CreatedBy: uuidPtr(row.CreatedBy), ExpiresAt: row.ExpiresAt.Time,
 		RevokedAt: timePtr(row.RevokedAt), CreatedAt: row.CreatedAt.Time,
 	}
 }
@@ -289,7 +292,7 @@ func toDomainInvite(row sqlcgen.Invite) *domain.Invite {
 func (r *adminRepository) CreateInvite(ctx context.Context, in domain.NewInvite) (*domain.Invite, error) {
 	row, err := r.q.CreateInvite(ctx, sqlcgen.CreateInviteParams{
 		TokenHash: in.TokenHash, Email: optText(in.Email), Role: in.Role, MaxUses: int32(in.MaxUses),
-		Note: in.Note, CreatedBy: optUUID(&in.CreatedBy),
+		Note: in.Note, Label: optText(in.Label), CreatedBy: optUUID(&in.CreatedBy),
 		ExpiresAt: pgtype.Timestamptz{Time: in.ExpiresAt, Valid: true},
 	})
 	if err != nil {
@@ -307,7 +310,7 @@ func (r *adminRepository) ListInvites(ctx context.Context) ([]domain.Invite, err
 	for _, row := range rows {
 		out = append(out, domain.Invite{
 			ID: row.ID, Email: row.Email.String, Role: row.Role, MaxUses: int(row.MaxUses), Uses: int(row.Uses),
-			Note: row.Note, CreatedBy: uuidPtr(row.CreatedBy), CreatedByEmail: row.CreatedByEmail.String,
+			Note: row.Note, Label: row.Label.String, CreatedBy: uuidPtr(row.CreatedBy), CreatedByEmail: row.CreatedByEmail.String,
 			ExpiresAt: row.ExpiresAt.Time, RevokedAt: timePtr(row.RevokedAt), CreatedAt: row.CreatedAt.Time,
 		})
 	}
@@ -348,8 +351,11 @@ func (r *adminRepository) RedeemInvite(ctx context.Context, tokenHash, email str
 	return toDomainInvite(row), nil
 }
 
-func (r *adminRepository) CreateUserWithRole(ctx context.Context, email, passwordHash, role string) (*domain.User, error) {
-	row, err := r.q.CreateUserWithRole(ctx, sqlcgen.CreateUserWithRoleParams{Email: email, PasswordHash: passwordHash, Role: role})
+func (r *adminRepository) CreateUserWithRole(ctx context.Context, email, passwordHash, role, signupSource, termsVersion string) (*domain.User, error) {
+	row, err := r.q.CreateUserWithRole(ctx, sqlcgen.CreateUserWithRoleParams{
+		Email: email, PasswordHash: passwordHash, Role: role,
+		SignupSource: optText(signupSource), TermsVersion: pgtype.Text{String: termsVersion, Valid: true},
+	})
 	if err != nil {
 		return nil, err
 	}

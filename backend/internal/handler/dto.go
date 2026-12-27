@@ -81,6 +81,20 @@ type adminUserJSON struct {
 	LastSeenAt *time.Time `json:"lastSeenAt"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	Attempts   int64      `json:"attempts"`
+	// P1-c: activated = at least one scored attempt (activatedAt = the first one, null = not
+	// yet); attempts7d = attempts in the last 7 days.
+	Activated   bool       `json:"activated"`
+	ActivatedAt *time.Time `json:"activatedAt"`
+	Attempts7d  int64      `json:"attempts7d"`
+	// P1-a: the invite label at sign-up; null = signed up without an invite.
+	SignupSource *string `json:"signupSource"`
+}
+
+func optStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // adminUserListJSON: GET /admin/users.
@@ -97,6 +111,8 @@ func toAdminUserListJSON(us []domain.AdminUser, total int64, page, size int) adm
 		out.Users = append(out.Users, adminUserJSON{
 			ID: u.ID, Email: u.Email, Role: u.Role, Status: userStatus(u.DisabledAt), DisabledAt: u.DisabledAt,
 			LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt, Attempts: u.Attempts,
+			Activated: u.ActivatedAt != nil, ActivatedAt: u.ActivatedAt, Attempts7d: u.Attempts7d,
+			SignupSource: optStr(u.SignupSource),
 		})
 	}
 	return out
@@ -106,6 +122,7 @@ type adminUsageJSON struct {
 	AttemptsTotal int64      `json:"attemptsTotal"`
 	Attempts7d    int64      `json:"attempts7d"`
 	LastAttemptAt *time.Time `json:"lastAttemptAt"`
+	ActivatedAt   *time.Time `json:"activatedAt"` // first scored attempt; null = not activated
 	Lessons       int64      `json:"lessons"`
 	ReviewWords   int64      `json:"reviewWords"`
 	GamePlays     int64      `json:"gamePlays"`
@@ -124,6 +141,10 @@ type adminUserProfileJSON struct {
 	SelfBand   *float32   `json:"selfBand"`
 	TargetBand *float32   `json:"targetBand"`
 	DailyGoal  int        `json:"dailyGoal"`
+	// P1-a / P1-b: invite label at sign-up and the consent record (null for older accounts).
+	SignupSource    *string    `json:"signupSource"`
+	TermsAcceptedAt *time.Time `json:"termsAcceptedAt"`
+	TermsVersion    *string    `json:"termsVersion"`
 }
 
 // adminUserDetailJSON: GET /admin/users/:id. No password hash, no tokens.
@@ -139,10 +160,11 @@ func toAdminUserDetailJSON(d *service.UserDetail) adminUserDetailJSON {
 			ID: u.ID, Email: u.Email, Role: roleOrLearner(u.Role), Status: userStatus(u.DisabledAt),
 			DisabledAt: u.DisabledAt, LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt,
 			Lang: i18n.Normalize(u.Lang), SelfBand: u.SelfBand, TargetBand: u.TargetBand,
-			DailyGoal: service.DailyGoalOrDefault(u.DailyGoal),
+			DailyGoal:    service.DailyGoalOrDefault(u.DailyGoal),
+			SignupSource: optStr(u.SignupSource), TermsAcceptedAt: u.TermsAcceptedAt, TermsVersion: optStr(u.TermsVersion),
 		},
 		Usage: adminUsageJSON{
-			AttemptsTotal: g.AttemptsTotal, Attempts7d: g.Attempts7d, LastAttemptAt: g.LastAttemptAt,
+			AttemptsTotal: g.AttemptsTotal, Attempts7d: g.Attempts7d, LastAttemptAt: g.LastAttemptAt, ActivatedAt: g.ActivatedAt,
 			Lessons: g.Lessons, ReviewWords: g.ReviewWords, GamePlays: g.GamePlays, LiveSessions: g.LiveSessions,
 		},
 	}
@@ -210,6 +232,7 @@ type inviteJSON struct {
 	MaxUses        int        `json:"maxUses"`
 	Uses           int        `json:"uses"`
 	Note           string     `json:"note"`
+	Label          *string    `json:"label"` // cohort / channel; null = none (P1-a)
 	CreatedByEmail string     `json:"createdByEmail"`
 	ExpiresAt      time.Time  `json:"expiresAt"`
 	RevokedAt      *time.Time `json:"revokedAt"`
@@ -219,7 +242,7 @@ type inviteJSON struct {
 
 func toInviteJSON(i *domain.Invite, now time.Time) inviteJSON {
 	return inviteJSON{
-		ID: i.ID, Email: i.Email, Role: i.Role, MaxUses: i.MaxUses, Uses: i.Uses, Note: i.Note,
+		ID: i.ID, Email: i.Email, Role: i.Role, MaxUses: i.MaxUses, Uses: i.Uses, Note: i.Note, Label: optStr(i.Label),
 		CreatedByEmail: i.CreatedByEmail, ExpiresAt: i.ExpiresAt, RevokedAt: i.RevokedAt,
 		CreatedAt: i.CreatedAt, Status: i.Status(now),
 	}

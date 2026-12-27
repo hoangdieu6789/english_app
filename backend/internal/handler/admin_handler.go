@@ -246,6 +246,7 @@ type createInviteRequest struct {
 	MaxUses int    `json:"maxUses"`
 	Days    int    `json:"days"`
 	Note    string `json:"note" validate:"max=600"`
+	Label   string `json:"label" validate:"max=80"` // P1-a; the service checks [a-z0-9:_-]{1,40}
 }
 
 // CreateInvite: POST /admin/invites {"email"?, "role"?, "maxUses"?, "days"?, "note"?}. The
@@ -260,7 +261,7 @@ func (h *AdminHandler) CreateInvite(c echo.Context) error {
 		return err
 	}
 	created, err := h.svc.CreateInvite(c.Request().Context(), a, service.InviteInput{
-		Email: strings.TrimSpace(req.Email), Role: rbac.Role(req.Role), MaxUses: req.MaxUses, Days: req.Days, Note: req.Note,
+		Email: strings.TrimSpace(req.Email), Role: rbac.Role(req.Role), MaxUses: req.MaxUses, Days: req.Days, Note: req.Note, Label: req.Label,
 	})
 	if err != nil {
 		return adminError(c, err, "create invite")

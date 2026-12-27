@@ -20,6 +20,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"golang.org/x/crypto/bcrypt"
 
+	"englishapp/backend/internal/i18n"
 	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/repository"
 	"englishapp/backend/internal/service"
@@ -100,6 +101,15 @@ func (r apiResp) errCode() string {
 }
 
 func (env *adminEnv) do(method, path, token, body string, cookies ...*http.Cookie) apiResp {
+	return env.doReq(method, path, token, "", body, cookies...)
+}
+
+// doLang is do without a token, in a language (X-Lang-like header of internal/i18n).
+func (env *adminEnv) doLang(method, path, lang, body string) apiResp {
+	return env.doReq(method, path, "", lang, body)
+}
+
+func (env *adminEnv) doReq(method, path, token, lang, body string, cookies ...*http.Cookie) apiResp {
 	env.t.Helper()
 	var rd *strings.Reader
 	if body != "" {
@@ -108,6 +118,9 @@ func (env *adminEnv) do(method, path, token, body string, cookies ...*http.Cooki
 		rd = strings.NewReader("")
 	}
 	req := httptest.NewRequest(method, path, rd)
+	if lang != "" {
+		req.Header.Set(i18n.Header, lang)
+	}
 	if body != "" {
 		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	}
@@ -301,7 +314,7 @@ func TestDBAdminIDOR(t *testing.T) {
 	var inv struct{ Token string }
 	_ = json.Unmarshal([]byte(created.body), &inv)
 	r = env.do(http.MethodPost, "/api/auth/register", "",
-		fmt.Sprintf(`{"email":%q,"password":%q,"inviteToken":%q,"role":"owner"}`, env.email("sneaky"), dbTestPassword, inv.Token))
+		fmt.Sprintf(`{"email":%q,"password":%q,"inviteToken":%q,"role":"owner","acceptTerms":true}`, env.email("sneaky"), dbTestPassword, inv.Token))
 	env.expect(r, 201, "register with role in body")
 	var id uuid.UUID
 	if err := env.pool.QueryRow(context.Background(), `SELECT id FROM users WHERE email = $1`, env.email("sneaky")).Scan(&id); err != nil {
@@ -426,7 +439,7 @@ func (env *adminEnv) createInvite(token, body string) (id, raw string) {
 
 func (env *adminEnv) register(email, token string) apiResp {
 	return env.do(http.MethodPost, "/api/auth/register", "",
-		fmt.Sprintf(`{"email":%q,"password":%q,"inviteToken":%q}`, email, dbTestPassword, token))
+		fmt.Sprintf(`{"email":%q,"password":%q,"inviteToken":%q,"acceptTerms":true}`, email, dbTestPassword, token))
 }
 
 // TestDBInviteMisuse: wrong e-mail, used up, expired, revoked and unknown invites are refused;
@@ -437,7 +450,7 @@ func TestDBInviteMisuse(t *testing.T) {
 	_, owner := env.user("owner", "owner")
 
 	// Plain sign-up is closed (allowlist "none").
-	env.expect(env.do(http.MethodPost, "/api/auth/register", "", fmt.Sprintf(`{"email":%q,"password":%q}`, env.email("plain"), dbTestPassword)), 403, "closed")
+	env.expect(env.do(http.MethodPost, "/api/auth/register", "", fmt.Sprintf(`{"email":%q,"password":%q,"acceptTerms":true}`, env.email("plain"), dbTestPassword)), 403, "closed")
 
 	// Bound to one e-mail.
 	boundID, bound := env.createInvite(admin, fmt.Sprintf(`{"email":%q,"days":3,"note":"cousin"}`, strings.ToUpper(env.email("bound"))))

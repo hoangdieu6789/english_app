@@ -63,14 +63,27 @@ func (q *Queries) AdminListOwners(ctx context.Context) ([]AdminListOwnersRow, er
 }
 
 const adminListUsers = `-- name: AdminListUsers :many
-SELECT u.id, u.email, u.role, u.disabled_at, u.last_seen_at, u.created_at,
-  (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = u.id)::bigint AS attempts
-FROM users u
-WHERE ($1::text IS NULL OR u.email ILIKE '%' || $1::text || '%' ESCAPE '\')
-  AND ($2::text IS NULL OR u.role = $2::text)
-  AND ($3::boolean IS NULL OR (u.disabled_at IS NOT NULL) = $3::boolean)
+SELECT u.id, u.email, u.role, u.disabled_at, u.last_seen_at, u.created_at, u.signup_source,
+  s.attempts::bigint AS attempts,
+  s.attempts_7d::bigint AS attempts_7d,
+  s.first_attempt_at::timestamptz AS first_attempt_at
+FROM (
+  SELECT u.id, u.email, u.role, u.disabled_at, u.last_seen_at, u.created_at, u.signup_source
+  FROM users u
+  WHERE ($1::text IS NULL OR u.email ILIKE '%' || $1::text || '%' ESCAPE '\')
+    AND ($2::text IS NULL OR u.role = $2::text)
+    AND ($3::boolean IS NULL OR (u.disabled_at IS NOT NULL) = $3::boolean)
+  ORDER BY u.created_at DESC, u.id
+  LIMIT $5 OFFSET $4
+) u
+CROSS JOIN LATERAL (
+  SELECT count(*) AS attempts,
+    count(*) FILTER (WHERE a.created_at > now() - interval '7 days') AS attempts_7d,
+    min(a.created_at) AS first_attempt_at
+  FROM pronunciation_attempts a
+  WHERE a.user_id = u.id
+) s
 ORDER BY u.created_at DESC, u.id
-LIMIT $5 OFFSET $4
 `
 
 type AdminListUsersParams struct {
@@ -82,16 +95,24 @@ type AdminListUsersParams struct {
 }
 
 type AdminListUsersRow struct {
-	ID         uuid.UUID          `json:"id"`
-	Email      string             `json:"email"`
-	Role       string             `json:"role"`
-	DisabledAt pgtype.Timestamptz `json:"disabled_at"`
-	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	Attempts   int64              `json:"attempts"`
+	ID             uuid.UUID          `json:"id"`
+	Email          string             `json:"email"`
+	Role           string             `json:"role"`
+	DisabledAt     pgtype.Timestamptz `json:"disabled_at"`
+	LastSeenAt     pgtype.Timestamptz `json:"last_seen_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	SignupSource   pgtype.Text        `json:"signup_source"`
+	Attempts       int64              `json:"attempts"`
+	Attempts7d     int64              `json:"attempts_7d"`
+	FirstAttemptAt pgtype.Timestamptz `json:"first_attempt_at"`
 }
 
 // q is matched as a substring of the e-mail; the caller escapes % _ and \ (ESCAPE '\').
+// [BR] P1-c: activation and engagement in the same query (no N+1): the page of users is cut
+// first, then one LATERAL aggregate per row over pronunciation_attempts, served by
+// idx_pronunciation_attempts_user_created (user_id, created_at DESC). "Activated" = at least
+// one row in pronunciation_attempts: a row is written only after Azure returned scores
+// (overall_score is NOT NULL; failed scoring writes nothing), so every row is a scored answer.
 func (q *Queries) AdminListUsers(ctx context.Context, arg AdminListUsersParams) ([]AdminListUsersRow, error) {
 	rows, err := q.db.Query(ctx, adminListUsers,
 		arg.Q,
@@ -114,7 +135,10 @@ func (q *Queries) AdminListUsers(ctx context.Context, arg AdminListUsersParams) 
 			&i.DisabledAt,
 			&i.LastSeenAt,
 			&i.CreatedAt,
+			&i.SignupSource,
 			&i.Attempts,
+			&i.Attempts7d,
+			&i.FirstAttemptAt,
 		); err != nil {
 			return nil, err
 		}
@@ -248,6 +272,7 @@ SELECT
   (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = $1)::bigint AS attempts_total,
   (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = $1 AND a.created_at > now() - interval '7 days')::bigint AS attempts_7d,
   (SELECT max(a.created_at) FROM pronunciation_attempts a WHERE a.user_id = $1)::timestamptz AS last_attempt_at,
+  (SELECT min(a.created_at) FROM pronunciation_attempts a WHERE a.user_id = $1)::timestamptz AS first_attempt_at,
   (SELECT count(*) FROM lessons l WHERE l.owner_id = $1)::bigint AS lessons,
   (SELECT count(*) FROM review_words r WHERE r.user_id = $1)::bigint AS review_words,
   (SELECT count(*) FROM game_plays g WHERE g.user_id = $1)::bigint AS game_plays,
@@ -255,13 +280,14 @@ SELECT
 `
 
 type AdminUserStatsRow struct {
-	AttemptsTotal int64              `json:"attempts_total"`
-	Attempts7d    int64              `json:"attempts_7d"`
-	LastAttemptAt pgtype.Timestamptz `json:"last_attempt_at"`
-	Lessons       int64              `json:"lessons"`
-	ReviewWords   int64              `json:"review_words"`
-	GamePlays     int64              `json:"game_plays"`
-	LiveSessions  int64              `json:"live_sessions"`
+	AttemptsTotal  int64              `json:"attempts_total"`
+	Attempts7d     int64              `json:"attempts_7d"`
+	LastAttemptAt  pgtype.Timestamptz `json:"last_attempt_at"`
+	FirstAttemptAt pgtype.Timestamptz `json:"first_attempt_at"`
+	Lessons        int64              `json:"lessons"`
+	ReviewWords    int64              `json:"review_words"`
+	GamePlays      int64              `json:"game_plays"`
+	LiveSessions   int64              `json:"live_sessions"`
 }
 
 // Usage of one learner from the existing tables (no new counters in P1).
@@ -272,6 +298,7 @@ func (q *Queries) AdminUserStats(ctx context.Context, userID uuid.UUID) (AdminUs
 		&i.AttemptsTotal,
 		&i.Attempts7d,
 		&i.LastAttemptAt,
+		&i.FirstAttemptAt,
 		&i.Lessons,
 		&i.ReviewWords,
 		&i.GamePlays,
@@ -308,9 +335,9 @@ func (q *Queries) CountAudit(ctx context.Context, arg CountAuditParams) (int64, 
 }
 
 const createInvite = `-- name: CreateInvite :one
-INSERT INTO invites (token_hash, email, role, max_uses, note, created_by, expires_at)
-VALUES ($1, $7, $2, $3, $4, $5, $6)
-RETURNING id, token_hash, email, role, max_uses, uses, note, created_by, expires_at, revoked_at, created_at
+INSERT INTO invites (token_hash, email, role, max_uses, note, created_by, expires_at, label)
+VALUES ($1, $7, $2, $3, $4, $5, $6, $8)
+RETURNING id, token_hash, email, role, max_uses, uses, note, label, created_by, expires_at, revoked_at, created_at
 `
 
 type CreateInviteParams struct {
@@ -321,6 +348,7 @@ type CreateInviteParams struct {
 	CreatedBy pgtype.UUID        `json:"created_by"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 	Email     pgtype.Text        `json:"email"`
+	Label     pgtype.Text        `json:"label"`
 }
 
 func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Invite, error) {
@@ -332,6 +360,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 		arg.CreatedBy,
 		arg.ExpiresAt,
 		arg.Email,
+		arg.Label,
 	)
 	var i Invite
 	err := row.Scan(
@@ -342,6 +371,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 		&i.MaxUses,
 		&i.Uses,
 		&i.Note,
+		&i.Label,
 		&i.CreatedBy,
 		&i.ExpiresAt,
 		&i.RevokedAt,
@@ -351,20 +381,28 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 }
 
 const createUserWithRole = `-- name: CreateUserWithRole :one
-INSERT INTO users (email, password_hash, role)
-VALUES ($1, $2, $3)
-RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at
+INSERT INTO users (email, password_hash, role, signup_source, terms_accepted_at, terms_version)
+VALUES ($1, $2, $3, $4, now(), $5)
+RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version
 `
 
 type CreateUserWithRoleParams struct {
-	Email        string `json:"email"`
-	PasswordHash string `json:"password_hash"`
-	Role         string `json:"role"`
+	Email        string      `json:"email"`
+	PasswordHash string      `json:"password_hash"`
+	Role         string      `json:"role"`
+	SignupSource pgtype.Text `json:"signup_source"`
+	TermsVersion pgtype.Text `json:"terms_version"`
 }
 
-// Sign-up with an invite (the invite's role).
+// Sign-up with an invite: the invite's role and label (signup_source), and the consent record.
 func (q *Queries) CreateUserWithRole(ctx context.Context, arg CreateUserWithRoleParams) (User, error) {
-	row := q.db.QueryRow(ctx, createUserWithRole, arg.Email, arg.PasswordHash, arg.Role)
+	row := q.db.QueryRow(ctx, createUserWithRole,
+		arg.Email,
+		arg.PasswordHash,
+		arg.Role,
+		arg.SignupSource,
+		arg.TermsVersion,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -382,12 +420,15 @@ func (q *Queries) CreateUserWithRole(ctx context.Context, arg CreateUserWithRole
 		&i.Role,
 		&i.DisabledAt,
 		&i.LastSeenAt,
+		&i.SignupSource,
+		&i.TermsAcceptedAt,
+		&i.TermsVersion,
 	)
 	return i, err
 }
 
 const getInviteByHash = `-- name: GetInviteByHash :one
-SELECT id, token_hash, email, role, max_uses, uses, note, created_by, expires_at, revoked_at, created_at FROM invites WHERE token_hash = $1
+SELECT id, token_hash, email, role, max_uses, uses, note, label, created_by, expires_at, revoked_at, created_at FROM invites WHERE token_hash = $1
 `
 
 func (q *Queries) GetInviteByHash(ctx context.Context, tokenHash string) (Invite, error) {
@@ -401,6 +442,7 @@ func (q *Queries) GetInviteByHash(ctx context.Context, tokenHash string) (Invite
 		&i.MaxUses,
 		&i.Uses,
 		&i.Note,
+		&i.Label,
 		&i.CreatedBy,
 		&i.ExpiresAt,
 		&i.RevokedAt,
@@ -529,7 +571,7 @@ func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]ListAud
 }
 
 const listInvites = `-- name: ListInvites :many
-SELECT i.id, i.email, i.role, i.max_uses, i.uses, i.note, i.created_by, cu.email AS created_by_email,
+SELECT i.id, i.email, i.role, i.max_uses, i.uses, i.note, i.label, i.created_by, cu.email AS created_by_email,
   i.expires_at, i.revoked_at, i.created_at
 FROM invites i
 LEFT JOIN users cu ON cu.id = i.created_by
@@ -544,6 +586,7 @@ type ListInvitesRow struct {
 	MaxUses        int32              `json:"max_uses"`
 	Uses           int32              `json:"uses"`
 	Note           string             `json:"note"`
+	Label          pgtype.Text        `json:"label"`
 	CreatedBy      pgtype.UUID        `json:"created_by"`
 	CreatedByEmail pgtype.Text        `json:"created_by_email"`
 	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
@@ -567,6 +610,7 @@ func (q *Queries) ListInvites(ctx context.Context) ([]ListInvitesRow, error) {
 			&i.MaxUses,
 			&i.Uses,
 			&i.Note,
+			&i.Label,
 			&i.CreatedBy,
 			&i.CreatedByEmail,
 			&i.ExpiresAt,
@@ -587,7 +631,7 @@ const redeemInvite = `-- name: RedeemInvite :one
 UPDATE invites SET uses = uses + 1
 WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
   AND uses < max_uses AND (email IS NULL OR email = $2::text)
-RETURNING id, token_hash, email, role, max_uses, uses, note, created_by, expires_at, revoked_at, created_at
+RETURNING id, token_hash, email, role, max_uses, uses, note, label, created_by, expires_at, revoked_at, created_at
 `
 
 type RedeemInviteParams struct {
@@ -608,6 +652,7 @@ func (q *Queries) RedeemInvite(ctx context.Context, arg RedeemInviteParams) (Inv
 		&i.MaxUses,
 		&i.Uses,
 		&i.Note,
+		&i.Label,
 		&i.CreatedBy,
 		&i.ExpiresAt,
 		&i.RevokedAt,

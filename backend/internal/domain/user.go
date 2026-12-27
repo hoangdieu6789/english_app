@@ -22,6 +22,13 @@ type User struct {
 	Role       string
 	DisabledAt *time.Time // set = the account is disabled: no sign-in, no refresh, no admin routes
 	LastSeenAt *time.Time // last sign-in or refresh
+	// SignupSource is the label of the invite the account signed up with ("founding",
+	// "tutor:lan"); "" = no invite (P1-a).
+	SignupSource string
+	// TermsAcceptedAt / TermsVersion: the consent record (P1-b); nil / "" for accounts older
+	// than the consent checkbox.
+	TermsAcceptedAt *time.Time
+	TermsVersion    string
 }
 
 // Disabled reports whether the account is disabled.

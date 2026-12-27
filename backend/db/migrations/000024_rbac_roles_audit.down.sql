@@ -14,6 +14,10 @@ DROP TABLE IF EXISTS audit_log;
 DROP INDEX IF EXISTS idx_users_created_at;
 DROP INDEX IF EXISTS idx_users_role;
 ALTER TABLE users
+  DROP CONSTRAINT IF EXISTS users_terms_pair,
+  DROP COLUMN IF EXISTS terms_version,
+  DROP COLUMN IF EXISTS terms_accepted_at,
+  DROP COLUMN IF EXISTS signup_source,
   DROP COLUMN IF EXISTS last_seen_at,
   DROP COLUMN IF EXISTS disabled_at,
   DROP COLUMN IF EXISTS role;

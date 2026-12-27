@@ -60,6 +60,9 @@ type registerRequest struct {
 	// InviteToken (optional, from an invite link): a valid invite skips the sign-up
 	// allowlist. A "role" in the body is never read: the role comes from the invite only.
 	InviteToken string `json:"inviteToken" validate:"max=128"`
+	// AcceptTerms: the consent box (terms + privacy, 16+ or a parent's/guardian's consent).
+	// Required; stored as users.terms_accepted_at + terms_version.
+	AcceptTerms bool `json:"acceptTerms"`
 }
 
 func (h *AuthHandler) Register(c echo.Context) error {
@@ -74,9 +77,17 @@ func (h *AuthHandler) Register(c echo.Context) error {
 	if err := validate.Struct(req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
+	if !req.AcceptTerms {
+		return middleware.CodedError(http.StatusBadRequest, codeTermsRequired, i18n.T(middleware.RequestLang(c), i18n.MsgTermsRequired))
+	}
 
-	user, tokens, err := h.svc.RegisterWithInvite(c.Request().Context(), req.Email, req.Password, req.InviteToken, c.RealIP())
+	user, tokens, err := h.svc.Signup(c.Request().Context(), service.SignupInput{
+		Email: req.Email, Password: req.Password, InviteToken: req.InviteToken, AcceptedTerms: req.AcceptTerms, IP: c.RealIP(),
+	})
 	if err != nil {
+		if errors.Is(err, service.ErrTermsRequired) {
+			return middleware.CodedError(http.StatusBadRequest, codeTermsRequired, i18n.T(middleware.RequestLang(c), i18n.MsgTermsRequired))
+		}
 		if errors.Is(err, service.ErrEmailTaken) {
 			return echo.NewHTTPError(http.StatusConflict, "email already registered")
 		}
@@ -100,6 +111,7 @@ func (h *AuthHandler) Register(c echo.Context) error {
 const (
 	codeInviteInvalid = "invite_invalid"
 	codeInviteEmail   = "invite_email_mismatch"
+	codeTermsRequired = "terms_required"
 )
 
 // CheckInvite: GET /auth/invite/:token (public, auth rate limit). 200 with who the invite is
