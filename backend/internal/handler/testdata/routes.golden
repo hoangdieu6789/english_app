@@ -11,7 +11,6 @@ GET /api/admin/usage auth=true meter=- authRateLimit=false bodyLimit32M=false pe
 GET /api/admin/users auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
 GET /api/admin/users/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
 GET /api/admin/users/:id/billing auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
-GET /api/auth/invite/:token auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
 GET /api/auth/me auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/billing/orders auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/billing/plans auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
@@ -44,6 +43,7 @@ POST /api/admin/users/:id/grant auth=true meter=- authRateLimit=false bodyLimit3
 POST /api/admin/users/:id/revoke-sessions auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
 POST /api/admin/users/:id/usage/reset auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
 POST /api/auth/forgot-password auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
+POST /api/auth/invite/check auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
 POST /api/auth/login auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
 POST /api/auth/logout auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
 POST /api/auth/refresh auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-

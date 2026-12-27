@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -58,7 +59,8 @@ func (h *AuthHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	auth.POST("/logout", h.Logout)
 	auth.POST("/forgot-password", h.ForgotPassword, guard...)
 	auth.POST("/reset-password", h.ResetPassword, guard...)
-	auth.GET("/invite/:token", h.CheckInvite, guard...)
+	// The token goes in the body, never in the URL: URLs end up in access, error and ingress logs.
+	auth.POST("/invite/check", h.CheckInvite, guard...)
 	auth.GET("/me", h.Me, mw.RequireAuth)
 }
 
@@ -118,18 +120,26 @@ func (h *AuthHandler) Register(c echo.Context) error {
 	return c.JSON(http.StatusCreated, toUserJSON(user))
 }
 
-// Invite error codes (403 bodies of POST /auth/register and GET /auth/invite/:token).
+// Invite error codes (bodies of POST /auth/register and POST /auth/invite/check).
 const (
 	codeInviteInvalid = "invite_invalid"
 	codeInviteEmail   = "invite_email_mismatch"
 	codeTermsRequired = "terms_required"
 )
 
-// CheckInvite: GET /auth/invite/:token (public, auth rate limit). 200 with who the invite is
-// for (masked e-mail) when it can be used now; 404 invite_invalid otherwise (unknown,
-// revoked, expired and used up all look the same).
+type inviteCheckRequest struct {
+	Token string `json:"token"`
+}
+
+// CheckInvite: POST /auth/invite/check {"token"} (public, auth rate limit). 200 with who the
+// invite is for (masked e-mail) when it can be used now; 404 invite_invalid otherwise
+// (unknown, revoked, expired and used up all look the same).
 func (h *AuthHandler) CheckInvite(c echo.Context) error {
-	token := c.Param("token")
+	var req inviteCheckRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	token := strings.TrimSpace(req.Token)
 	if len(token) > 128 {
 		token = ""
 	}

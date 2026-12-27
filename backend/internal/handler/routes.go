@@ -13,7 +13,7 @@ import (
 //
 // /readyz (DB readiness) has no auth and no rate limit, like /healthz.
 // Today every /api route except the sign-in ones (/auth/register|login|refresh|logout|
-// forgot-password|reset-password, GET /auth/invite/:token) has RequireAuth, every route that
+// forgot-password|reset-password, POST /auth/invite/check) has RequireAuth, every route that
 // calls a paid AI service has Meter(metric) (SUB-001 P2: per-plan limits counted in
 // Postgres), and the stored audio needs a signed-in learner too. Two metrics are taken inside
 // handlers because only some requests use them: tts_clips (GET /api/tts cache misses) and

@@ -43,9 +43,8 @@ func newBillingEnv(t *testing.T) *billingEnv {
 		bg := context.Background()
 		like := "%@" + env.tag
 		ids := `(SELECT id FROM users WHERE email LIKE $1)`
+		// audit_log is append-only (P1 trigger): its rows stay.
 		for _, q := range []string{
-			`DELETE FROM audit_log WHERE target_id IN (SELECT id::text FROM users WHERE email LIKE $1) OR actor_id IN ` + ids +
-				` OR target_id IN (SELECT id::text FROM payment_orders WHERE user_id IN ` + ids + `)`,
 			`DELETE FROM subscriptions WHERE user_id IN ` + ids,
 			`DELETE FROM payment_orders WHERE user_id IN ` + ids,
 			`DELETE FROM usage_events WHERE user_id IN ` + ids,
@@ -282,7 +281,7 @@ func TestDBTrialGraceAndDowngrade(t *testing.T) {
 	}
 
 	// Premium 30 days granted now; renewal banner T-7…T-1, grace 3 days, then Free.
-	owner := env.user("owner", "owner")
+	owner := env.user("owner", "admin") // the DB allows one owner; Actor carries the role
 	pStart := env.now
 	if _, err := env.bill.Grant(ctx, &Actor{ID: owner, Role: rbac.Owner}, uid, GrantInput{Days: 30, Reason: "test"}); err != nil {
 		t.Fatal(err)
@@ -342,7 +341,7 @@ func limitOf(ls []Limit, metric, period string) int {
 func TestDBPremiumMockDayAndMonthLimits(t *testing.T) {
 	env := newBillingEnv(t)
 	ctx := context.Background()
-	owner := env.user("owner", "owner")
+	owner := env.user("owner", "admin") // the DB allows one owner; Actor carries the role
 	uid := env.user("prem", "learner")
 	if _, err := env.bill.Grant(ctx, &Actor{ID: owner, Role: rbac.Owner}, uid, GrantInput{Days: 60, Reason: "test"}); err != nil {
 		t.Fatal(err)
@@ -410,7 +409,7 @@ func TestDBEmergencyCapAndMockSession(t *testing.T) {
 func TestDBGrantStacksAndIsGuarded(t *testing.T) {
 	env := newBillingEnv(t)
 	ctx := context.Background()
-	owner := env.user("owner", "owner")
+	owner := env.user("owner", "admin") // the DB allows one owner; Actor carries the role
 	admin := env.user("admin", "admin")
 	admin2 := env.user("admin2", "admin")
 	uid := env.user("stack", "learner")
@@ -471,7 +470,7 @@ func TestDBGrantStacksAndIsGuarded(t *testing.T) {
 func TestDBOrdersMarkPaidIdempotent(t *testing.T) {
 	env := newBillingEnv(t)
 	ctx := context.Background()
-	owner := env.user("owner", "owner")
+	owner := env.user("owner", "admin") // the DB allows one owner; Actor carries the role
 	uid := env.user("buyer", "learner")
 	o, created, err := env.bill.CreateOrder(ctx, uid, "premium_3m")
 	if err != nil || !created || o.AmountVnd != 379000 || !strings.HasPrefix(o.Code, "SPK") || len(o.Code) != 9 {

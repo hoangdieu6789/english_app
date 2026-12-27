@@ -11,7 +11,8 @@ export const authApi = {
   register: (email: string, password: string, acceptTerms: boolean, inviteToken?: string) =>
     postJSON<SessionUser>("/auth/register", inviteToken ? { email, password, acceptTerms, inviteToken } : { email, password, acceptTerms }),
   /** Who an invite link is for (masked e-mail), or an ApiError 404 invite_invalid. */
-  checkInvite: (token: string) => request<InviteCheck>(`/auth/invite/${encodeURIComponent(token)}`, { method: "GET" }),
+  // POST with the token in the body: a token in a URL ends up in server and proxy logs.
+  checkInvite: (token: string) => postJSON<InviteCheck>("/auth/invite/check", { token }),
   // remember = false: the session ends when the browser closes (and after 24 h at most).
   login: (email: string, password: string, remember = true) =>
     postJSON<SessionUser>("/auth/login", { email, password, remember }),

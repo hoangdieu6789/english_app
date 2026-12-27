@@ -42,9 +42,10 @@ var (
 // Actor is who does an admin action: the signed-in user, their role (read from the DB by
 // RequirePermission) and the client IP for the audit log.
 type Actor struct {
-	ID   uuid.UUID
-	Role rbac.Role
-	IP   string
+	ID    uuid.UUID
+	Role  rbac.Role
+	IP    string
+	Email string // filled from the actor's row inside the transaction (lockActor)
 }
 
 // Admin list page sizes.
@@ -133,6 +134,26 @@ func mayAct(actor Actor, target *domain.User) error {
 	return nil
 }
 
+// lockActor re-reads the acting admin's row FOR SHARE inside the transaction and re-checks
+// permission p with the role found there (not the one read by the route middleware a moment
+// earlier): an admin demoted or disabled while the request is in flight gets ErrOutranked,
+// and a demotion running at the same time waits for this transaction. The returned Actor has
+// the fresh role and the e-mail.
+func lockActor(ctx context.Context, r repository.AdminRepository, actor Actor, p rbac.Permission) (Actor, error) {
+	row, err := r.LockActor(ctx, actor.ID)
+	if errors.Is(err, repository.ErrNotFound) {
+		return Actor{}, ErrOutranked
+	}
+	if err != nil {
+		return Actor{}, err
+	}
+	if row.Disabled() || !rbac.Can(rbac.Role(row.Role), p) {
+		return Actor{}, ErrOutranked
+	}
+	actor.Role, actor.Email = rbac.Role(row.Role), row.Email
+	return actor, nil
+}
+
 // lockTarget locks the target user row and checks mayAct.
 func lockTarget(ctx context.Context, r repository.AdminRepository, actor Actor, id uuid.UUID) (*domain.User, error) {
 	target, err := r.LockUser(ctx, id)
@@ -166,6 +187,10 @@ func (s *AdminService) SetRole(ctx context.Context, actor Actor, id uuid.UUID, r
 		return ErrRoleNotAllowed
 	}
 	return s.tx.InTx(ctx, func(r repository.AdminRepository) error {
+		actor, err := lockActor(ctx, r, actor, rbac.RolesWrite)
+		if err != nil {
+			return err
+		}
 		target, err := lockTarget(ctx, r, actor, id)
 		if err != nil {
 			return err
@@ -191,6 +216,10 @@ func (s *AdminService) SetRole(ctx context.Context, actor Actor, id uuid.UUID, r
 // already the case changes nothing and writes no audit row.
 func (s *AdminService) SetDisabled(ctx context.Context, actor Actor, id uuid.UUID, disabled bool, reason string) error {
 	return s.tx.InTx(ctx, func(r repository.AdminRepository) error {
+		actor, err := lockActor(ctx, r, actor, rbac.UsersWrite)
+		if err != nil {
+			return err
+		}
 		target, err := lockTarget(ctx, r, actor, id)
 		if err != nil {
 			return err
@@ -219,6 +248,10 @@ func (s *AdminService) SetDisabled(ctx context.Context, actor Actor, id uuid.UUI
 // expires, at most 15 minutes, on learner routes).
 func (s *AdminService) RevokeSessions(ctx context.Context, actor Actor, id uuid.UUID) error {
 	return s.tx.InTx(ctx, func(r repository.AdminRepository) error {
+		actor, err := lockActor(ctx, r, actor, rbac.UsersWrite)
+		if err != nil {
+			return err
+		}
 		if _, err := lockTarget(ctx, r, actor, id); err != nil {
 			return err
 		}
@@ -314,6 +347,13 @@ func (s *AdminService) CreateInvite(ctx context.Context, actor Actor, in InviteI
 	}
 	var inv *domain.Invite
 	err = s.tx.InTx(ctx, func(r repository.AdminRepository) error {
+		actor, err := lockActor(ctx, r, actor, rbac.InvitesWrite)
+		if err != nil {
+			return err
+		}
+		if in.Role == rbac.Admin && !rbac.Can(actor.Role, rbac.RolesWrite) {
+			return ErrInviteRoleDenied
+		}
 		inv, err = r.CreateInvite(ctx, domain.NewInvite{
 			TokenHash: hashToken(raw), Email: email, Role: string(in.Role), MaxUses: in.MaxUses,
 			Note: note, Label: label, CreatedBy: actor.ID, ExpiresAt: s.now().Add(time.Duration(in.Days) * 24 * time.Hour),
@@ -321,10 +361,12 @@ func (s *AdminService) CreateInvite(ctx context.Context, actor Actor, in InviteI
 		if err != nil {
 			return fmt.Errorf("create invite: %w", err)
 		}
+		inv.CreatedByEmail = actor.Email
+		// No plain e-mail in the audit log: a bound e-mail is kept masked only.
 		return r.InsertAudit(ctx, domain.AuditRecord{
 			ActorID: &actor.ID, Action: AuditInviteCreate, TargetType: "invite", TargetID: inv.ID.String(),
 			Detail: map[string]any{
-				"email": email, "role": string(in.Role), "maxUses": in.MaxUses,
+				"email": MaskEmail(email), "role": string(in.Role), "maxUses": in.MaxUses,
 				"expiresAt": inv.ExpiresAt.UTC().Format(time.RFC3339), "note": note, "label": label,
 			},
 			IP: actor.IP,
@@ -342,16 +384,31 @@ func (s *AdminService) InviteLink(raw string) string {
 	if s.cfg != nil {
 		origin = strings.TrimRight(s.cfg.FrontendOrigin, "/")
 	}
-	return origin + "/register?invite=" + raw
+	return origin + "/register#invite=" + raw
 }
 
 func (s *AdminService) ListInvites(ctx context.Context) ([]domain.Invite, error) {
 	return s.repo.ListInvites(ctx)
 }
 
-// RevokeInvite stops an invite from working.
+// RevokeInvite stops an invite from working. An admin invite (it would give admin rights) can
+// only be revoked by the owner (admin.roles.write), like it can only be created by the owner.
 func (s *AdminService) RevokeInvite(ctx context.Context, actor Actor, id uuid.UUID) error {
 	return s.tx.InTx(ctx, func(r repository.AdminRepository) error {
+		actor, err := lockActor(ctx, r, actor, rbac.InvitesWrite)
+		if err != nil {
+			return err
+		}
+		cur, err := r.GetInviteForUpdate(ctx, id)
+		if errors.Is(err, repository.ErrNotFound) {
+			return ErrInviteNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load invite: %w", err)
+		}
+		if cur.Role == string(rbac.Admin) && !rbac.Can(actor.Role, rbac.RolesWrite) {
+			return ErrInviteRoleDenied
+		}
 		inv, err := r.RevokeInvite(ctx, id)
 		if errors.Is(err, repository.ErrNotFound) {
 			return ErrInviteNotFound
@@ -361,7 +418,7 @@ func (s *AdminService) RevokeInvite(ctx context.Context, actor Actor, id uuid.UU
 		}
 		return r.InsertAudit(ctx, domain.AuditRecord{
 			ActorID: &actor.ID, Action: AuditInviteRevoke, TargetType: "invite", TargetID: id.String(),
-			Detail: map[string]any{"email": inv.Email, "role": inv.Role}, IP: actor.IP,
+			Detail: map[string]any{"email": MaskEmail(inv.Email), "role": inv.Role}, IP: actor.IP,
 		})
 	})
 }
@@ -397,6 +454,10 @@ func (s *AdminService) SetOwner(ctx context.Context, email string) (bool, error)
 		}
 		from := u.Role
 		if err := r.SetRole(ctx, u.ID, string(rbac.Owner)); err != nil {
+			// users_one_owner: another set-owner won the race between ListOwners and here.
+			if repository.IsUniqueViolation(err) {
+				return fmt.Errorf("%w (made owner at the same moment by another run; check with SELECT email FROM users WHERE role = 'owner')", ErrOwnerExists)
+			}
 			return err
 		}
 		changed = true

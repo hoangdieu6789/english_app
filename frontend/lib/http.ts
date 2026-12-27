@@ -30,7 +30,7 @@ export function renewSession(): Promise<boolean> {
   return refreshSession();
 }
 
-const NO_REFRESH = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout", "/auth/forgot-password", "/auth/reset-password"];
+const NO_REFRESH = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout", "/auth/forgot-password", "/auth/reset-password", "/auth/invite/check"];
 
 // The running mock test (POST /api/ielts/mock-tests id), or null.
 let mockTestId: string | null = null;

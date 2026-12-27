@@ -62,6 +62,10 @@ type AdminRepository interface {
 	Overview(ctx context.Context) (*domain.AdminOverview, error)
 	// LockUser reads the user FOR UPDATE (inside a transaction). ErrNotFound when gone.
 	LockUser(ctx context.Context, id uuid.UUID) (*domain.User, error)
+	// LockActor re-reads the acting admin FOR SHARE inside the transaction (ErrNotFound).
+	LockActor(ctx context.Context, id uuid.UUID) (*domain.User, error)
+	// GetInviteForUpdate locks one invite (ErrNotFound).
+	GetInviteForUpdate(ctx context.Context, id uuid.UUID) (*domain.Invite, error)
 	LockUserByEmail(ctx context.Context, email string) (*domain.User, error) // ErrNotFound
 	ListOwners(ctx context.Context) ([]domain.User, error)
 	SetRole(ctx context.Context, id uuid.UUID, role string) error
@@ -360,4 +364,26 @@ func (r *adminRepository) CreateUserWithRole(ctx context.Context, email, passwor
 		return nil, err
 	}
 	return toDomainUser(row), nil
+}
+
+func (r *adminRepository) LockActor(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+	row, err := r.q.AdminLockActor(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &domain.User{ID: row.ID, Email: row.Email, Role: row.Role, DisabledAt: timePtr(row.DisabledAt)}, nil
+}
+
+func (r *adminRepository) GetInviteForUpdate(ctx context.Context, id uuid.UUID) (*domain.Invite, error) {
+	row, err := r.q.GetInviteForUpdate(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return toDomainInvite(row), nil
 }

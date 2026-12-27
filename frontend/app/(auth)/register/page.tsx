@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authApi, authErrorMessage, type InviteCheck } from "@/lib/auth-api";
+import { inviteFromHash, urlWithoutHash } from "@/lib/invite-link";
 import { MAX_PASSWORD_BYTES, passwordTooLong } from "@/lib/password";
 import { useSessionStore } from "@/lib/session-store";
 import { useRedirectIfSignedIn } from "@/lib/use-redirect-if-signed-in";
@@ -11,24 +12,24 @@ import { saveLang, useI18n } from "@/lib/i18n";
 import { AuthError, AuthField, AuthLayout, AuthSwitch } from "@/components/auth-layout";
 import { Icon } from "@/components/icon";
 
-/** The consent sentence with [terms] / [privacy] turned into links (new tab, so the form
- * keeps what was typed). */
-function ConsentText() {
+/** The links to the terms and the privacy notice, next to the consent box but outside its
+ * label (a link inside a label makes clicking the text ambiguous for pointer and screen-reader
+ * users). They open in a new tab, so the form keeps what was typed. */
+function ConsentLinks() {
   const { t } = useI18n();
-  const parts = t("auth.consent.text").split(/(\[terms\]|\[privacy\])/);
   return (
-    <>
-      {parts.map((p, i) =>
-        p === "[terms]" || p === "[privacy]" ? (
-          <Link key={i} href={p === "[terms]" ? "/terms" : "/privacy"} target="_blank" rel="noopener" className="auth-check-link">
-            {t(p === "[terms]" ? "auth.consent.terms" : "auth.consent.privacy")}
-            <span className="ds-sr-only"> {t("auth.consent.newTab")}</span>
-          </Link>
-        ) : (
-          p
-        ),
-      )}
-    </>
+    <span id="consent-links" className="auth-check-links">
+      <span>{t("auth.consent.read")}</span>{" "}
+      <Link href="/terms" target="_blank" rel="noopener" className="auth-check-link">
+        {t("auth.consent.terms")}
+        <span className="ds-sr-only"> {t("auth.consent.newTab")}</span>
+      </Link>
+      <span aria-hidden> · </span>
+      <Link href="/privacy" target="_blank" rel="noopener" className="auth-check-link">
+        {t("auth.consent.privacy")}
+        <span className="ds-sr-only"> {t("auth.consent.newTab")}</span>
+      </Link>
+    </span>
   );
 }
 
@@ -46,16 +47,28 @@ export default function RegisterPage() {
   const [errorOn, setErrorOn] = useState<"fields" | "password" | "consent">("fields");
   const [loading, setLoading] = useState(false);
   const consentRef = useRef<HTMLInputElement>(null);
-  // Invite link (/register?invite=...): read once on the client; the API checks it.
+  // Invite link (/register#invite=<token>): the token is in the fragment, which no server ever
+  // sees. Read it once, take it out of the address bar (history, bookmarks, screen shares) and
+  // send it in POST bodies only.
   const [invite, setInvite] = useState("");
   const [inviteInfo, setInviteInfo] = useState<InviteCheck | null>(null);
   useRedirectIfSignedIn();
   useEffect(() => {
-    const token = new URLSearchParams(window.location.search).get("invite")?.trim() ?? "";
-    if (!token) return;
-    setInvite(token);
-    authApi.checkInvite(token).then(setInviteInfo, (err) => setError(authErrorMessage(err, "register", t)));
-    // Only on the first render: the link does not change while the page is open.
+    // Also on hashchange: pasting an invite link into a tab already on /register only changes
+    // the fragment (no page load).
+    function readInvite() {
+      const token = inviteFromHash(window.location.hash);
+      if (window.location.hash) window.history.replaceState(window.history.state, "", urlWithoutHash(window.location.pathname, window.location.search));
+      if (!token) return;
+      setInvite(token);
+      setInviteInfo(null);
+      setError(null);
+      authApi.checkInvite(token).then(setInviteInfo, (err) => setError(authErrorMessage(err, "register", t)));
+    }
+    readInvite();
+    window.addEventListener("hashchange", readInvite);
+    return () => window.removeEventListener("hashchange", readInvite);
+    // The handler reads the URL itself; t only localises an error message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -141,15 +154,16 @@ export default function RegisterPage() {
             checked={consent}
             aria-required="true"
             aria-invalid={consentInvalid ? true : undefined}
-            aria-describedby={consentInvalid ? "register-error" : undefined}
+            aria-describedby={consentInvalid ? "consent-links register-error" : "consent-links"}
             onChange={(e) => {
               setConsent(e.target.checked);
               if (errorOn === "consent") setError(null);
             }}
           />
-          <label htmlFor="consent">
-            <ConsentText />
-          </label>
+          <div className="auth-check-body">
+            <label htmlFor="consent">{t("auth.consent.text", { terms: t("auth.consent.terms"), privacy: t("auth.consent.privacy") })}</label>
+            <ConsentLinks />
+          </div>
         </div>
 
         <AuthError id="register-error" error={error} />

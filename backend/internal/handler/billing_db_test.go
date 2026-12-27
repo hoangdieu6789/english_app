@@ -48,8 +48,7 @@ func newBillingAPIEnv(t *testing.T, bank service.BankConfig) *adminEnv {
 	t.Cleanup(func() { // runs before newAdminEnv's clean-up (orders block the user delete)
 		bg := context.Background()
 		like := "%@" + env.tag
-		_, _ = pool.Exec(bg, `DELETE FROM audit_log WHERE target_type IN ('order', 'plan') AND (target_id IN
-			(SELECT o.id::text FROM payment_orders o JOIN users u ON u.id = o.user_id WHERE u.email LIKE $1) OR target_id = 'catalog')`, like)
+		// audit_log is append-only (P1 trigger): its rows stay.
 		_, _ = pool.Exec(bg, `DELETE FROM subscriptions WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM app_events WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
