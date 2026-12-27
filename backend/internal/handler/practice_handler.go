@@ -41,10 +41,5 @@ func (h *PracticeHandler) NextSentence(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to generate sentence").SetInternal(err)
 	}
 
-	return c.JSON(http.StatusOK, map[string]any{
-		"id":       sentence.ID,
-		"text":     sentence.Text,
-		"phonetic": sentence.Phonetic,
-		"gloss":    sentence.Gloss,
-	})
+	return c.JSON(http.StatusOK, toPracticeSentenceJSON(sentence))
 }

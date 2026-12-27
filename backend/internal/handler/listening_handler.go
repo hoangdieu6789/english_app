@@ -64,20 +64,14 @@ func (h *ListeningHandler) audioURL(rel string) string {
 	return h.audioPrefix + "/" + filepath.ToSlash(rel)
 }
 
-func progressJSON(p *domain.LessonProgress) any {
-	if p == nil {
-		return nil
-	}
-	return map[string]any{"positionSec": p.PositionSec, "listenedAt": p.ListenedAt, "dictationBest": p.DictationBest, "linesDone": p.LinesDone}
-}
-
-func (h *ListeningHandler) lessonJSON(l *domain.Lesson, full bool, uid uuid.UUID) map[string]any {
-	out := map[string]any{
-		"id": l.ID, "source": l.Source, "kind": l.Kind, "title": l.Title, "topic": l.Topic, "band": l.Band,
-		"durationSec": l.DurationSec, "status": l.Status, "error": l.Error, "credit": l.Credit,
-		"lines": l.Lines, "createdAt": l.CreatedAt, "progress": progressJSON(l.Progress),
-		"mine":      service.CanDeleteLesson(l, uid),
-		"canDelete": service.CanDeleteLesson(l, uid),
+// toLessonJSON: full adds the detail fields (one lesson), list rows leave them out.
+func (h *ListeningHandler) toLessonJSON(l *domain.Lesson, full bool, uid uuid.UUID) lessonJSON {
+	out := lessonJSON{
+		ID: l.ID, Source: l.Source, Kind: l.Kind, Title: l.Title, Topic: l.Topic, Band: l.Band,
+		DurationSec: l.DurationSec, Status: l.Status, Error: l.Error, Credit: l.Credit,
+		Lines: l.Lines, CreatedAt: l.CreatedAt, Progress: toLessonProgressJSON(l.Progress),
+		Mine:      service.CanDeleteLesson(l, uid),
+		CanDelete: service.CanDeleteLesson(l, uid),
 	}
 	if full {
 		segs := l.Segments
@@ -88,18 +82,26 @@ func (h *ListeningHandler) lessonJSON(l *domain.Lesson, full bool, uid uuid.UUID
 		if phrases == nil {
 			phrases = []string{}
 		}
-		out["segments"] = segs
-		out["speakers"] = l.Speakers
-		out["phrases"] = phrases
-		out["audioUrl"] = h.audioURL(l.AudioPath)
+		audioURL := h.audioURL(l.AudioPath)
 		if l.AudioPath == "" {
-			out["audioUrl"] = l.AudioURL
+			audioURL = l.AudioURL
 		}
-		out["videoId"] = service.YouTubeID(l.VideoURL)
-		out["sourceUrl"] = l.SourceURL
-		out["timed"] = len(l.Segments) > 0 && l.Segments[0].Start != nil
+		out.lessonDetailJSON = &lessonDetailJSON{
+			Segments: segs, Speakers: l.Speakers, Phrases: phrases, AudioURL: audioURL,
+			VideoID: service.YouTubeID(l.VideoURL), SourceURL: l.SourceURL,
+			Timed: len(l.Segments) > 0 && l.Segments[0].Start != nil,
+		}
 	}
 	return out
+}
+
+// toLessonListJSON: GET /lessons.
+func (h *ListeningHandler) toLessonListJSON(ls []*domain.Lesson, uid uuid.UUID, canGenerate bool) lessonListJSON {
+	out := make([]lessonJSON, 0, len(ls))
+	for _, l := range ls {
+		out = append(out, h.toLessonJSON(l, false, uid))
+	}
+	return lessonListJSON{Lessons: out, CanGenerate: canGenerate}
 }
 
 func (h *ListeningHandler) lessonErr(c echo.Context, err error, what string) error {
@@ -140,11 +142,7 @@ func (h *ListeningHandler) List(c echo.Context) error {
 	if err != nil {
 		return h.lessonErr(c, err, "load lessons")
 	}
-	out := make([]map[string]any, 0, len(ls))
-	for _, l := range ls {
-		out = append(out, h.lessonJSON(l, false, uid))
-	}
-	return c.JSON(http.StatusOK, map[string]any{"lessons": out, "canGenerate": h.lessons.CanGenerate()})
+	return c.JSON(http.StatusOK, h.toLessonListJSON(ls, uid, h.lessons.CanGenerate()))
 }
 
 func (h *ListeningHandler) Get(c echo.Context) error {
@@ -156,7 +154,7 @@ func (h *ListeningHandler) Get(c echo.Context) error {
 	if err != nil {
 		return h.lessonErr(c, err, "load the lesson")
 	}
-	return c.JSON(http.StatusOK, h.lessonJSON(l, true, uid))
+	return c.JSON(http.StatusOK, h.toLessonJSON(l, true, uid))
 }
 
 type generateRequest struct {
@@ -178,7 +176,7 @@ func (h *ListeningHandler) Generate(c echo.Context) error {
 	if err != nil {
 		return h.lessonErr(c, err, "make the lesson")
 	}
-	return c.JSON(http.StatusAccepted, h.lessonJSON(l, false, uid))
+	return c.JSON(http.StatusAccepted, h.toLessonJSON(l, false, uid))
 }
 
 // Import adds a VOA or own lesson: JSON, or multipart with an "audio" file.
@@ -215,7 +213,7 @@ func (h *ListeningHandler) Import(c echo.Context) error {
 	if err != nil {
 		return h.lessonErr(c, err, "add the lesson")
 	}
-	return c.JSON(http.StatusCreated, h.lessonJSON(l, true, uid))
+	return c.JSON(http.StatusCreated, h.toLessonJSON(l, true, uid))
 }
 
 func (h *ListeningHandler) Delete(c echo.Context) error {
@@ -322,23 +320,6 @@ func (h *ListeningHandler) TTS(c echo.Context) error {
 
 // ---------- notebook ----------
 
-func notebookCardJSON(n *domain.NotebookCard) map[string]any {
-	return map[string]any{
-		"id": n.ID, "word": n.Word, "kind": n.Kind, "pos": n.POS, "ipa": n.IPA, "meaning": n.Meaning,
-		"exampleEn": n.ExampleEN, "exampleMine": n.ExampleMine, "exampleScore": n.ExampleScore,
-		"context": n.Context, "lessonId": n.LessonID, "lessonTitle": n.LessonTitle, "band": n.Band,
-		"misses": n.Misses, "lastScore": n.LastScore, "intervalDays": n.IntervalDays, "reps": n.Reps,
-		"dueAt": n.DueAt, "createdAt": n.CreatedAt,
-	}
-}
-
-func sentenceJSON(s *domain.NotebookSentence) map[string]any {
-	return map[string]any{
-		"id": s.ID, "cardId": s.ReviewWordID, "text": s.Text, "score": s.Score, "verdict": s.Verdict,
-		"accepted": s.Accepted, "pronScore": s.PronScore, "createdAt": s.CreatedAt,
-	}
-}
-
 func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) error {
 	lang := middleware.RequestLang(c)
 	switch {
@@ -372,11 +353,7 @@ func (h *ListeningHandler) Notebook(c echo.Context) error {
 	if err != nil {
 		return h.notebookErr(c, err, "load the notebook")
 	}
-	out := make([]map[string]any, 0, len(cards))
-	for _, n := range cards {
-		out = append(out, notebookCardJSON(n))
-	}
-	return c.JSON(http.StatusOK, map[string]any{"cards": out, "passScore": service.SentencePassScore})
+	return c.JSON(http.StatusOK, toNotebookJSON(cards))
 }
 
 type saveRequest struct {
@@ -398,7 +375,7 @@ func (h *ListeningHandler) Save(c echo.Context) error {
 	if err != nil {
 		return h.notebookErr(c, err, "save the word")
 	}
-	return c.JSON(http.StatusOK, map[string]any{"card": notebookCardJSON(card), "lookedUp": lookedUp})
+	return c.JSON(http.StatusOK, notebookSaveJSON{Card: toNotebookCardJSON(card), LookedUp: lookedUp})
 }
 
 func (h *ListeningHandler) Sentences(c echo.Context) error {
@@ -410,11 +387,7 @@ func (h *ListeningHandler) Sentences(c echo.Context) error {
 	if err != nil {
 		return h.notebookErr(c, err, "load sentences")
 	}
-	out := make([]map[string]any, 0, len(ss))
-	for _, s := range ss {
-		out = append(out, sentenceJSON(s))
-	}
-	return c.JSON(http.StatusOK, map[string]any{"sentences": out})
+	return c.JSON(http.StatusOK, toSentencesJSON(ss))
 }
 
 func (h *ListeningHandler) Grade(c echo.Context) error {
@@ -432,7 +405,7 @@ func (h *ListeningHandler) Grade(c echo.Context) error {
 	if err != nil {
 		return h.notebookErr(c, err, "grade the sentence")
 	}
-	return c.JSON(http.StatusOK, sentenceJSON(s))
+	return c.JSON(http.StatusOK, toSentenceJSON(s))
 }
 
 func (h *ListeningHandler) Speak(c echo.Context) error {
@@ -460,8 +433,5 @@ func (h *ListeningHandler) Speak(c echo.Context) error {
 	if err != nil {
 		return h.notebookErr(c, err, "score the sentence")
 	}
-	return c.JSON(http.StatusOK, map[string]any{
-		"sentence": sentenceJSON(res.Sentence), "score": res.Score, "accuracy": res.Accuracy,
-		"fluency": res.Fluency, "words": res.Words, "heard": res.Heard,
-	})
+	return c.JSON(http.StatusOK, toSpeakJSON(res))
 }

@@ -83,10 +83,7 @@ func (h *AuthHandler) Register(c echo.Context) error {
 	}
 
 	h.setAuthCookies(c, tokens) // signed in right away
-	return c.JSON(http.StatusCreated, map[string]any{
-		"id":    user.ID,
-		"email": user.Email,
-	})
+	return c.JSON(http.StatusCreated, toUserJSON(user))
 }
 
 type loginRequest struct {
@@ -115,10 +112,7 @@ func (h *AuthHandler) Login(c echo.Context) error {
 	}
 
 	h.setAuthCookies(c, tokens)
-	return c.JSON(http.StatusOK, map[string]any{
-		"id":    user.ID,
-		"email": user.Email,
-	})
+	return c.JSON(http.StatusOK, toUserJSON(user))
 }
 
 func (h *AuthHandler) Refresh(c echo.Context) error {
@@ -160,15 +154,7 @@ func (h *AuthHandler) Me(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "not authenticated")
 	}
 
-	return c.JSON(http.StatusOK, map[string]any{
-		"id":          user.ID,
-		"email":       user.Email,
-		"selfBand":    user.SelfBand,
-		"targetBand":  user.TargetBand,
-		"lang":        i18n.Normalize(user.Lang),
-		"dailyGoal":   service.DailyGoalOrDefault(user.DailyGoal),
-		"sampleVoice": service.SampleVoiceOrDefault(user.SampleVoice),
-	})
+	return c.JSON(http.StatusOK, toMeJSON(user))
 }
 
 func (h *AuthHandler) setAuthCookies(c echo.Context, tokens *service.AuthTokens) {
