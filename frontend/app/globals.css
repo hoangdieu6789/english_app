@@ -2003,7 +2003,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 20px;
+  padding: var(--ds-card-pad);
   text-decoration: none;
   color: var(--ds-text);
 }
@@ -3204,7 +3204,7 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px 18px;
+  padding: var(--ds-card-pad-sm) var(--ds-card-pad);
   position: sticky;
   top: 8px;
   z-index: 5;
@@ -3406,7 +3406,7 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
 .nb-checks { display: flex; flex-wrap: wrap; gap: 6px; }
 
 @media (max-width: 640px) {
-  .ls-player { padding: 12px; top: 4px; }
+  .ls-player { padding: var(--ds-card-pad-sm); top: 4px; }
   .ls-time { min-width: 0; }
   .ls-seg > button { padding: 0 14px; }
   .nb-body { padding: 4px 12px 14px; }

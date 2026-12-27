@@ -67,7 +67,7 @@ export default function HistoryPage() {
           ))}
         </div>
 
-        <div className="ds-card" style={{ padding: "6px var(--ds-card-pad)" }}>
+        <div className="ds-card" style={{ padding: "var(--ds-space-1) var(--ds-card-pad)" }}>
           {view.loading && (
             <Loading>
               <SkeletonRows rows={4} />
