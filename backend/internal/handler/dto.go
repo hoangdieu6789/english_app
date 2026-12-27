@@ -268,7 +268,7 @@ type createdInviteJSON struct {
 	Link   string     `json:"link"`
 }
 
-// inviteCheckJSON: GET /auth/invite/:token (public). The bound e-mail is masked.
+// inviteCheckJSON: POST /auth/invite/check (public). The bound e-mail is masked.
 type inviteCheckJSON struct {
 	EmailBound bool      `json:"emailBound"`
 	EmailHint  string    `json:"emailHint"`

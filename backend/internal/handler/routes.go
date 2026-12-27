@@ -13,7 +13,7 @@ import (
 //
 // /readyz (DB readiness) has no auth and no rate limit, like /healthz.
 // Today every /api route except the sign-in ones (/auth/register|login|refresh|logout|
-// forgot-password|reset-password, GET /auth/invite/:token) has RequireAuth, every route that
+// forgot-password|reset-password, POST /auth/invite/check) has RequireAuth, every route that
 // calls a paid AI service has AIQuota, and the stored audio needs a signed-in learner too.
 // POST /api/client-errors (browser error reports) works signed out: OptionalAuth + its own
 // per-IP rate limit. Every /api/admin route has RequireAuth + Perm(permission) (SUB-001 P1:

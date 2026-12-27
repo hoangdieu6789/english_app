@@ -50,6 +50,12 @@ WHERE (sqlc.narg(q)::text IS NULL OR u.email ILIKE '%' || sqlc.narg(q)::text || 
 -- Role and status changes lock the target row, so two admins cannot race the rules.
 SELECT id, email, role, disabled_at FROM users WHERE id = $1 FOR UPDATE;
 
+-- name: AdminLockActor :one
+-- Every admin write re-reads the acting admin inside its transaction (FOR SHARE: a demotion
+-- or disable of the actor waits for, or is seen by, the action), and re-checks the permission
+-- with that role, so an admin demoted while a request is in flight cannot finish it.
+SELECT id, email, role, disabled_at FROM users WHERE id = $1 FOR SHARE;
+
 -- name: AdminLockUserByEmail :one
 -- The owner bootstrap command (api set-owner) finds the account by e-mail.
 SELECT id, email, role, disabled_at FROM users WHERE lower(email) = lower($1) FOR UPDATE;
@@ -95,17 +101,25 @@ VALUES (sqlc.narg(actor_id), $1, $2, $3, $4, sqlc.narg(ip))
 RETURNING id;
 
 -- name: ListAudit :many
+-- The page of audit rows is cut first (filters, ORDER, LIMIT/OFFSET on audit_log alone), then
+-- only those rows are joined to users for the e-mails. A user target is matched on the users
+-- primary key (target_id cast inside CASE, so other target types are never cast).
 SELECT l.id, l.actor_id, au.email AS actor_email, l.action, l.target_type, l.target_id,
   tu.email AS target_email, l.detail, l.created_at
-FROM audit_log l
+FROM (
+  SELECT a.id, a.actor_id, a.action, a.target_type, a.target_id, a.detail, a.created_at
+  FROM audit_log a
+  WHERE (sqlc.narg(actor_id)::uuid IS NULL OR a.actor_id = sqlc.narg(actor_id)::uuid)
+    AND (sqlc.narg(target_type)::text IS NULL OR a.target_type = sqlc.narg(target_type)::text)
+    AND (sqlc.narg(target_id)::text IS NULL OR a.target_id = sqlc.narg(target_id)::text)
+    AND (sqlc.narg(action)::text IS NULL OR a.action = sqlc.narg(action)::text)
+  ORDER BY a.created_at DESC, a.id DESC
+  LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(page_offset)
+) l
 LEFT JOIN users au ON au.id = l.actor_id
-LEFT JOIN users tu ON l.target_type = 'user' AND tu.id::text = l.target_id
-WHERE (sqlc.narg(actor_id)::uuid IS NULL OR l.actor_id = sqlc.narg(actor_id)::uuid)
-  AND (sqlc.narg(target_type)::text IS NULL OR l.target_type = sqlc.narg(target_type)::text)
-  AND (sqlc.narg(target_id)::text IS NULL OR l.target_id = sqlc.narg(target_id)::text)
-  AND (sqlc.narg(action)::text IS NULL OR l.action = sqlc.narg(action)::text)
-ORDER BY l.created_at DESC, l.id DESC
-LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(page_offset);
+LEFT JOIN users tu ON tu.id = CASE
+  WHEN l.target_type = 'user' AND l.target_id ~ '^[0-9a-f-]{36}$' THEN l.target_id::uuid END
+ORDER BY l.created_at DESC, l.id DESC;
 
 -- name: CountAudit :one
 SELECT count(*) FROM audit_log l
@@ -126,6 +140,10 @@ FROM invites i
 LEFT JOIN users cu ON cu.id = i.created_by
 ORDER BY i.created_at DESC
 LIMIT 200;
+
+-- name: GetInviteForUpdate :one
+-- Revoking locks the invite first: an admin invite may only be revoked by the owner.
+SELECT * FROM invites WHERE id = $1 FOR UPDATE;
 
 -- name: RevokeInvite :one
 -- No row when the invite is unknown or already revoked.

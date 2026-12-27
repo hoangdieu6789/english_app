@@ -80,7 +80,8 @@ func (s *AuthService) createInvited(ctx context.Context, email, passwordHash, ra
 		}
 		return r.InsertAudit(ctx, domain.AuditRecord{
 			ActorID: &user.ID, Action: AuditInviteRedeem, TargetType: "invite", TargetID: inv.ID.String(),
-			Detail: map[string]any{"userId": user.ID.String(), "email": email, "role": inv.Role, "label": inv.Label},
+			// The new account is the actor (actor_id = user id); no e-mail in the audit log.
+			Detail: map[string]any{"userId": user.ID.String(), "role": inv.Role, "label": inv.Label},
 			IP:     ip,
 		})
 	})

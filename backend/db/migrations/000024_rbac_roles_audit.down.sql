@@ -10,7 +10,9 @@ ALTER TABLE refresh_tokens DROP CONSTRAINT refresh_tokens_user_id_fkey,
   ADD CONSTRAINT refresh_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id);
 
 DROP TABLE IF EXISTS audit_log;
+DROP FUNCTION IF EXISTS audit_log_append_only();
 
+DROP INDEX IF EXISTS users_one_owner;
 DROP INDEX IF EXISTS idx_users_created_at;
 DROP INDEX IF EXISTS idx_users_role;
 ALTER TABLE users

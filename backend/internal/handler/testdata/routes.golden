@@ -6,7 +6,6 @@ GET /api/admin/invites auth=true aiQuota=false authRateLimit=false bodyLimit32M=
 GET /api/admin/stats auth=true aiQuota=false authRateLimit=false bodyLimit32M=false perm=admin.users.read
 GET /api/admin/users auth=true aiQuota=false authRateLimit=false bodyLimit32M=false perm=admin.users.read
 GET /api/admin/users/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false perm=admin.users.read
-GET /api/auth/invite/:token auth=false aiQuota=false authRateLimit=true bodyLimit32M=false perm=-
 GET /api/auth/me auth=true aiQuota=false authRateLimit=false bodyLimit32M=false perm=-
 GET /api/games auth=true aiQuota=false authRateLimit=false bodyLimit32M=false perm=-
 GET /api/games/deck auth=true aiQuota=false authRateLimit=false bodyLimit32M=false perm=-
@@ -32,6 +31,7 @@ POST /api/admin/users/:id/disable auth=true aiQuota=false authRateLimit=false bo
 POST /api/admin/users/:id/enable auth=true aiQuota=false authRateLimit=false bodyLimit32M=false perm=admin.users.write
 POST /api/admin/users/:id/revoke-sessions auth=true aiQuota=false authRateLimit=false bodyLimit32M=false perm=admin.users.write
 POST /api/auth/forgot-password auth=false aiQuota=false authRateLimit=true bodyLimit32M=false perm=-
+POST /api/auth/invite/check auth=false aiQuota=false authRateLimit=true bodyLimit32M=false perm=-
 POST /api/auth/login auth=false aiQuota=false authRateLimit=true bodyLimit32M=false perm=-
 POST /api/auth/logout auth=false aiQuota=false authRateLimit=false bodyLimit32M=false perm=-
 POST /api/auth/refresh auth=false aiQuota=false authRateLimit=false bodyLimit32M=false perm=-

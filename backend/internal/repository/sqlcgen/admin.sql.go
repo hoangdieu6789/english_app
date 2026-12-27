@@ -150,6 +150,32 @@ func (q *Queries) AdminListUsers(ctx context.Context, arg AdminListUsersParams) 
 	return items, nil
 }
 
+const adminLockActor = `-- name: AdminLockActor :one
+SELECT id, email, role, disabled_at FROM users WHERE id = $1 FOR SHARE
+`
+
+type AdminLockActorRow struct {
+	ID         uuid.UUID          `json:"id"`
+	Email      string             `json:"email"`
+	Role       string             `json:"role"`
+	DisabledAt pgtype.Timestamptz `json:"disabled_at"`
+}
+
+// Every admin write re-reads the acting admin inside its transaction (FOR SHARE: a demotion
+// or disable of the actor waits for, or is seen by, the action), and re-checks the permission
+// with that role, so an admin demoted while a request is in flight cannot finish it.
+func (q *Queries) AdminLockActor(ctx context.Context, id uuid.UUID) (AdminLockActorRow, error) {
+	row := q.db.QueryRow(ctx, adminLockActor, id)
+	var i AdminLockActorRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Role,
+		&i.DisabledAt,
+	)
+	return i, err
+}
+
 const adminLockUser = `-- name: AdminLockUser :one
 SELECT id, email, role, disabled_at FROM users WHERE id = $1 FOR UPDATE
 `
@@ -451,6 +477,31 @@ func (q *Queries) GetInviteByHash(ctx context.Context, tokenHash string) (Invite
 	return i, err
 }
 
+const getInviteForUpdate = `-- name: GetInviteForUpdate :one
+SELECT id, token_hash, email, role, max_uses, uses, note, label, created_by, expires_at, revoked_at, created_at FROM invites WHERE id = $1 FOR UPDATE
+`
+
+// Revoking locks the invite first: an admin invite may only be revoked by the owner.
+func (q *Queries) GetInviteForUpdate(ctx context.Context, id uuid.UUID) (Invite, error) {
+	row := q.db.QueryRow(ctx, getInviteForUpdate, id)
+	var i Invite
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.Email,
+		&i.Role,
+		&i.MaxUses,
+		&i.Uses,
+		&i.Note,
+		&i.Label,
+		&i.CreatedBy,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getUserAccess = `-- name: GetUserAccess :one
 SELECT role, disabled_at FROM users WHERE id = $1
 `
@@ -501,15 +552,20 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) (int64
 const listAudit = `-- name: ListAudit :many
 SELECT l.id, l.actor_id, au.email AS actor_email, l.action, l.target_type, l.target_id,
   tu.email AS target_email, l.detail, l.created_at
-FROM audit_log l
+FROM (
+  SELECT a.id, a.actor_id, a.action, a.target_type, a.target_id, a.detail, a.created_at
+  FROM audit_log a
+  WHERE ($1::uuid IS NULL OR a.actor_id = $1::uuid)
+    AND ($2::text IS NULL OR a.target_type = $2::text)
+    AND ($3::text IS NULL OR a.target_id = $3::text)
+    AND ($4::text IS NULL OR a.action = $4::text)
+  ORDER BY a.created_at DESC, a.id DESC
+  LIMIT $6 OFFSET $5
+) l
 LEFT JOIN users au ON au.id = l.actor_id
-LEFT JOIN users tu ON l.target_type = 'user' AND tu.id::text = l.target_id
-WHERE ($1::uuid IS NULL OR l.actor_id = $1::uuid)
-  AND ($2::text IS NULL OR l.target_type = $2::text)
-  AND ($3::text IS NULL OR l.target_id = $3::text)
-  AND ($4::text IS NULL OR l.action = $4::text)
+LEFT JOIN users tu ON tu.id = CASE
+  WHEN l.target_type = 'user' AND l.target_id ~ '^[0-9a-f-]{36}$' THEN l.target_id::uuid END
 ORDER BY l.created_at DESC, l.id DESC
-LIMIT $6 OFFSET $5
 `
 
 type ListAuditParams struct {
@@ -533,6 +589,9 @@ type ListAuditRow struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+// The page of audit rows is cut first (filters, ORDER, LIMIT/OFFSET on audit_log alone), then
+// only those rows are joined to users for the e-mails. A user target is matched on the users
+// primary key (target_id cast inside CASE, so other target types are never cast).
 func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]ListAuditRow, error) {
 	rows, err := q.db.Query(ctx, listAudit,
 		arg.ActorID,

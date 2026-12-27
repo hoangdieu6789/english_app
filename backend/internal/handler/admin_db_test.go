@@ -62,9 +62,8 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	t.Cleanup(func() {
 		bg := context.Background()
 		like := "%@" + env.tag
-		_, _ = pool.Exec(bg, `DELETE FROM audit_log WHERE actor_id IN (SELECT id FROM users WHERE email LIKE $1)
-			OR target_id IN (SELECT id::text FROM users WHERE email LIKE $1)
-			OR target_id IN (SELECT id::text FROM invites WHERE created_by IN (SELECT id FROM users WHERE email LIKE $1))`, like)
+		// audit_log is append-only (a trigger refuses DELETE): its rows stay; deleting the
+		// users below only sets their actor_id to NULL, which the trigger allows.
 		_, _ = pool.Exec(bg, `DELETE FROM invites WHERE created_by IN (SELECT id FROM users WHERE email LIKE $1)`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM users WHERE email LIKE $1`, like)
 	})
@@ -240,10 +239,12 @@ func TestDBAdminPrivilegeEscalation(t *testing.T) {
 	env.expect(env.do(http.MethodPost, "/api/admin/users/"+ownerID.String()+"/disable", owner, ""), 403, "owner disables self")
 	env.expect(env.do(http.MethodPut, "/api/admin/users/"+learnerID.String()+"/role", owner, `{"role":"owner"}`), 400, "owner makes an owner")
 	env.expect(env.do(http.MethodPut, "/api/admin/users/"+learnerID.String()+"/role", owner, `{"role":"teacher"}`), 400, "teacher is P4")
-	// A second owner (made by the CLI) is out of reach of the API too.
-	owner2ID, _ := env.user("owner2", "owner")
-	env.expect(env.do(http.MethodPut, "/api/admin/users/"+owner2ID.String()+"/role", owner, `{"role":"learner"}`), 403, "owner demotes owner")
-	env.expect(env.do(http.MethodPost, "/api/admin/users/"+owner2ID.String()+"/disable", owner, ""), 403, "owner disables owner")
+	// A second owner cannot exist at all (users_one_owner).
+	hash, _ := bcrypt.GenerateFromPassword([]byte(dbTestPassword), bcrypt.MinCost)
+	if _, err := env.pool.Exec(context.Background(),
+		`INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'owner')`, env.email("owner2"), string(hash)); err == nil {
+		t.Fatal("a second owner was inserted")
+	}
 
 	// Owner demotes an admin: role changes, every session is revoked, audit row, and the
 	// same access token loses the admin API on the next request.
@@ -422,8 +423,9 @@ func (env *adminEnv) createInvite(token, body string) (id, raw string) {
 	env.expect(r, 201, "create invite "+body)
 	var out struct {
 		Invite struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
+			ID             string `json:"id"`
+			Status         string `json:"status"`
+			CreatedByEmail string `json:"createdByEmail"`
 		} `json:"invite"`
 		Token string `json:"token"`
 		Link  string `json:"link"`
@@ -431,7 +433,7 @@ func (env *adminEnv) createInvite(token, body string) (id, raw string) {
 	if err := json.Unmarshal([]byte(r.body), &out); err != nil {
 		env.t.Fatal(err)
 	}
-	if out.Token == "" || out.Link != env.cfg.FrontendOrigin+"/register?invite="+out.Token || out.Invite.Status != "active" {
+	if out.Token == "" || out.Link != env.cfg.FrontendOrigin+"/register#invite="+out.Token || out.Invite.Status != "active" || out.Invite.CreatedByEmail == "" {
 		env.t.Fatalf("created invite: %s", r.body)
 	}
 	return out.Invite.ID, out.Token
@@ -454,7 +456,7 @@ func TestDBInviteMisuse(t *testing.T) {
 
 	// Bound to one e-mail.
 	boundID, bound := env.createInvite(admin, fmt.Sprintf(`{"email":%q,"days":3,"note":"cousin"}`, strings.ToUpper(env.email("bound"))))
-	r := env.do(http.MethodGet, "/api/auth/invite/"+bound, "", "")
+	r := env.checkInvite(bound)
 	env.expect(r, 200, "check")
 	if !strings.Contains(r.body, `"emailBound":true`) || strings.Contains(r.body, env.email("bound")) {
 		t.Fatalf("check must mask the e-mail: %s", r.body)
@@ -468,7 +470,7 @@ func TestDBInviteMisuse(t *testing.T) {
 	if r.code != 403 || r.errCode() != "invite_invalid" {
 		t.Fatalf("used up: %d %s", r.code, r.body)
 	}
-	env.expect(env.do(http.MethodGet, "/api/auth/invite/"+bound, "", ""), 404, "check used up")
+	env.expect(env.checkInvite(bound), 404, "check used up")
 	var newID uuid.UUID
 	if err := env.pool.QueryRow(context.Background(), `SELECT id FROM users WHERE email = $1`, env.email("bound")).Scan(&newID); err != nil {
 		t.Fatal(err)
@@ -533,7 +535,7 @@ func TestDBInviteMisuse(t *testing.T) {
 			t.Fatalf("token %q: %d %s", tok, r.code, r.body)
 		}
 	}
-	env.expect(env.do(http.MethodGet, "/api/auth/invite/nope", "", ""), 404, "check unknown")
+	env.expect(env.checkInvite("nope"), 404, "check unknown")
 	env.expect(env.do(http.MethodPost, "/api/admin/invites", admin, `{"days":365}`), 400, "too long")
 	env.expect(env.do(http.MethodPost, "/api/admin/invites", admin, `{"maxUses":100000}`), 400, "too many uses")
 	env.expect(env.do(http.MethodPost, "/api/admin/invites", admin, `{"email":"not an email"}`), 400, "bad e-mail")
@@ -547,6 +549,24 @@ func TestDBInviteMisuse(t *testing.T) {
 	_ = env.pool.QueryRow(context.Background(), `SELECT id FROM users WHERE email = $1`, env.email("newadmin")).Scan(&naID)
 	if role, _ := env.role(naID); role != "admin" {
 		t.Fatalf("admin invite gave %s", role)
+	}
+	// Revoking an admin invite needs the owner, like creating one.
+	pendingID, _ := env.createInvite(owner, fmt.Sprintf(`{"role":"admin","email":%q}`, env.email("admin2")))
+	r = env.do(http.MethodDelete, "/api/admin/invites/"+pendingID, admin, "")
+	if r.code != 403 || r.errCode() != "forbidden" {
+		t.Fatalf("admin revokes an admin invite: %d %s", r.code, r.body)
+	}
+	env.expect(env.do(http.MethodDelete, "/api/admin/invites/"+pendingID, owner, ""), 204, "owner revokes an admin invite")
+
+	// Invite audit rows hold user ids and masked e-mails only, never a full address.
+	var plain int
+	if err := env.pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM audit_log WHERE target_type = 'invite' AND (detail::text LIKE '%' || $1 || '%' OR detail::text LIKE '%' || $2 || '%' OR detail::text LIKE '%' || $3 || '%')`,
+		env.email("bound"), env.email("newadmin"), env.email("admin2")).Scan(&plain); err != nil {
+		t.Fatal(err)
+	}
+	if plain != 0 {
+		t.Fatalf("%d invite audit rows contain a plain e-mail", plain)
 	}
 
 	// No token ever lands in the audit log.
@@ -599,4 +619,9 @@ func TestDBAdminStatsAndMe(t *testing.T) {
 	if !strings.Contains(r.body, `"role":"admin"`) {
 		t.Fatalf("me: %s", r.body)
 	}
+}
+
+// checkInvite is POST /api/auth/invite/check with the token in the body.
+func (env *adminEnv) checkInvite(token string) apiResp {
+	return env.do(http.MethodPost, "/api/auth/invite/check", "", fmt.Sprintf(`{"token":%q}`, token))
 }

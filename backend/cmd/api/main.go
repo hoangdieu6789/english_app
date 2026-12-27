@@ -276,7 +276,8 @@ func main() {
 	// Every 5xx is logged with its cause and the request id; the JSON body is unchanged.
 	e.HTTPErrorHandler = middleware.ErrorHandler(e, nil)
 	e.Use(echomw.RequestID())
-	e.Use(echomw.Logger())
+	// Access log with tokens redacted from the URI (middleware.Redact).
+	e.Use(middleware.AccessLog(nil))
 	e.Use(echomw.Recover())
 	e.Use(requestBodyLimit())
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
