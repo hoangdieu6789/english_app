@@ -1,0 +1,83 @@
+-- SUB-001 P3: payOS (polling-first, webhook-ready), provider transactions, webhook events and
+-- the renewal e-mail log. P2 (000026) made payment_orders with provider 'manual' | 'payos';
+-- this adds what a payOS order needs.
+
+-- payOS identifies a payment link by an integer orderCode (JS safe integer range). Our order
+-- keeps its SPK code (the transfer memo, also sent to payOS as the description).
+ALTER TABLE payment_orders
+  ADD COLUMN provider_order_code BIGINT NULL UNIQUE
+    CHECK (provider_order_code > 0 AND provider_order_code <= 9007199254740991),
+  ADD COLUMN provider_ref        TEXT NULL CHECK (char_length(provider_ref) <= 100),  -- paymentLinkId
+  ADD COLUMN provider_status     TEXT NULL CHECK (char_length(provider_status) <= 20), -- last payOS status (PENDING, PAID, …)
+  ADD COLUMN checkout_url        TEXT NULL CHECK (char_length(checkout_url) <= 500),
+  ADD COLUMN qr_code             TEXT NULL CHECK (char_length(qr_code) <= 1000),     -- VietQR payload string from payOS
+  -- Where the learner pays (payOS answer: bin, accountNumber, accountName, amount, description);
+  -- the page draws the QR image from it with the VietQR Quick Link (same as P2).
+  ADD COLUMN pay_to              JSONB NULL,
+  ADD COLUMN provider_checked_at TIMESTAMPTZ NULL,  -- last status call (the poll throttle claims it)
+  ADD COLUMN provider_checks     INT NOT NULL DEFAULT 0 CHECK (provider_checks >= 0),
+  ADD COLUMN provider_error      TEXT NULL CHECK (char_length(provider_error) <= 300), -- last failed call (no secrets)
+  ADD COLUMN closed_at           TIMESTAMPTZ NULL,  -- expired / canceled time (payOS orders)
+  ADD CONSTRAINT payment_orders_payos_code CHECK (provider <> 'payos' OR provider_order_code IS NOT NULL);
+
+-- The reconcile job: pending payOS orders by age.
+CREATE INDEX idx_orders_payos_pending ON payment_orders(created_at)
+  WHERE status = 'pending' AND provider = 'payos';
+
+-- Money that reached an order through the provider (seen by polling or the webhook). The
+-- bank reference is the idempotency key: a transaction is recorded once, however many polls
+-- and webhook retries report it. Payer account numbers are masked (last 4) before insert.
+CREATE TABLE payment_transactions (
+  id                     BIGSERIAL PRIMARY KEY,
+  provider               TEXT NOT NULL CHECK (provider IN ('payos')),
+  reference              TEXT NOT NULL CHECK (char_length(reference) BETWEEN 1 AND 100),
+  order_id               UUID NULL REFERENCES payment_orders(id) ON DELETE CASCADE,
+  provider_order_code    BIGINT NULL,
+  amount_vnd             BIGINT NOT NULL,
+  transaction_at         TEXT NULL CHECK (char_length(transaction_at) <= 40), -- as payOS sends it
+  counter_account_name   TEXT NULL CHECK (char_length(counter_account_name) <= 120),
+  counter_account_last4  TEXT NULL CHECK (counter_account_last4 ~ '^[0-9A-Za-z]{0,4}$'),
+  counter_bank           TEXT NULL CHECK (char_length(counter_bank) <= 120),
+  source                 TEXT NOT NULL CHECK (source IN ('poll', 'webhook', 'check')),
+  created_at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (provider, reference)
+);
+CREATE INDEX idx_payment_transactions_order ON payment_transactions(order_id);
+
+-- Every webhook call as received (body ≤ 64 KB, payer account number masked), whether the
+-- signature was right, and what processing did. Rows with a bad signature are kept 30 days
+-- (hourly clean-up); verified ones are accounting records.
+CREATE TABLE payment_webhook_events (
+  id                  BIGSERIAL PRIMARY KEY,
+  provider            TEXT NOT NULL CHECK (provider IN ('payos')),
+  provider_order_code BIGINT NULL,
+  reference           TEXT NULL CHECK (char_length(reference) <= 100),
+  amount_vnd          BIGINT NULL,
+  payload             JSONB NOT NULL,
+  signature_ok        BOOLEAN NOT NULL,
+  outcome             TEXT NULL CHECK (outcome IN ('paid', 'duplicate', 'already_paid', 'mismatch',
+                        'late_payment', 'unknown_order', 'not_success', 'bad_signature', 'invalid', 'error')),
+  error               TEXT NULL CHECK (char_length(error) <= 300),
+  remote_ip           INET NULL,
+  received_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  processed_at        TIMESTAMPTZ NULL
+);
+CREATE INDEX idx_webhook_events_code ON payment_webhook_events(provider_order_code, received_at DESC);
+CREATE INDEX idx_webhook_events_bad ON payment_webhook_events(received_at) WHERE NOT signature_ok;
+
+-- Renewal reminder e-mails: one row per (plan block, kind), claimed before sending, so a
+-- reminder goes out at most once even with several API replicas. A failed send is retried by
+-- the next run (attempts ≤ 3) while its window is open.
+CREATE TABLE renewal_reminders (
+  subscription_id UUID NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL CHECK (kind IN ('t7', 't3', 't1', 'last_day', 'grace')),
+  user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  ends_at         TIMESTAMPTZ NOT NULL,        -- the end of the run the mail was about
+  status          TEXT NOT NULL CHECK (status IN ('sending', 'sent', 'failed')),
+  attempts        INT NOT NULL DEFAULT 1 CHECK (attempts >= 0),
+  error           TEXT NULL CHECK (char_length(error) <= 300),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  sent_at         TIMESTAMPTZ NULL,
+  PRIMARY KEY (subscription_id, kind)
+);
+CREATE INDEX idx_renewal_reminders_user ON renewal_reminders(user_id, created_at DESC);

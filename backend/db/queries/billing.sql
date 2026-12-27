@@ -167,9 +167,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(created_at))
 RETURNING *;
 
 -- name: FindPendingOrder :one
--- A learner who asks again for the same price gets the same open order (same memo).
+-- A learner who asks again for the same price gets the same open order (same memo), from the
+-- payment mode in use now (manual VietQR or payOS).
 SELECT * FROM payment_orders
 WHERE user_id = $1 AND price_id = $2 AND status = 'pending' AND expires_at > sqlc.arg(now)::timestamptz
+  AND provider = sqlc.arg(provider)
 ORDER BY created_at DESC LIMIT 1;
 
 -- name: CountOpenOrders :one

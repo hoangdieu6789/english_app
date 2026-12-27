@@ -172,20 +172,60 @@ type PasswordResetToken struct {
 }
 
 type PaymentOrder struct {
-	ID         uuid.UUID          `json:"id"`
-	Code       string             `json:"code"`
-	UserID     uuid.UUID          `json:"user_id"`
-	PriceID    string             `json:"price_id"`
-	PlanCode   string             `json:"plan_code"`
-	Months     int32              `json:"months"`
-	AmountVnd  int64              `json:"amount_vnd"`
-	Provider   string             `json:"provider"`
-	Status     string             `json:"status"`
-	PaymentRef pgtype.Text        `json:"payment_ref"`
-	PaidAt     pgtype.Timestamptz `json:"paid_at"`
-	PaidBy     pgtype.UUID        `json:"paid_by"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ID                uuid.UUID          `json:"id"`
+	Code              string             `json:"code"`
+	UserID            uuid.UUID          `json:"user_id"`
+	PriceID           string             `json:"price_id"`
+	PlanCode          string             `json:"plan_code"`
+	Months            int32              `json:"months"`
+	AmountVnd         int64              `json:"amount_vnd"`
+	Provider          string             `json:"provider"`
+	Status            string             `json:"status"`
+	PaymentRef        pgtype.Text        `json:"payment_ref"`
+	PaidAt            pgtype.Timestamptz `json:"paid_at"`
+	PaidBy            pgtype.UUID        `json:"paid_by"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ProviderOrderCode pgtype.Int8        `json:"provider_order_code"`
+	ProviderRef       pgtype.Text        `json:"provider_ref"`
+	ProviderStatus    pgtype.Text        `json:"provider_status"`
+	CheckoutUrl       pgtype.Text        `json:"checkout_url"`
+	QrCode            pgtype.Text        `json:"qr_code"`
+	PayTo             []byte             `json:"pay_to"`
+	ProviderCheckedAt pgtype.Timestamptz `json:"provider_checked_at"`
+	ProviderChecks    int32              `json:"provider_checks"`
+	ProviderError     pgtype.Text        `json:"provider_error"`
+	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
+}
+
+type PaymentTransaction struct {
+	ID                  int64              `json:"id"`
+	Provider            string             `json:"provider"`
+	Reference           string             `json:"reference"`
+	OrderID             pgtype.UUID        `json:"order_id"`
+	ProviderOrderCode   pgtype.Int8        `json:"provider_order_code"`
+	AmountVnd           int64              `json:"amount_vnd"`
+	TransactionAt       pgtype.Text        `json:"transaction_at"`
+	CounterAccountName  pgtype.Text        `json:"counter_account_name"`
+	CounterAccountLast4 pgtype.Text        `json:"counter_account_last4"`
+	CounterBank         pgtype.Text        `json:"counter_bank"`
+	Source              string             `json:"source"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+type PaymentWebhookEvent struct {
+	ID                int64              `json:"id"`
+	Provider          string             `json:"provider"`
+	ProviderOrderCode pgtype.Int8        `json:"provider_order_code"`
+	Reference         pgtype.Text        `json:"reference"`
+	AmountVnd         pgtype.Int8        `json:"amount_vnd"`
+	Payload           []byte             `json:"payload"`
+	SignatureOk       bool               `json:"signature_ok"`
+	Outcome           pgtype.Text        `json:"outcome"`
+	Error             pgtype.Text        `json:"error"`
+	RemoteIp          *netip.Addr        `json:"remote_ip"`
+	ReceivedAt        pgtype.Timestamptz `json:"received_at"`
+	ProcessedAt       pgtype.Timestamptz `json:"processed_at"`
 }
 
 type Plan struct {
@@ -265,6 +305,18 @@ type RefreshToken struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	Remember  bool               `json:"remember"`
 	Rotated   bool               `json:"rotated"`
+}
+
+type RenewalReminder struct {
+	SubscriptionID uuid.UUID          `json:"subscription_id"`
+	Kind           string             `json:"kind"`
+	UserID         uuid.UUID          `json:"user_id"`
+	EndsAt         pgtype.Timestamptz `json:"ends_at"`
+	Status         string             `json:"status"`
+	Attempts       int32              `json:"attempts"`
+	Error          pgtype.Text        `json:"error"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	SentAt         pgtype.Timestamptz `json:"sent_at"`
 }
 
 type ReviewWord struct {

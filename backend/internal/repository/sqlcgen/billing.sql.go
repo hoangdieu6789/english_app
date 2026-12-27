@@ -51,7 +51,7 @@ func (q *Queries) AdminCountOrders(ctx context.Context, arg AdminCountOrdersPara
 }
 
 const adminListOrders = `-- name: AdminListOrders :many
-SELECT o.id, o.code, o.user_id, o.price_id, o.plan_code, o.months, o.amount_vnd, o.provider, o.status, o.payment_ref, o.paid_at, o.paid_by, o.expires_at, o.created_at, u.email FROM payment_orders o JOIN users u ON u.id = o.user_id
+SELECT o.id, o.code, o.user_id, o.price_id, o.plan_code, o.months, o.amount_vnd, o.provider, o.status, o.payment_ref, o.paid_at, o.paid_by, o.expires_at, o.created_at, o.provider_order_code, o.provider_ref, o.provider_status, o.checkout_url, o.qr_code, o.pay_to, o.provider_checked_at, o.provider_checks, o.provider_error, o.closed_at, u.email FROM payment_orders o JOIN users u ON u.id = o.user_id
 WHERE ($1::text IS NULL OR o.status = $1::text)
   AND ($2::text IS NULL OR o.code = upper($2::text)
        OR u.email ILIKE '%' || $2::text || '%' ESCAPE '\')
@@ -67,21 +67,31 @@ type AdminListOrdersParams struct {
 }
 
 type AdminListOrdersRow struct {
-	ID         uuid.UUID          `json:"id"`
-	Code       string             `json:"code"`
-	UserID     uuid.UUID          `json:"user_id"`
-	PriceID    string             `json:"price_id"`
-	PlanCode   string             `json:"plan_code"`
-	Months     int32              `json:"months"`
-	AmountVnd  int64              `json:"amount_vnd"`
-	Provider   string             `json:"provider"`
-	Status     string             `json:"status"`
-	PaymentRef pgtype.Text        `json:"payment_ref"`
-	PaidAt     pgtype.Timestamptz `json:"paid_at"`
-	PaidBy     pgtype.UUID        `json:"paid_by"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
-	Email      string             `json:"email"`
+	ID                uuid.UUID          `json:"id"`
+	Code              string             `json:"code"`
+	UserID            uuid.UUID          `json:"user_id"`
+	PriceID           string             `json:"price_id"`
+	PlanCode          string             `json:"plan_code"`
+	Months            int32              `json:"months"`
+	AmountVnd         int64              `json:"amount_vnd"`
+	Provider          string             `json:"provider"`
+	Status            string             `json:"status"`
+	PaymentRef        pgtype.Text        `json:"payment_ref"`
+	PaidAt            pgtype.Timestamptz `json:"paid_at"`
+	PaidBy            pgtype.UUID        `json:"paid_by"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ProviderOrderCode pgtype.Int8        `json:"provider_order_code"`
+	ProviderRef       pgtype.Text        `json:"provider_ref"`
+	ProviderStatus    pgtype.Text        `json:"provider_status"`
+	CheckoutUrl       pgtype.Text        `json:"checkout_url"`
+	QrCode            pgtype.Text        `json:"qr_code"`
+	PayTo             []byte             `json:"pay_to"`
+	ProviderCheckedAt pgtype.Timestamptz `json:"provider_checked_at"`
+	ProviderChecks    int32              `json:"provider_checks"`
+	ProviderError     pgtype.Text        `json:"provider_error"`
+	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
+	Email             string             `json:"email"`
 }
 
 func (q *Queries) AdminListOrders(ctx context.Context, arg AdminListOrdersParams) ([]AdminListOrdersRow, error) {
@@ -113,6 +123,16 @@ func (q *Queries) AdminListOrders(ctx context.Context, arg AdminListOrdersParams
 			&i.PaidBy,
 			&i.ExpiresAt,
 			&i.CreatedAt,
+			&i.ProviderOrderCode,
+			&i.ProviderRef,
+			&i.ProviderStatus,
+			&i.CheckoutUrl,
+			&i.QrCode,
+			&i.PayTo,
+			&i.ProviderCheckedAt,
+			&i.ProviderChecks,
+			&i.ProviderError,
+			&i.ClosedAt,
 			&i.Email,
 		); err != nil {
 			return nil, err
@@ -126,7 +146,7 @@ func (q *Queries) AdminListOrders(ctx context.Context, arg AdminListOrdersParams
 }
 
 const cancelOrder = `-- name: CancelOrder :one
-UPDATE payment_orders SET status = 'canceled' WHERE id = $1 AND status = 'pending' RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at
+UPDATE payment_orders SET status = 'canceled' WHERE id = $1 AND status = 'pending' RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at
 `
 
 func (q *Queries) CancelOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, error) {
@@ -147,6 +167,16 @@ func (q *Queries) CancelOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, 
 		&i.PaidBy,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.ProviderOrderCode,
+		&i.ProviderRef,
+		&i.ProviderStatus,
+		&i.CheckoutUrl,
+		&i.QrCode,
+		&i.PayTo,
+		&i.ProviderCheckedAt,
+		&i.ProviderChecks,
+		&i.ProviderError,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -223,7 +253,7 @@ func (q *Queries) CreateMockSession(ctx context.Context, arg CreateMockSessionPa
 const createOrder = `-- name: CreateOrder :one
 INSERT INTO payment_orders (code, user_id, price_id, plan_code, months, amount_vnd, expires_at, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at
+RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at
 `
 
 type CreateOrderParams struct {
@@ -264,6 +294,16 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Payme
 		&i.PaidBy,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.ProviderOrderCode,
+		&i.ProviderRef,
+		&i.ProviderStatus,
+		&i.CheckoutUrl,
+		&i.QrCode,
+		&i.PayTo,
+		&i.ProviderCheckedAt,
+		&i.ProviderChecks,
+		&i.ProviderError,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -332,20 +372,28 @@ func (q *Queries) DeletePlanLimit(ctx context.Context, arg DeletePlanLimitParams
 }
 
 const findPendingOrder = `-- name: FindPendingOrder :one
-SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at FROM payment_orders
+SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at FROM payment_orders
 WHERE user_id = $1 AND price_id = $2 AND status = 'pending' AND expires_at > $3::timestamptz
+  AND provider = $4
 ORDER BY created_at DESC LIMIT 1
 `
 
 type FindPendingOrderParams struct {
-	UserID  uuid.UUID          `json:"user_id"`
-	PriceID string             `json:"price_id"`
-	Now     pgtype.Timestamptz `json:"now"`
+	UserID   uuid.UUID          `json:"user_id"`
+	PriceID  string             `json:"price_id"`
+	Now      pgtype.Timestamptz `json:"now"`
+	Provider string             `json:"provider"`
 }
 
-// A learner who asks again for the same price gets the same open order (same memo).
+// A learner who asks again for the same price gets the same open order (same memo), from the
+// payment mode in use now (manual VietQR or payOS).
 func (q *Queries) FindPendingOrder(ctx context.Context, arg FindPendingOrderParams) (PaymentOrder, error) {
-	row := q.db.QueryRow(ctx, findPendingOrder, arg.UserID, arg.PriceID, arg.Now)
+	row := q.db.QueryRow(ctx, findPendingOrder,
+		arg.UserID,
+		arg.PriceID,
+		arg.Now,
+		arg.Provider,
+	)
 	var i PaymentOrder
 	err := row.Scan(
 		&i.ID,
@@ -362,6 +410,16 @@ func (q *Queries) FindPendingOrder(ctx context.Context, arg FindPendingOrderPara
 		&i.PaidBy,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.ProviderOrderCode,
+		&i.ProviderRef,
+		&i.ProviderStatus,
+		&i.CheckoutUrl,
+		&i.QrCode,
+		&i.PayTo,
+		&i.ProviderCheckedAt,
+		&i.ProviderChecks,
+		&i.ProviderError,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -793,7 +851,7 @@ func (q *Queries) ListUsageSince(ctx context.Context, arg ListUsageSinceParams) 
 }
 
 const listUserOrders = `-- name: ListUserOrders :many
-SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at FROM payment_orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20
+SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at FROM payment_orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20
 `
 
 func (q *Queries) ListUserOrders(ctx context.Context, userID uuid.UUID) ([]PaymentOrder, error) {
@@ -820,6 +878,16 @@ func (q *Queries) ListUserOrders(ctx context.Context, userID uuid.UUID) ([]Payme
 			&i.PaidBy,
 			&i.ExpiresAt,
 			&i.CreatedAt,
+			&i.ProviderOrderCode,
+			&i.ProviderRef,
+			&i.ProviderStatus,
+			&i.CheckoutUrl,
+			&i.QrCode,
+			&i.PayTo,
+			&i.ProviderCheckedAt,
+			&i.ProviderChecks,
+			&i.ProviderError,
+			&i.ClosedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -939,7 +1007,7 @@ func (q *Queries) ListUserSubscriptionsAll(ctx context.Context, userID uuid.UUID
 }
 
 const lockOrder = `-- name: LockOrder :one
-SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at FROM payment_orders WHERE id = $1 FOR UPDATE
+SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at FROM payment_orders WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, error) {
@@ -960,6 +1028,16 @@ func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, er
 		&i.PaidBy,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.ProviderOrderCode,
+		&i.ProviderRef,
+		&i.ProviderStatus,
+		&i.CheckoutUrl,
+		&i.QrCode,
+		&i.PayTo,
+		&i.ProviderCheckedAt,
+		&i.ProviderChecks,
+		&i.ProviderError,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -993,7 +1071,7 @@ const markOrderPaid = `-- name: MarkOrderPaid :one
 UPDATE payment_orders SET status = 'paid', paid_at = $2::timestamptz,
   paid_by = $3, payment_ref = $4
 WHERE id = $1
-RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at
+RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at
 `
 
 type MarkOrderPaidParams struct {
@@ -1026,6 +1104,16 @@ func (q *Queries) MarkOrderPaid(ctx context.Context, arg MarkOrderPaidParams) (P
 		&i.PaidBy,
 		&i.ExpiresAt,
 		&i.CreatedAt,
+		&i.ProviderOrderCode,
+		&i.ProviderRef,
+		&i.ProviderStatus,
+		&i.CheckoutUrl,
+		&i.QrCode,
+		&i.PayTo,
+		&i.ProviderCheckedAt,
+		&i.ProviderChecks,
+		&i.ProviderError,
+		&i.ClosedAt,
 	)
 	return i, err
 }
