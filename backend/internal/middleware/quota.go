@@ -91,7 +91,7 @@ func (q *DailyQuota) Limit(next echo.HandlerFunc) echo.HandlerFunc {
 			return echo.NewHTTPError(http.StatusUnauthorized, "not authenticated")
 		}
 		if !q.reserve(user) {
-			msg := fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgAIDailyLimit), q.limit)
+			msg := fmt.Sprintf(i18n.T(RequestLang(c), i18n.MsgAIDailyLimit), q.limit)
 			return echo.NewHTTPError(http.StatusTooManyRequests, msg)
 		}
 		err := next(c)

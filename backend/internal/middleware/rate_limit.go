@@ -24,7 +24,7 @@ func NewAuthRateLimit(perMinute int) echo.MiddlewareFunc {
 		ExpiresIn: 10 * time.Minute,
 	})
 	tooMany := func(c echo.Context, _ string, _ error) error {
-		return echo.NewHTTPError(http.StatusTooManyRequests, i18n.T(i18n.FromRequest(c), i18n.MsgTooManyRequests))
+		return echo.NewHTTPError(http.StatusTooManyRequests, i18n.T(RequestLang(c), i18n.MsgTooManyRequests))
 	}
 	return echomw.RateLimiterWithConfig(echomw.RateLimiterConfig{
 		Store: store,

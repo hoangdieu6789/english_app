@@ -25,16 +25,13 @@ func NewReviewHandler(svc *service.ReviewService, vocab *service.VocabService) *
 	return &ReviewHandler{svc: svc, vocab: vocab}
 }
 
-func RegisterReviewRoutes(api *echo.Group, h *ReviewHandler, jwtAuth *middleware.JWTAuth) {
+func (h *ReviewHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	r := api.Group("/review")
-	r.GET("", h.Queue, jwtAuth.RequireAuth)
-	r.POST("/words/:id/attempt", h.Attempt, jwtAuth.RequireAuth, jwtAuth.AIQuota)
-	r.POST("/words/:id/grade", h.Grade, jwtAuth.RequireAuth)
-	r.DELETE("/words/:id", h.Remove, jwtAuth.RequireAuth)
-	r.POST("/vocab", h.AddVocab, jwtAuth.RequireAuth, jwtAuth.AIQuota)
-	api.GET("/goals", h.Goals, jwtAuth.RequireAuth)
-	api.PUT("/goals", h.SetGoals, jwtAuth.RequireAuth)
-	api.PUT("/settings/lang", h.SetLang, jwtAuth.RequireAuth)
+	r.GET("", h.Queue, mw.RequireAuth)
+	r.POST("/words/:id/attempt", h.Attempt, mw.RequireAuth, mw.AIQuota)
+	r.POST("/words/:id/grade", h.Grade, mw.RequireAuth)
+	r.DELETE("/words/:id", h.Remove, mw.RequireAuth)
+	r.POST("/vocab", h.AddVocab, mw.RequireAuth, mw.AIQuota)
 }
 
 func reviewWordJSON(w *domain.ReviewWord) map[string]any {
@@ -64,8 +61,10 @@ func vocabInfoJSON(v domain.VocabInfo) map[string]any {
 }
 
 type gradeRequest struct {
-	Quality int `json:"quality"` // 1 forgot, 3 hard, 4 good, 5 easy
+	Quality int `json:"quality" validate:"min=0,max=5"` // 1 forgot, 3 hard, 4 good, 5 easy
 }
+
+const gradeRequestMsg = "quality must be 0-5"
 
 // Grade schedules a vocab card from the learner's own rating.
 func (h *ReviewHandler) Grade(c echo.Context) error {
@@ -74,10 +73,10 @@ func (h *ReviewHandler) Grade(c echo.Context) error {
 		return err
 	}
 	var req gradeRequest
-	if err := c.Bind(&req); err != nil || req.Quality < 0 || req.Quality > 5 {
-		return echo.NewHTTPError(http.StatusBadRequest, "quality must be 0-5")
+	if err := bindValid(c, &req, gradeRequestMsg, gradeRequestMsg); err != nil {
+		return err
 	}
-	w, err := h.svc.Grade(c.Request().Context(), uid, id, req.Quality, i18n.FromRequest(c))
+	w, err := h.svc.Grade(c.Request().Context(), uid, id, req.Quality, middleware.RequestLang(c))
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		return echo.NewHTTPError(http.StatusNotFound, "word not found")
@@ -88,62 +87,6 @@ func (h *ReviewHandler) Grade(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the rating").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, reviewWordJSON(w))
-}
-
-func goalsJSON(g *service.Goals) map[string]any {
-	return map[string]any{
-		"measuredBand": g.MeasuredBand,
-		"selfBand":     g.SelfBand,
-		"targetBand":   g.TargetBand,
-		"lang":         g.Lang,
-		"currentBand":  g.CurrentBand,
-		"bandFrom":     g.BandFrom,
-		"bandTo":       g.BandTo,
-		"remaining":    g.Remaining,
-	}
-}
-
-// Goals returns the learner's bands and the band range of new words.
-func (h *ReviewHandler) Goals(c echo.Context) error {
-	uid, err := requireUserID(c)
-	if err != nil {
-		return err
-	}
-	g, err := h.vocab.Goals(c.Request().Context(), uid)
-	if err != nil {
-		log.Printf("goals: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals").SetInternal(err)
-	}
-	return c.JSON(http.StatusOK, goalsJSON(g))
-}
-
-type goalsRequest struct {
-	SelfBand   *float32 `json:"selfBand"`
-	TargetBand *float32 `json:"targetBand"`
-}
-
-// SetGoals saves the self-estimated and target bands (null clears one).
-func (h *ReviewHandler) SetGoals(c echo.Context) error {
-	uid, err := requireUserID(c)
-	if err != nil {
-		return err
-	}
-	var req goalsRequest
-	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
-	}
-	ctx := c.Request().Context()
-	if err := h.vocab.SetGoals(ctx, uid, req.SelfBand, req.TargetBand); err != nil {
-		if errors.Is(err, service.ErrInvalidBand) {
-			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save goals").SetInternal(err)
-	}
-	g, err := h.vocab.Goals(ctx, uid)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals").SetInternal(err)
-	}
-	return c.JSON(http.StatusOK, goalsJSON(g))
 }
 
 type addVocabRequest struct {
@@ -158,7 +101,7 @@ func (h *ReviewHandler) AddVocab(c echo.Context) error {
 	}
 	var req addVocabRequest
 	_ = c.Bind(&req)
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	words, err := h.vocab.AddNewWords(c.Request().Context(), uid, lang, req.Count)
 	switch {
 	case errors.Is(err, service.ErrNoWordsLeft):
@@ -190,7 +133,7 @@ func (h *ReviewHandler) Queue(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	ctx, lang := c.Request().Context(), i18n.FromRequest(c)
+	ctx, lang := c.Request().Context(), middleware.RequestLang(c)
 	// Cards added in another language get their meaning in this one first (one LLM call,
 	// only after a language change).
 	if err := h.vocab.TranslateCards(ctx, uid, lang, 20); err != nil {
@@ -244,7 +187,7 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file").SetInternal(err)
 	}
 
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	res, err := h.svc.Review(c.Request().Context(), uid, id, audio, lang)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
@@ -265,7 +208,7 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 		"word":     reviewWordJSON(res.Word),
 		"score":    res.Score,
 		"quality":  res.Quality,
-		"passed":   res.Quality >= 3,
+		"passed":   res.Passed(),
 		"heard":    res.Heard,
 		"phonemes": phonemes,
 	})
@@ -285,25 +228,4 @@ func (h *ReviewHandler) Remove(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "word not found")
 	}
 	return c.NoContent(http.StatusNoContent)
-}
-
-// SetLang saves the learner's language: {"lang": "<code>"} (internal/i18n).
-func (h *ReviewHandler) SetLang(c echo.Context) error {
-	uid, err := requireUserID(c)
-	if err != nil {
-		return err
-	}
-	var req struct {
-		Lang string `json:"lang"`
-	}
-	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
-	}
-	if err := h.vocab.SetLang(c.Request().Context(), uid, req.Lang); err != nil {
-		if errors.Is(err, service.ErrInvalidLang) {
-			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the setting").SetInternal(err)
-	}
-	return c.JSON(http.StatusOK, map[string]string{"lang": i18n.Normalize(req.Lang)})
 }

@@ -32,7 +32,7 @@ The middleware `internal/middleware/jwt_auth.go` reads the token in this order: 
 `db/queries/{auth,pronunciation,practice,vocab,progress}.sql`: one file per domain, easy to maintain as features grow (especially the spaced-repetition and progress-snapshot queries of later phases). sqlc uses the `pgx/v5` driver (not `database/sql`) to match `pgxpool.Pool` directly. Nullable `TIMESTAMPTZ`/`TEXT` columns become `pgtype.Timestamptz`/`pgtype.Text`; the repository layer converts them to plain `*time.Time`/`*string` before returning `internal/domain` structs, so the service and handler layers do not depend on pgtype.
 
 ### Clean Architecture
-`domain` (plain structs) ← `repository` (interface + sqlc implementation) ← `service` (business logic, no Echo import) ← `handler` (Echo, request/response parsing only). Repositories can be mocked in service unit tests, and the service layer can be reused if gRPC or a CLI is added later.
+`domain` (plain structs) ← `repository` (interface + sqlc implementation) ← `service` (business logic, no Echo import) ← `handler` (Echo, request/response parsing only). `internal/i18n` has no Echo either (services import it); handlers read the request language with `middleware.RequestLang` and pass it to services as a string. `internal/layering` tests that domain, repository, service and i18n never depend on Echo. Repositories can be mocked in service unit tests, and the service layer can be reused if gRPC or a CLI is added later.
 
 ## Run locally
 

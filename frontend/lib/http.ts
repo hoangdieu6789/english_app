@@ -4,6 +4,9 @@
 // refresh fails (e.g. another tab won the race for the same token), the call is repeated once
 // with whatever cookie the browser now has; if that fails too, the session is over and the
 // learner is sent to the login page.
+//
+// This is the only HTTP client of the app: the lib/*-api.ts modules call apiFetch (or request
+// for plain JSON calls) and every failed call throws an ApiError with the HTTP status.
 
 import { getCurrentLang } from "@/lib/i18n/current";
 
@@ -53,9 +56,43 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   return res;
 }
 
-/** Throws an Error with the backend's message for a non-2xx response (and its HTTP status,
- * e.g. 429 when the daily AI limit is used up). */
-export async function errorFrom(res: Response, fallback: string): Promise<Error & { status: number }> {
+/** The error of every failed API call: the backend's message and the HTTP status (e.g. 429
+ * when the daily AI limit is used up). lib/query-state.ts httpStatus reads `status`. */
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** The ApiError for a non-2xx response: the backend's `message`, else fallback. */
+export async function errorFrom(res: Response, fallback: string): Promise<ApiError> {
   const body = await res.json().catch(() => ({ message: res.statusText }));
-  return Object.assign(new Error(body.message ?? fallback), { status: res.status });
+  return new ApiError(res.status, body.message ?? fallback);
+}
+
+/** A JSON call through apiFetch: sends Content-Type application/json, throws an ApiError
+ * (message: the backend's, else the status text) for a non-2xx response, and returns the
+ * parsed body (undefined for an empty body, e.g. 202/204). */
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await apiFetch(path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+  if (!res.ok) throw await errorFrom(res, res.statusText);
+  const text = await res.text();
+  if (!text) {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
+}
+
+/** POST of an optional JSON body with request (no body when it is missing). */
+export function postJSON<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, { method: "POST", body: body ? JSON.stringify(body) : undefined });
 }

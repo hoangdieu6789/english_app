@@ -145,15 +145,3 @@ WHERE a.user_id = $1 AND a.task_type <> 'shadowing'
 SELECT COALESCE(avg(rubric_score), 0)::real FROM pronunciation_attempts
 WHERE user_id = $1 AND task_type <> 'shadowing' AND rubric_score IS NOT NULL
   AND rubric_version LIKE '2.%' AND created_at > now() - interval '90 days';
-
--- name: UpdateUserGoals :exec
-UPDATE users SET self_band = $2, target_band = $3 WHERE id = $1;
-
--- name: UpdateUserLang :exec
-UPDATE users SET lang = $2 WHERE id = $1;
-
--- name: UpdateUserDailyGoal :exec
-UPDATE users SET daily_goal = $2 WHERE id = $1;
-
--- name: UpdateUserSampleVoice :exec
-UPDATE users SET sample_voice = $2 WHERE id = $1;

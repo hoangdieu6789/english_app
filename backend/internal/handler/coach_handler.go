@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
-	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/repository"
 	"englishapp/backend/internal/service"
 )
@@ -21,15 +20,17 @@ func NewCoachHandler(svc *service.CoachService) *CoachHandler {
 	return &CoachHandler{svc: svc}
 }
 
-func RegisterCoachRoutes(api *echo.Group, h *CoachHandler, jwtAuth *middleware.JWTAuth) {
-	api.POST("/coach/sample", h.Sample, jwtAuth.RequireAuth, jwtAuth.AIQuota)
-	api.POST("/pronunciation/attempts/:id/improve", h.Improve, jwtAuth.RequireAuth, jwtAuth.AIQuota)
+func (h *CoachHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	api.POST("/coach/sample", h.Sample, mw.RequireAuth, mw.AIQuota)
+	api.POST("/pronunciation/attempts/:id/improve", h.Improve, mw.RequireAuth, mw.AIQuota)
 }
+
+const sampleRequestMsg = "taskType and question are required"
 
 type sampleRequest struct {
 	TaskType string `json:"taskType"`
-	Question string `json:"question"` // the question, or the cue card text for Part 2
-	Lang     string `json:"lang"`     // language of the phrase meanings and tips (internal/i18n)
+	Question string `json:"question" validate:"required"` // the question, or the cue card text for Part 2
+	Lang     string `json:"lang"`                         // language of the phrase meanings and tips (internal/i18n)
 }
 
 func coachError(err error) error {
@@ -54,8 +55,8 @@ func (h *CoachHandler) Sample(c echo.Context) error {
 		return err
 	}
 	var req sampleRequest
-	if err := c.Bind(&req); err != nil || req.Question == "" {
-		return echo.NewHTTPError(http.StatusBadRequest, "taskType and question are required")
+	if err := bindValid(c, &req, sampleRequestMsg, sampleRequestMsg); err != nil {
+		return err
 	}
 	out, err := h.svc.Sample(c.Request().Context(), uid, req.TaskType, req.Question, req.Lang)
 	if err != nil {

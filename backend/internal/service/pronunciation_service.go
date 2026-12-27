@@ -60,8 +60,41 @@ func (s *PronunciationService) Get(ctx context.Context, id, userID uuid.UUID) (*
 
 // ScoreWord scores the learner saying one word (Azure, the word as reference); nothing is
 // saved. Used to practise a word again from the pronunciation tips.
-func (s *PronunciationService) ScoreWord(ctx context.Context, audioWAV []byte, word string) (*ScoreResult, error) {
-	return s.scorer.Score(ctx, TrimSilenceWAV(audioWAV), word)
+func (s *PronunciationService) ScoreWord(ctx context.Context, audioWAV []byte, word string) (*WordResult, error) {
+	res, err := s.scorer.Score(ctx, TrimSilenceWAV(audioWAV), word)
+	if err != nil {
+		return nil, err
+	}
+	return singleWordResult(res), nil
+}
+
+// WordResult is the score of one recording of a single word (POST /pronunciation/word).
+type WordResult struct {
+	Score    float32
+	Phonemes []domain.PhonemeScore // never nil
+	Heard    string
+}
+
+// singleWordResult: the first word's accuracy and phonemes (WordAccuracy: an omitted word is
+// 0); the overall score and phonemes when Azure returned no word.
+func singleWordResult(res *ScoreResult) *WordResult {
+	score, phonemes := res.OverallScore, res.PhonemeScores
+	if len(res.WordScores) > 0 {
+		score, phonemes = WordAccuracy(res.WordScores[0]), res.WordScores[0].Phonemes
+	}
+	if phonemes == nil {
+		phonemes = []domain.PhonemeScore{}
+	}
+	return &WordResult{Score: score, Phonemes: phonemes, Heard: res.RecognizedText}
+}
+
+// WordAccuracy is the score of one word of an assessment: its accuracy, or 0 when the word
+// was not said (Azure reports an omission with a leftover accuracy).
+func WordAccuracy(ws domain.WordScore) float32 {
+	if ws.ErrorType == "omission" {
+		return 0
+	}
+	return ws.AccuracyScore
 }
 
 // History is one page of the learner's attempts and the number per task type.

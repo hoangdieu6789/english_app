@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/go-playground/validator/v10"
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/i18n"
+	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
 	"englishapp/backend/pkg/config"
 )
@@ -17,8 +17,6 @@ const (
 	accessCookieName  = "access_token"
 	refreshCookieName = "refresh_token"
 )
-
-var validate = validator.New()
 
 // maxPasswordBytes: bcrypt uses at most 72 bytes and Go's bcrypt refuses longer passwords
 // (it would be a 500), so register and reset answer 400 above it.
@@ -29,7 +27,7 @@ func passwordTooLong(c echo.Context, password string) error {
 	if len(password) <= maxPasswordBytes {
 		return nil
 	}
-	return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgPasswordTooLong), maxPasswordBytes))
+	return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf(i18n.T(middleware.RequestLang(c), i18n.MsgPasswordTooLong), maxPasswordBytes))
 }
 
 type AuthHandler struct {
@@ -39,6 +37,20 @@ type AuthHandler struct {
 
 func NewAuthHandler(svc *service.AuthService, cfg *config.Config) *AuthHandler {
 	return &AuthHandler{svc: svc, cfg: cfg}
+}
+
+// Routes adds the auth routes. The routes that take a password or an e-mail have the auth
+// rate limit (password guessing, sign-up and reset spam).
+func (h *AuthHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	guard := mw.authLimit()
+	auth := api.Group("/auth")
+	auth.POST("/register", h.Register, guard...)
+	auth.POST("/login", h.Login, guard...)
+	auth.POST("/refresh", h.Refresh)
+	auth.POST("/logout", h.Logout)
+	auth.POST("/forgot-password", h.ForgotPassword, guard...)
+	auth.POST("/reset-password", h.ResetPassword, guard...)
+	auth.GET("/me", h.Me, mw.RequireAuth)
 }
 
 type registerRequest struct {
@@ -65,7 +77,7 @@ func (h *AuthHandler) Register(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusConflict, "email already registered")
 		}
 		if errors.Is(err, service.ErrSignupClosed) {
-			return echo.NewHTTPError(http.StatusForbidden, i18n.T(i18n.FromRequest(c), i18n.MsgSignupClosed))
+			return echo.NewHTTPError(http.StatusForbidden, i18n.T(middleware.RequestLang(c), i18n.MsgSignupClosed))
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to register").SetInternal(err)
 	}

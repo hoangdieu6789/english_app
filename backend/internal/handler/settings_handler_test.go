@@ -24,7 +24,7 @@ func (f *fakeDailyGoals) UpdateDailyGoal(_ context.Context, _ uuid.UUID, goal in
 func putDailyGoal(t *testing.T, repo *fakeDailyGoals, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	e := echo.New()
-	h := NewSettingsHandler(service.NewDailyGoalService(repo), nil)
+	h := NewSettingsHandler(service.NewDailyGoalService(repo), nil, nil)
 	req := httptest.NewRequest(http.MethodPut, "/api/settings/daily-goal", strings.NewReader(body))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
@@ -62,7 +62,7 @@ func (f *fakeSampleVoices) UpdateSampleVoice(_ context.Context, _ uuid.UUID, voi
 func putSampleVoice(t *testing.T, repo *fakeSampleVoices, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	e := echo.New()
-	h := NewSettingsHandler(nil, service.NewSampleVoiceService(repo))
+	h := NewSettingsHandler(nil, service.NewSampleVoiceService(repo), nil)
 	req := httptest.NewRequest(http.MethodPut, "/api/settings/sample-voice", strings.NewReader(body))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()

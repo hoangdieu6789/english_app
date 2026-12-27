@@ -1,0 +1,53 @@
+DELETE /api/lessons/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+DELETE /api/review/words/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/auth/me auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/games auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/games/deck auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/games/level auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/goals auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/ielts/next auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/ielts/sets auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/lessons auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/lessons/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/notebook auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/notebook/:id/sentences auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/practice/sentence auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/progress/summary auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/progress/week auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/pronunciation/attempts auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/pronunciation/attempts/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/review auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /api/tts auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /uploads/* auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+POST /api/auth/forgot-password auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
+POST /api/auth/login auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
+POST /api/auth/logout auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
+POST /api/auth/refresh auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
+POST /api/auth/register auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
+POST /api/auth/reset-password auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
+POST /api/coach/sample auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/games/results auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+POST /api/ielts/followup auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/lessons auth=true aiQuota=false authRateLimit=false bodyLimit32M=true
+POST /api/lessons/:id/dictation auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+POST /api/lessons/:id/progress auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+POST /api/lessons/generate auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/notebook auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/notebook/:id/sentences auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/notebook/sentences/:id/speak auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/pronunciation/attempts auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/pronunciation/attempts/:id/improve auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/pronunciation/word auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/review/vocab auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/review/words/:id/attempt auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
+POST /api/review/words/:id/grade auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+PUT /api/goals auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+PUT /api/settings/daily-goal auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+PUT /api/settings/lang auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+PUT /api/settings/sample-voice auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+echo_route_not_found /api/games
+echo_route_not_found /api/games/*
+echo_route_not_found /api/lessons
+echo_route_not_found /api/lessons/*
+echo_route_not_found /api/notebook
+echo_route_not_found /api/notebook/*
