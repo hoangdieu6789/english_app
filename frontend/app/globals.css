@@ -1703,7 +1703,8 @@ a:hover {
 }
 .auth-error {
   margin: 0;
-  min-height: calc(var(--text-sm) * 1.5);
+  /* Room for two lines (the longest message at 360px), so the button never jumps. */
+  min-height: calc(var(--text-sm) * 1.5 * 2);
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--ds-danger);
