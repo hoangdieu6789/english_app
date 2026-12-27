@@ -28,6 +28,9 @@ Attempt recordings, lesson audio and cached TTS clips are served by `internal/ha
 
 The middleware `internal/middleware/jwt_auth.go` reads the token in this order: the `Authorization: Bearer` header first (for a future mobile app), then the cookie (web). The same API serves web and mobile without backend changes.
 
+### Security headers (web)
+`frontend/proxy.ts` sets a Content-Security-Policy with a fresh nonce on every page request (`frontend/lib/csp.ts`): scripts only from the app itself plus the nonce (Next adds it to its inline scripts, `app/layout.tsx` to the theme boot script), `style-src 'unsafe-inline'` (React `style` attributes), images/audio from the app, the API origin (`NEXT_PUBLIC_API_BASE_URL`), `blob:` and `data:`, YouTube embeds as the only frames, `frame-ancestors 'none'`, no `upgrade-insecure-requests` (the cluster serves plain http). `next.config.ts` adds `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `Permissions-Policy: microphone=(self), camera=(), geolocation=(self)` (the "Sun" theme asks for the location) to every response. The API sends `nosniff` on `/uploads/*`. A new external host (fonts, analytics, another embed) must be added to `lib/csp.ts`.
+
 ### sqlc: queries grouped by domain
 `db/queries/{auth,pronunciation,practice,vocab,progress}.sql`: one file per domain, easy to maintain as features grow (especially the spaced-repetition and progress queries). sqlc uses the `pgx/v5` driver (not `database/sql`) to match `pgxpool.Pool` directly. Nullable `TIMESTAMPTZ`/`TEXT` columns become `pgtype.Timestamptz`/`pgtype.Text`; the repository layer converts them to plain `*time.Time`/`*string` before returning `internal/domain` structs, so the service and handler layers do not depend on pgtype.
 

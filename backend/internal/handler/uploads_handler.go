@@ -94,6 +94,9 @@ func (h *UploadsHandler) Serve(c echo.Context) error {
 		return notFound
 	}
 	c.Response().Header().Set("Cache-Control", uploadsCacheControl)
+	// The type comes from the extension (.wav/.mp3/...); the browser must not guess another
+	// (e.g. run an uploaded file as a script or page).
+	c.Response().Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(c.Response(), c.Request(), st.Name(), st.ModTime(), f)
 	return nil
 }
