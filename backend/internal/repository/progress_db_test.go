@@ -1,10 +1,10 @@
 package repository
 
-// Integration tests against a real Postgres with all migrations applied. They are skipped
-// unless TEST_DATABASE_URL is set, e.g.:
+// Integration tests against a real Postgres with all migrations applied (via internal/testdb).
+// They skip when TEST_DATABASE_URL is unset, and fail instead when CI_REQUIRE_DB=1 (CI), e.g.:
 //
 //	docker run -d --rm --name pg -e POSTGRES_PASSWORD=pw -p 55439:5432 postgres:16-alpine
-//	(apply db/migrations/*.up.sql in order)
+//	(apply the migrations: migrate -path db/migrations -database "$TEST_DATABASE_URL" up)
 //	TEST_DATABASE_URL=postgres://postgres:pw@localhost:55439/postgres?sslmode=disable go test ./internal/repository/
 
 import (

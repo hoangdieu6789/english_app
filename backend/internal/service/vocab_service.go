@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -237,9 +238,13 @@ func (s *VocabService) AddNewWords(ctx context.Context, userID uuid.UUID, lang s
 	if len(added) == 0 {
 		return nil, ErrVocabUnenriched
 	}
-	// All the cards or none: a failure half-way leaves no part of the batch.
+	// All the cards or none: a failure half-way leaves no part of the batch. Written in ID order
+	// (a copy: the response keeps the PickNew order), so two batches saved at once for the same
+	// learner take the row locks in the same order and can't deadlock.
+	inOrder := slices.Clone(added)
+	slices.SortFunc(inOrder, func(a, b *domain.VocabWord) int { return strings.Compare(a.ID.String(), b.ID.String()) })
 	addCards := func(r repository.VocabRepository) error {
-		for _, w := range added {
+		for _, w := range inOrder {
 			if err := r.AddCard(ctx, userID, w); err != nil {
 				return fmt.Errorf("add card: %w", err)
 			}
