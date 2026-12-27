@@ -70,3 +70,10 @@ ON CONFLICT (user_id, lesson_id) DO UPDATE
 SET lines_done = GREATEST(lesson_progress.lines_done, EXCLUDED.lines_done),
     dictation_best = GREATEST(COALESCE(lesson_progress.dictation_best, 0), EXCLUDED.dictation_best),
     updated_at = now();
+
+-- name: LessonAudioVisible :one
+-- GET /uploads/lessons/<file>: the same rule as GetLesson (shared, or the learner's own).
+SELECT EXISTS (
+  SELECT 1 FROM lessons
+  WHERE audio_path = sqlc.arg(audio_path) AND (owner_id IS NULL OR owner_id = sqlc.arg(user_id))
+);

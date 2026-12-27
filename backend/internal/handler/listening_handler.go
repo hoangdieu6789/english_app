@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -24,9 +25,15 @@ import (
 type ListeningHandler struct {
 	lessons     *service.LessonService
 	notebook    *service.NotebookService
-	tts         *service.TTSCache // nil: no text to speech
-	audioPrefix string            // public URL prefix of the audio storage
+	tts         *service.TTSCache      // nil: no text to speech
+	ttsMisses   *middleware.DailyQuota // Azure clips made per learner per day (nil: no limit)
+	audioPrefix string                 // public URL prefix of the audio storage
 }
+
+// LimitTTSMisses limits how many new clips (Azure TTS cache misses) one learner may have made
+// per day; cached clips never count. It is not the AI quota: listening and chunk practice
+// play many clips and would use up the grading requests.
+func (h *ListeningHandler) LimitTTSMisses(q *middleware.DailyQuota) { h.ttsMisses = q }
 
 func NewListeningHandler(lessons *service.LessonService, notebook *service.NotebookService, tts *service.TTSCache, audioPrefix string) *ListeningHandler {
 	return &ListeningHandler{lessons: lessons, notebook: notebook, tts: tts, audioPrefix: strings.TrimRight(audioPrefix, "/")}
@@ -280,9 +287,30 @@ func (h *ListeningHandler) TTS(c echo.Context) error {
 	if voice != "" && !ttsVoices[voice] {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown voice")
 	}
-	rel, err := h.tts.Path(c.Request().Context(), c.QueryParam("text"), voice, c.QueryParam("slow") == "1")
+	text, slow := c.QueryParam("text"), c.QueryParam("slow") == "1"
+	cached, err := h.tts.Cached(text, voice, slow)
 	if err != nil {
-		if strings.Contains(err.Error(), "characters") {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	var reserved *uuid.UUID // the learner whose daily TTS limit this miss was counted on
+	if !cached {
+		// A cache miss is a paid Azure call: count it against the learner's daily TTS limit.
+		uid, err := requireUserID(c)
+		if err != nil {
+			return err
+		}
+		if !h.ttsMisses.Reserve(uid) {
+			msg := fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgTTSDailyLimit), h.ttsMisses.Max())
+			return echo.NewHTTPError(http.StatusTooManyRequests, msg)
+		}
+		reserved = &uid
+	}
+	rel, err := h.tts.Path(c.Request().Context(), text, voice, slow)
+	if err != nil {
+		if reserved != nil {
+			h.ttsMisses.Release(*reserved) // failed: does not count
+		}
+		if errors.Is(err, service.ErrTTSText) {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
 		log.Printf("tts: %v", err)

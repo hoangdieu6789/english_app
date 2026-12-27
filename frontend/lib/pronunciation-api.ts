@@ -6,7 +6,9 @@ const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
 
 // audioUrl from the backend is relative (e.g. "/uploads/xxx.wav") since it's
 // served by the Go API, not the Next.js frontend — resolve it to an absolute
-// URL so <audio> can play it back.
+// URL so <audio> can play it back. /uploads needs the access cookie: it is same-site (Caddy in
+// production, localhost in dev), so <audio src> sends it; play it with <StoredAudio>, which
+// renews an expired session (components/stored-audio.tsx).
 export function resolveAudioUrl(audioUrl: string): string {
   return `${BACKEND_ORIGIN}${audioUrl}`;
 }

@@ -13,13 +13,18 @@ docs/       Plans and notes
 ## Architecture decisions — Phase 1
 
 ### Refresh token: stored in the database, rotated on use
-Refresh tokens are stored in the `refresh_tokens` table (SHA-256 hash, never the raw token) instead of stateless JWTs, so they can be revoked early (logout, password change, suspected break-in). Every call to `/api/auth/refresh` revokes the old token at once and issues a new one (rotation). This blocks replay attacks when a stolen refresh token has already been used once.
+Refresh tokens are stored in the `refresh_tokens` table (SHA-256 hash, never the raw token) instead of stateless JWTs, so they can be revoked early (logout, password change, suspected break-in). Every call to `/api/auth/refresh` revokes the old token at once and issues a new one (rotation). This blocks replay attacks when a stolen refresh token has already been used once. The revoke is one conditional `UPDATE ... WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() RETURNING ...` in the same transaction as the new token, so of two parallel refreshes with the same token exactly one wins and the other gets 401.
+
+**Reuse detection:** presenting a token that was already rotated (column `rotated`, migration `000021`) more than 30 s ago means a copy of it leaked, so every refresh token of that user is revoked and all their devices must sign in again. Inside the 30 s grace period (a second tab refreshing at the same moment) the token is only refused; the frontend then repeats the call once with the cookie the other tab got. Tokens revoked by logout or a password reset are only refused, they do not end other sessions. Password reset (use link → new hash → revoke sessions) also runs in one transaction.
 
 - Access token: JWT HS256, 15 minutes, signing method checked explicitly (prevents algorithm-confusion attacks).
 - Refresh token: random 256-bit hex, 30 days.
 
 ### Cookie transport (not localStorage)
 Access and refresh tokens are set as **httpOnly, SameSite=Lax cookies**. The access token uses path `/`; the refresh token is limited to path `/api/auth` to reduce exposure. JavaScript cannot read the tokens, which protects against XSS. CORS uses `AllowCredentials: true` with `AllowOrigins` set to the exact frontend domain (never `*`, which credentialed cookies do not allow).
+
+### Stored audio (`/uploads/*`)
+Attempt recordings, lesson audio and cached TTS clips are served by `internal/handler/uploads_handler.go` to signed-in learners only (the access cookie; same site, so `<audio src>` sends it). A recording (`<uuid>.wav`, `pronunciation_attempts.audio_url`) is served only to the learner who made the attempt; lesson audio (`lessons/<uuid>.<ext>`, `lessons.audio_path`) to learners who may open the lesson (shared or their own, the same rule as `GET /api/lessons/:id`); TTS clips (`tts/<sha1>.mp3`) to any signed-in learner. Unknown files, other learners' files and deleted files are all 404. `Cache-Control: private, max-age=86400`; Range requests (seeking) work. A link copied out of the app no longer plays when signed out. The frontend reloads an `<audio>` once after renewing the session when the cookie expired while the page was open (`lib/media-reload.ts`).
 
 The middleware `internal/middleware/jwt_auth.go` reads the token in this order: the `Authorization: Bearer` header first (for a future mobile app), then the cookie (web). The same API serves web and mobile without backend changes.
 
@@ -93,6 +98,7 @@ Three settings in `backend/env.example`. Their defaults keep local use unchanged
 |---------|---------|--------------|
 | `SIGNUP_ALLOWED_EMAILS` | empty = anyone | Who may sign up: a comma list of e-mails and `*@domain` patterns, or `none`. Others get 403 with a localized message; existing users can still log in. Real e-mails: keep them in `.env`, never in git. |
 | `AI_DAILY_LIMIT_PER_USER` | `0` = no limit | AI requests (speech scoring, LLM, AI lessons) per learner per day; the day starts 00:00 UTC (07:00 Vietnam). Over the limit → 429. Failed requests do not count. Covers the Claude bridge too. |
+| `TTS_DAILY_MISS_LIMIT` | `300`; `0` = no limit | New Azure text-to-speech clips (`GET /api/tts` cache misses) per learner per day, separate from the AI limit (listening and chunk practice play many clips). Cached clips never count. Over the limit → 429 and the app quietly uses the browser voice. Counted in memory like the AI limit. |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `20` (`0` = off) | Login, sign-up and password-reset requests per client IP per minute → 429. The client IP is read from `X-Forwarded-For` only when the request comes from a private proxy (Traefik, Caddy), so an internet client cannot fake it. |
 
 Before a public launch also set spending caps in the provider consoles (OpenRouter key limit, Azure budget alert). How this app runs on Kubernetes and the public plan: `david_studio` repo, `docs/architecture/README.md` and `docs/tickets/DS-009-plan.md`.

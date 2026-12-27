@@ -48,3 +48,11 @@ SELECT task_type, count(*)::int AS attempts
 FROM pronunciation_attempts
 WHERE user_id = $1
 GROUP BY task_type;
+
+-- name: AttemptAudioOwned :one
+-- GET /uploads/<file>.wav: the recording belongs to an attempt of this learner. audio_url is
+-- stored as <public prefix>/<file>; the file name is a validated <uuid>.wav.
+SELECT EXISTS (
+  SELECT 1 FROM pronunciation_attempts
+  WHERE user_id = sqlc.arg(user_id) AND audio_url LIKE '%/' || sqlc.arg(file_name)::text
+);

@@ -99,7 +99,8 @@ const (
 	MsgResetSubject    = "reset_subject"
 	MsgResetBody       = "reset_body" // %[1]s: email, %[2]s: link
 	MsgSignupClosed    = "signup_closed"
-	MsgAIDailyLimit    = "ai_daily_limit" // %d: the daily limit
+	MsgAIDailyLimit    = "ai_daily_limit"  // %d: the daily limit
+	MsgTTSDailyLimit   = "tts_daily_limit" // %d: the daily limit
 	MsgTooManyRequests = "too_many_requests"
 	MsgSentenceBusy    = "sentence_busy"
 	MsgFollowupInvalid = "followup_invalid"
@@ -124,6 +125,7 @@ var backendMessages = map[string]map[string]string{
 		MsgResetSubject:    "Boltwise: đặt lại mật khẩu",
 		MsgSignupClosed:    "Email này chưa được mời dùng ứng dụng. Hãy nhờ người quản lý thêm email của bạn.",
 		MsgAIDailyLimit:    "Hôm nay bạn đã dùng hết %d lượt AI. Lượt mới có lại lúc 7 giờ sáng (giờ Việt Nam).",
+		MsgTTSDailyLimit:   "Hôm nay bạn đã nghe hết %d câu đọc mới bằng giọng Azure. Ứng dụng dùng giọng của trình duyệt đến 7 giờ sáng (giờ Việt Nam).",
 		MsgTooManyRequests: "Bạn thử quá nhiều lần. Đợi một lát rồi thử lại.",
 		MsgSentenceBusy:    "AI đang bận, chưa tạo được câu mới. Thử lại sau ít phút.",
 		MsgFollowupInvalid: "Chưa gửi được câu trả lời cho giám khảo. Hãy trả lời lại rồi thử lần nữa.",
@@ -149,6 +151,7 @@ var backendMessages = map[string]map[string]string{
 		MsgResetSubject:    "Boltwise: reset your password",
 		MsgSignupClosed:    "This e-mail is not invited to the app yet. Ask the owner to add your e-mail.",
 		MsgAIDailyLimit:    "You have used all %d AI requests for today. New ones come at 07:00 Vietnam time (00:00 UTC).",
+		MsgTTSDailyLimit:   "You have used all %d new Azure voice clips for today. The app uses the browser voice until 07:00 Vietnam time (00:00 UTC).",
 		MsgTooManyRequests: "Too many attempts. Wait a moment and try again.",
 		MsgSentenceBusy:    "The AI is busy and could not make a new sentence. Try again in a few minutes.",
 		MsgFollowupInvalid: "Your answer could not be sent to the examiner. Answer again, then try once more.",

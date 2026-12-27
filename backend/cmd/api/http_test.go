@@ -19,7 +19,7 @@ func testServer(t *testing.T) *echo.Echo {
 	}
 	e := echo.New()
 	e.Use(gzipResponses("/uploads"))
-	e.GET("/uploads*", echo.StaticDirectoryHandler(echo.MustSubFS(e.Filesystem, dir), true), immutableCache)
+	e.GET("/uploads/*", func(c echo.Context) error { return c.File(filepath.Join(dir, c.Param("*"))) })
 	big := strings.Repeat(`{"word":"example"},`, 200)
 	e.GET("/api/list", func(c echo.Context) error { return c.JSONBlob(http.StatusOK, []byte("["+big+"{}]")) })
 	e.GET("/api/small", func(c echo.Context) error { return c.JSON(http.StatusOK, map[string]string{"status": "ok"}) })
@@ -46,17 +46,5 @@ func TestGzipResponses(t *testing.T) {
 		if got := get(e, path).Header().Get("Content-Encoding"); got != want {
 			t.Errorf("%s: Content-Encoding %q, want %q", path, got, want)
 		}
-	}
-}
-
-func TestImmutableCache(t *testing.T) {
-	e := testServer(t)
-	rec := get(e, "/uploads/a.wav")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
-		t.Fatalf("file: %d %q", rec.Code, rec.Header().Get("Cache-Control"))
-	}
-	rec = get(e, "/uploads/missing.wav")
-	if rec.Code != http.StatusNotFound || rec.Header().Get("Cache-Control") != "" {
-		t.Fatalf("missing file: %d %q", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 }

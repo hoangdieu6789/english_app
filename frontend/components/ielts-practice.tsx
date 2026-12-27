@@ -35,6 +35,7 @@ import { queryView } from "@/lib/query-state";
 import { Loading, Skeleton, SkeletonCard } from "@/components/skeleton";
 import { LivePractice } from "@/components/live-practice";
 import { Toggle } from "@/components/live-turn";
+import { StoredAudio } from "@/components/stored-audio";
 
 const PREP_SECONDS = 60; // Part 2 preparation time, as in the real test
 
@@ -594,7 +595,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
           <div className="ds-card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("common.youSaid")}</div>
-              <audio controls src={resolveAudioUrl(shown.audioUrl)} style={{ height: 32 }} />
+              <StoredAudio controls src={resolveAudioUrl(shown.audioUrl)} style={{ height: 32 }} />
             </div>
             <div style={{ fontSize: "var(--text-base)", lineHeight: 1.7, color: "var(--ds-text)" }}>{shown.recognizedText || t("common.notRecognized")}</div>
             <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>

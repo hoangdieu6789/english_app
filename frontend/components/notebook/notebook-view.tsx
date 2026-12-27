@@ -16,7 +16,6 @@ import { Loading, SkeletonCard } from "@/components/skeleton";
 import {
   gradeSentence,
   notebookQuery,
-  playTts,
   saveToNotebook,
   sentencesQuery,
   speakSentence,
@@ -24,6 +23,7 @@ import {
   type NotebookSentence,
   type SpeakResult,
 } from "@/lib/listening-api";
+import { speakNatural } from "@/lib/text-to-speech";
 
 // The word notebook (LISTEN-001): every card of the learner (saved words and phrases, new
 // words, words said wrongly). A card shows the meaning, IPA, Azure pronunciation and the
@@ -172,11 +172,11 @@ function NotebookItem({ card, open, onToggle, passScore }: { card: NotebookCard;
             {card.pos && <i style={{ color: "var(--ds-text-muted)" }}>{card.pos}</i>}
             {card.band > 0 && <span className="ls-tag">Band {card.band.toFixed(1)}</span>}
             <span style={{ flex: 1 }} />
-            <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => void playTts(card.word).catch(() => undefined)}>
+            <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => void speakNatural(card.word, { voice: "" })}>
               <Icon name="listen" />
               <span>{t("notebook.listen")}</span>
             </button>
-            <button type="button" className="ls-round" onClick={() => void playTts(card.word, { slow: true }).catch(() => undefined)} aria-label={t("notebook.listenSlow")} title={t("notebook.listenSlow")}>
+            <button type="button" className="ls-round" onClick={() => void speakNatural(card.word, { slow: true, voice: "" })} aria-label={t("notebook.listenSlow")} title={t("notebook.listenSlow")}>
               <Icon name="listenSlow" />
             </button>
           </div>
@@ -197,7 +197,7 @@ function NotebookItem({ card, open, onToggle, passScore }: { card: NotebookCard;
                 {card.exampleMine ? t("notebook.exampleMine", { score: card.exampleScore ?? "" }) : t("notebook.example")}
               </span>
               <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                <button type="button" className="ls-line-play" onClick={() => void playTts(card.exampleEn).catch(() => undefined)} aria-label={t("notebook.listenExample")} title={t("notebook.listenExample")} style={{ marginTop: -10 }}>
+                <button type="button" className="ls-line-play" onClick={() => void speakNatural(card.exampleEn, { voice: "" })} aria-label={t("notebook.listenExample")} title={t("notebook.listenExample")} style={{ marginTop: -10 }}>
                   <Icon name="listen" size="sm" />
                 </button>
                 <span>{card.exampleEn}</span>
@@ -377,7 +377,7 @@ function ReadAloud({ sentence }: { sentence: NotebookSentence }) {
             <span>{phase === "scoring" ? t("notebook.speak.scoring") : t("notebook.speak")}</span>
           </button>
         )}
-        <button type="button" className="ls-round" onClick={() => void playTts(sentence.text).catch(() => undefined)} aria-label={t("notebook.listenExample")} title={t("notebook.listenExample")}>
+        <button type="button" className="ls-round" onClick={() => void speakNatural(sentence.text, { voice: "" })} aria-label={t("notebook.listenExample")} title={t("notebook.listenExample")}>
           <Icon name="listen" />
         </button>
         {pron != null && <span style={{ fontWeight: 700, color: scoreColor(pron) }}>{t("notebook.speak.result", { n: Math.round(pron) })}</span>}
