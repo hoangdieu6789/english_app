@@ -30,6 +30,18 @@ export type PlanLimit = { plan: string; metric: Metric; period: Period; max: num
 
 export type VietQR = { bankBin: string; accountNo: string; accountName: string; bankName: string; amount: number; content: string; imageUrl: string };
 
+/** SUB-001 P3: where to pay a payOS order (the payOS page or the QR of the account payOS gave). */
+export type PayOSCheckout = {
+  checkoutUrl: string;
+  qrCode: string;
+  qrImageUrl: string;
+  bankBin: string;
+  accountNumber: string;
+  accountName: string;
+  description: string;
+  amount: number;
+};
+
 export type Order = {
   id: string;
   code: string;
@@ -43,13 +55,54 @@ export type Order = {
   expiresAt: string;
   createdAt: string;
   expired: boolean;
+  /** "manual" (VietQR transfer matched by hand) or "payos". */
+  provider?: "manual" | "payos";
   vietqr?: VietQR;
+  payos?: PayOSCheckout;
 };
+
+/** GET /api/billing/orders/:id: the order page polls it. */
+export type LearnerOrder = { order: Order; premiumUntil: string | null; pollAfterMs: number };
+
+export type OrderView = "waiting" | "paid" | "expired" | "canceled" | "mismatch" | "refunded";
+
+/** The state the order page shows. A pending order past its time is "expired" for the
+ * learner (the server closes it at the next payOS check). */
+export function orderView(o: Pick<Order, "status" | "expired">): OrderView {
+  if (o.status === "pending") return o.expired ? "expired" : "waiting";
+  return o.status;
+}
+
+/** When the order page asks again (ms; false = stop): the server's hint, kept between 2 and 15 s;
+ * never for a closed order. */
+export function orderPollInterval(lo: Pick<LearnerOrder, "order" | "pollAfterMs"> | undefined): number | false {
+  if (!lo) return 3000;
+  if (orderView(lo.order) !== "waiting" || lo.pollAfterMs <= 0) return false;
+  return Math.min(15_000, Math.max(2000, lo.pollAfterMs));
+}
+
+/** The order page of an order. */
+export function orderPath(id: string): string {
+  return `/upgrade/orders/${encodeURIComponent(id)}`;
+}
+
+/** Only https links of payOS's own pages are opened (the checkout URL comes from the API). */
+export function safeCheckoutUrl(url: string | undefined | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && (u.hostname === "pay.payos.vn" || u.hostname.endsWith(".payos.vn")) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 export type BillingPlans = {
   prices: Price[];
   limits: PlanLimit[];
   paymentsEnabled: boolean;
+  /** "payos" (checkout through payOS), "manual" (VietQR transfer) or "" (off). */
+  paymentMode?: "payos" | "manual" | "";
   foundingUntil: string | null;
   bank: { bin: string; accountNo: string; accountName: string; bankName: string } | null;
   /** Accepted the terms (needed before the first order); termsVersion is what to accept. */

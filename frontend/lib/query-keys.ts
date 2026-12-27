@@ -35,6 +35,9 @@ export const queryKeys = {
   /** SUB-001 P2: the learner's plan and usage; the price list and orders. */
   entitlements: () => ["entitlements"] as const,
   billingPlans: () => ["billing-plans"] as const,
+  /** SUB-001 P3: one order (the order page polls it); the admin order detail. */
+  billingOrder: <T>(id: T) => ["billing-order", id] as const,
+  adminOrder: <T>(id: T) => ["admin", "order", id] as const,
   adminOverview: () => ["admin", "overview"] as const,
   adminPlans: () => ["admin", "plans"] as const,
   adminUsage: <T>(days: T) => ["admin", "usage", days] as const,

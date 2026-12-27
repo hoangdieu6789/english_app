@@ -20,6 +20,7 @@ import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard, SkeletonRows } from "@/components/skeleton";
 import { Pager, useAdminRefresh, useDay, useWhen } from "./admin-ui";
+import { OrderProviderInfo } from "./admin-order-payos";
 
 function pct(r: Rate, na: string) {
   return r.rate == null ? na : `${Math.round(r.rate * 100)}%`;
@@ -446,6 +447,7 @@ export function AdminOrders({ canWrite }: { canWrite: boolean }) {
                   </span>
                   <span style={{ fontWeight: 700 }}>{amount}</span>
                   <span style={{ color: "var(--ds-text-muted)", fontSize: "var(--text-sm)" }}>{monthsLabel(t, o.months)}</span>
+                  <span className="adm-chip">{t(`admin.orders.provider.${o.provider ?? "manual"}` as MessageKey)}</span>
                 </div>
                 <div style={{ fontSize: "var(--text-sm)", display: "flex", flexWrap: "wrap", gap: 10 }}>
                   <Link className="adm-user-link" href={`/admin/users/${o.userId}`}>
@@ -456,6 +458,7 @@ export function AdminOrders({ canWrite }: { canWrite: boolean }) {
                   </span>
                   {o.paymentRef && <span className="adm-mono" style={{ alignSelf: "center" }}>{o.paymentRef}</span>}
                 </div>
+                <OrderProviderInfo order={o} canWrite={canWrite} when={when} onChanged={() => void refresh()} />
                 {canWrite && open && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end" }}>
                     <label className="adm-field" style={{ flex: "1 1 180px" }}>

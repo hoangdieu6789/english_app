@@ -3818,6 +3818,100 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   width: 84px;
   text-align: right;
 }
+/* SUB-001 P3: payOS checkout, the order page. */
+.pay-continue {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-primary-50);
+  color: var(--ds-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+.pay-continue > span {
+  flex: 1 1 auto;
+}
+.pay-continue:hover {
+  text-decoration: underline;
+}
+.pay-wait {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  margin: 0;
+  font-weight: 700;
+}
+.pay-wait-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ds-warning);
+  animation: pay-pulse 1.4s ease-in-out infinite;
+}
+@keyframes pay-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pay-wait-dot {
+    animation: none;
+  }
+}
+.pay-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+  border-left: 4px solid var(--ds-border-strong);
+}
+.pay-result[data-tone="success"] {
+  border-left-color: var(--ds-success);
+}
+.pay-result[data-tone="warning"] {
+  border-left-color: var(--ds-warning);
+}
+.pay-result-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ds-surface-subtle);
+  color: var(--ds-text-secondary);
+}
+.pay-result[data-tone="success"] .pay-result-icon {
+  background: var(--ds-success-bg);
+  color: var(--ds-success);
+}
+.pay-result[data-tone="warning"] .pay-result-icon {
+  background: var(--ds-warning-bg);
+  color: var(--ds-warning);
+}
+.adm-order-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface-subtle);
+  font-size: var(--text-sm);
+}
+.adm-order-detail pre {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: var(--text-xs);
+}
 @media (max-width: 640px) {
   .pay-qr {
     grid-template-columns: minmax(0, 1fr);

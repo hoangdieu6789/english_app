@@ -1,19 +1,22 @@
 "use client";
 
 // /upgrade (SUB-001 P2): current plan, Free vs Premium limits, prices (149k / 379k / 649k;
-// founding 99k / 249k for eligible learners) and the manual bank transfer: choosing a price
-// creates an order whose code is the transfer reference; the VietQR Quick Link image carries
-// the bank, account, exact amount and reference. With BANK_* not configured on the server the
-// page says payment is not available yet.
+// founding 99k / 249k for eligible learners). P3: with payOS on, choosing a price creates a
+// payOS link and opens the order page (/upgrade/orders/:id), which shows the payOS QR and
+// polls until payOS confirms. With payOS off the P2 manual bank transfer stays: the order code
+// is the transfer reference and the VietQR Quick Link image carries the bank, account, exact
+// amount and reference. With neither configured the page says payment is not available yet.
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
+import { PayBox } from "@/components/billing/pay-box";
 import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
-import { formatVnd, heroPrice, METRICS, monthsLabel, openOrder, perDay, planCopyParams, savePct, type BillingPlans, type Order, type PlanLimit } from "@/lib/billing";
+import { formatVnd, heroPrice, METRICS, monthsLabel, openOrder, orderPath, perDay, planCopyParams, savePct, type BillingPlans, type PlanLimit } from "@/lib/billing";
 import { acceptTerms, billingPlansQuery, createOrder, sendEvent } from "@/lib/billing-api";
 import { queryKeys } from "@/lib/query-keys";
 import { queryView } from "@/lib/query-state";
@@ -30,84 +33,12 @@ function limitText(t: ReturnType<typeof useI18n>["t"], limits: PlanLimit[], plan
     .join(" · ");
 }
 
-function CopyButton({ value, what }: { value: string; what: string }) {
-  const { t } = useI18n();
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      className="ds-btn ds-btn-outline ds-btn-sm"
-      aria-label={t("upgrade.pay.copy", { what })}
-      onClick={() => {
-        void navigator.clipboard?.writeText(value).then(() => {
-          setDone(true);
-          setTimeout(() => setDone(false), 1500);
-        });
-      }}
-    >
-      <Icon name={done ? "check" : "copy"} />
-      <span aria-live="polite">{done ? t("upgrade.pay.copied") : t("upgrade.pay.copy", { what: "" }).trim()}</span>
-    </button>
-  );
-}
-
-function PayBox({ order }: { order: Order }) {
-  const { t, locale } = useI18n();
-  const qr = order.vietqr;
-  useEffect(() => {
-    sendEvent("checkout_viewed", { priceId: order.priceId });
-  }, [order.priceId]);
-  if (!qr) return null;
-  const amount = formatVnd(qr.amount, locale);
-  const rows: { label: string; value: string; copy?: string }[] = [
-    { label: t("upgrade.pay.bank"), value: qr.bankName ? `${qr.bankName} (${qr.bankBin})` : qr.bankBin },
-    { label: t("upgrade.pay.account"), value: qr.accountNo, copy: qr.accountNo },
-    { label: t("upgrade.pay.name"), value: qr.accountName },
-    { label: t("upgrade.pay.amount"), value: amount, copy: String(qr.amount) },
-    { label: t("upgrade.pay.content"), value: qr.content, copy: qr.content },
-  ];
-  return (
-    <section className="ds-card ds-section" aria-labelledby="pay-title">
-      <h2 id="pay-title" className="ds-section-title">
-        {t("upgrade.pay.title")}
-      </h2>
-      <div className="pay-qr">
-        {/* eslint-disable-next-line @next/next/no-img-element -- external VietQR image (CSP img-src allows img.vietqr.io) */}
-        <img src={qr.imageUrl} width={260} height={300} alt={t("upgrade.pay.qrAlt", { amount, code: qr.content })} />
-        <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("upgrade.pay.scan")}</p>
-          <dl className="adm-dl">
-            {rows.map((r) => (
-              <div key={r.label} style={{ display: "contents" }}>
-                <dt>{r.label}</dt>
-                <dd style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ fontWeight: 700 }} className={r.label === t("upgrade.pay.content") ? "adm-mono" : undefined}>
-                    {r.value}
-                  </span>
-                  {r.copy && <CopyButton value={r.copy} what={r.label} />}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p className="ds-hint" style={{ margin: 0 }}>
-            {t("upgrade.pay.contentNote")}
-          </p>
-          <p style={{ margin: 0, fontSize: "var(--text-sm)" }}>
-            {t("upgrade.pay.after", { date: new Date(order.expiresAt).toLocaleDateString(locale) })}
-          </p>
-          <p className="ds-hint" style={{ margin: 0 }}>
-            {t("upgrade.pay.refund")}
-          </p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function Prices({ data }: { data: BillingPlans }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
+  const router = useRouter();
   const open = openOrder(data.orders);
+  const payos = data.paymentMode === "payos";
   const [chosen, setChosen] = useState<string | null>(open?.priceId ?? null);
   // Consent before the first payment (SUB-001 P2 review): accounts made before the terms
   // existed tick the box once; the order call accepts the terms first.
@@ -120,11 +51,17 @@ function Prices({ data }: { data: BillingPlans }) {
       if (needTerms) await acceptTerms(data.termsVersion);
       return createOrder(priceId);
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.billingPlans() }),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.billingPlans() });
+      // payOS: pay on the order page (it polls until payOS confirms).
+      if (res.order.provider === "payos") router.push(orderPath(res.order.id));
+    },
   });
   const hero = heroPrice(data.prices);
   const monthly = data.prices.find((p) => !p.founding && p.months === 1)?.priceVnd ?? 0;
-  const shown = (order.data?.order.vietqr ? order.data.order : null) ?? (chosen ? data.orders.find((o) => o.priceId === chosen && o.status === "pending" && !o.expired) : null) ?? null;
+  const shown = (order.data?.order.vietqr ? order.data.order : null) ?? (chosen ? data.orders.find((o) => o.priceId === chosen && o.status === "pending" && !o.expired && o.vietqr) : null) ?? null;
+  // An open payOS order: a way back to its page.
+  const openPayOS = data.orders.find((o) => o.provider === "payos" && o.status === "pending" && !o.expired && o.payos) ?? null;
 
   return (
     <>
@@ -132,6 +69,13 @@ function Prices({ data }: { data: BillingPlans }) {
         <h2 id="prices-title" className="ds-section-title">
           {t("upgrade.choosePlan")}
         </h2>
+        {openPayOS && (
+          <Link href={orderPath(openPayOS.id)} className="pay-continue">
+            <Icon name="bank" />
+            <span>{t("upgrade.payos.continue", { code: openPayOS.code })}</span>
+            <Icon name="next" />
+          </Link>
+        )}
         {data.foundingUntil && <p style={{ margin: 0, fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-primary)" }}>{t("upgrade.foundingUntil", { date: new Date(data.foundingUntil).toLocaleDateString(locale) })}</p>}
         {!data.paymentsEnabled && (
           <p role="status" style={{ margin: 0, padding: "10px 14px", borderRadius: "var(--ds-radius-md)", background: "var(--ds-warning-bg)", fontSize: "var(--text-sm)", fontWeight: 600 }}>
@@ -215,6 +159,11 @@ function Prices({ data }: { data: BillingPlans }) {
             {order.error.message || t("upgrade.orderErr")}
           </p>
         )}
+        {payos && (
+          <p className="ds-hint" style={{ margin: 0 }}>
+            {t("upgrade.payos.via")}
+          </p>
+        )}
       </section>
       {shown && <PayBox order={shown} />}
     </>
@@ -290,7 +239,9 @@ export default function UpgradePage() {
                 <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>
                   {d.orders.map((o) => (
                     <li key={o.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", fontSize: "var(--text-sm)" }}>
-                      <span className="adm-mono">{o.code}</span>
+                      <Link href={orderPath(o.id)} className="adm-mono">
+                        {o.code}
+                      </Link>
                       <span>{monthsLabel(t, o.months)}</span>
                       <span style={{ fontWeight: 700 }}>{formatVnd(o.amountVnd, locale)}</span>
                       <span className="adm-chip" data-tone={o.status === "paid" ? "success" : o.status === "pending" && !o.expired ? "warning" : undefined}>

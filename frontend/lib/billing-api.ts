@@ -2,7 +2,7 @@
 // backend/internal/handler/billing_handler.go. Types in lib/billing.ts (pure, tested).
 import { postJSON, request } from "./http";
 import { queryKeys } from "./query-keys";
-import type { BillingPlans, Entitlements, Metric, Order, Period, PlanLimit, Price } from "./billing";
+import type { BillingPlans, Entitlements, LearnerOrder, Metric, Order, Period, PlanLimit, Price } from "./billing";
 
 export const entitlementsQuery = {
   queryKey: queryKeys.entitlements(),
@@ -17,6 +17,14 @@ export const billingPlansQuery = {
 
 export function createOrder(priceId: string) {
   return postJSON<{ order: Order; created: boolean }>("/billing/orders", { priceId });
+}
+
+/** GET /api/billing/orders/:id: the order page polls it (the API asks payOS while it is open). */
+export function orderQuery(id: string) {
+  return {
+    queryKey: queryKeys.billingOrder(id),
+    queryFn: () => request<LearnerOrder>(`/billing/orders/${encodeURIComponent(id)}`),
+  } as const;
 }
 
 /** POST /api/me/accept-terms: the consent needed before the first order. */
@@ -78,8 +86,41 @@ export type UsageReport = {
   costs: { speechPerSecond: number; ttsPerChar: number; llmFeedback: number; llmGrading: number; llmLesson: number };
 };
 
-export type AdminOrder = Order & { userId: string; email: string };
+export type AdminOrder = Order & {
+  userId: string;
+  email: string;
+  providerOrderCode: number | null;
+  providerStatus: string | null;
+  providerCheckedAt: string | null;
+  providerChecks: number;
+  providerError: string | null;
+  closedAt: string | null;
+};
 export type AdminOrderList = { items: AdminOrder[]; total: number; page: number; pageSize: number };
+
+export type PaymentTxn = {
+  reference: string;
+  amountVnd: number;
+  transactionAt: string | null;
+  counterAccountName: string | null;
+  counterAccountLast4: string | null;
+  counterBank: string | null;
+  source: "poll" | "webhook" | "check";
+  createdAt: string;
+};
+export type WebhookEvent = {
+  id: number;
+  reference: string | null;
+  amountVnd: number | null;
+  signatureOk: boolean;
+  outcome: string | null;
+  error: string | null;
+  receivedAt: string;
+  processedAt: string | null;
+  payload: unknown;
+};
+export type AdminOrderDetail = { order: AdminOrder; transactions: PaymentTxn[]; webhooks: WebhookEvent[]; payosEnabled: boolean };
+export type CheckNowResult = { order: AdminOrder; checked: boolean; throttled: boolean; providerStatus: string; outcome: string; error: string };
 
 export type Subscription = {
   id: string;
@@ -112,6 +153,8 @@ export const billingAdminApi = {
   markPaid: (id: string, paymentRef: string, amountVnd: number, reason: string) =>
     postJSON<{ order: Order; alreadyPaid: boolean }>(`/admin/orders/${id}/mark-paid`, { paymentRef, amountVnd, reason }),
   cancelOrder: (id: string, reason: string) => postJSON<Order>(`/admin/orders/${id}/cancel`, { reason }),
+  orderDetail: (id: string) => request<AdminOrderDetail>(`/admin/orders/${id}`),
+  checkOrder: (id: string) => postJSON<CheckNowResult>(`/admin/orders/${id}/check`, {}),
   userBilling: (id: string) => request<UserBilling>(`/admin/users/${id}/billing`),
   grant: (id: string, body: { plan: string; days: number; reason: string; amountVnd?: number; paymentRef?: string }) =>
     postJSON<Subscription>(`/admin/users/${id}/grant`, body),
