@@ -1,0 +1,76 @@
+// Package rbac is the role → permission map of the app (SUB-001 P1). One global role per
+// user (users.role); permissions live here in code, deny by default. Free vs Premium are
+// plans (P2), never roles. Admin routes check the role in the database on every request
+// (middleware.JWTAuth.RequirePermission), so a change works at once.
+package rbac
+
+// Role is users.role.
+type Role string
+
+const (
+	Owner   Role = "owner"
+	Admin   Role = "admin"
+	Teacher Role = "teacher" // reserved for P4 (classes); has no permissions yet
+	Learner Role = "learner"
+)
+
+// Permission is one admin capability.
+type Permission string
+
+const (
+	// UsersRead: list users, view a user and their usage, the overview stats.
+	UsersRead Permission = "admin.users.read"
+	// UsersWrite: disable, enable, revoke sessions (only users ranked below the actor).
+	UsersWrite Permission = "admin.users.write"
+	// RolesWrite: set a user's role to learner or admin; create admin invites.
+	RolesWrite Permission = "admin.roles.write"
+	// AuditRead: the audit log.
+	AuditRead Permission = "admin.audit.read"
+	// InvitesWrite: list, create and revoke invites.
+	InvitesWrite Permission = "admin.invites.write"
+)
+
+// permissions is the whole matrix. A role or permission that is not here has nothing.
+var permissions = map[Role]map[Permission]bool{
+	Owner: {UsersRead: true, UsersWrite: true, RolesWrite: true, AuditRead: true, InvitesWrite: true},
+	Admin: {UsersRead: true, UsersWrite: true, AuditRead: true, InvitesWrite: true},
+}
+
+// All lists every permission (for tests and docs).
+func All() []Permission {
+	return []Permission{UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite}
+}
+
+// Can reports whether role has p. Unknown roles have nothing.
+func Can(role Role, p Permission) bool { return permissions[role][p] }
+
+// Valid reports whether r is a role the users table accepts.
+func Valid(r Role) bool {
+	switch r {
+	case Owner, Admin, Teacher, Learner:
+		return true
+	}
+	return false
+}
+
+// Assignable reports whether r may be set through the admin API (PUT role, invites). Owner
+// is never assignable there (only the one-off `api set-owner` command makes an owner);
+// teacher waits for P4.
+func Assignable(r Role) bool { return r == Admin || r == Learner }
+
+// Rank orders roles for "may act on": an actor may change or disable only users ranked below
+// them, so an admin cannot touch another admin or the owner.
+func Rank(r Role) int {
+	switch r {
+	case Owner:
+		return 3
+	case Admin:
+		return 2
+	case Teacher, Learner:
+		return 1
+	}
+	return 0
+}
+
+// IsStaff reports whether the role sees the admin console (owner or admin).
+func IsStaff(r Role) bool { return r == Owner || r == Admin }

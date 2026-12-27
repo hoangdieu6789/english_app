@@ -19,6 +19,8 @@ const AccessTokenCookieName = "access_token"
 type JWTAuth struct {
 	cfg   *config.Config
 	quota *DailyQuota // nil = no AI limit
+	// access reads the role and status for RequirePermission; nil = every check refused.
+	access AccessLookup
 }
 
 func NewJWTAuth(cfg *config.Config) *JWTAuth {
