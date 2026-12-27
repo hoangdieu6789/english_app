@@ -87,3 +87,18 @@ UPDATE password_reset_tokens
 SET used_at = now()
 WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
 RETURNING user_id;
+
+-- name: DeleteStaleRefreshTokens :execrows
+-- Hourly clean-up (service.TokenCleanup): refresh tokens that expired or were revoked more than keep_seconds ago. Recently rotated
+-- tokens stay (keep is far longer than the 30 s reuse grace), so presenting one still trips
+-- reuse detection; a deleted token is simply unknown and refused like any wrong token.
+DELETE FROM refresh_tokens
+WHERE expires_at < now() - make_interval(secs => sqlc.arg(keep_seconds)::float8)
+   OR revoked_at < now() - make_interval(secs => sqlc.arg(keep_seconds)::float8);
+
+-- name: DeleteStalePasswordResetTokens :execrows
+-- Reset links used or expired more than keep_seconds ago (the hourly request limit only
+-- counts the last hour).
+DELETE FROM password_reset_tokens
+WHERE used_at < now() - make_interval(secs => sqlc.arg(keep_seconds)::float8)
+   OR expires_at < now() - make_interval(secs => sqlc.arg(keep_seconds)::float8);

@@ -106,6 +106,39 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 	return i, err
 }
 
+const deleteStalePasswordResetTokens = `-- name: DeleteStalePasswordResetTokens :execrows
+DELETE FROM password_reset_tokens
+WHERE used_at < now() - make_interval(secs => $1::float8)
+   OR expires_at < now() - make_interval(secs => $1::float8)
+`
+
+// Reset links used or expired more than keep_seconds ago (the hourly request limit only
+// counts the last hour).
+func (q *Queries) DeleteStalePasswordResetTokens(ctx context.Context, keepSeconds float64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStalePasswordResetTokens, keepSeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteStaleRefreshTokens = `-- name: DeleteStaleRefreshTokens :execrows
+DELETE FROM refresh_tokens
+WHERE expires_at < now() - make_interval(secs => $1::float8)
+   OR revoked_at < now() - make_interval(secs => $1::float8)
+`
+
+// Hourly clean-up (service.TokenCleanup): refresh tokens that expired or were revoked more than keep_seconds ago. Recently rotated
+// tokens stay (keep is far longer than the 30 s reuse grace), so presenting one still trips
+// reuse detection; a deleted token is simply unknown and refused like any wrong token.
+func (q *Queries) DeleteStaleRefreshTokens(ctx context.Context, keepSeconds float64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStaleRefreshTokens, keepSeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getRefreshTokenByHash = `-- name: GetRefreshTokenByHash :one
 SELECT id, user_id, token_hash, expires_at, revoked_at, created_at, remember, rotated FROM refresh_tokens
 WHERE token_hash = $1

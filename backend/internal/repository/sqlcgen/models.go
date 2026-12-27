@@ -131,16 +131,6 @@ type PracticeSentence struct {
 	GlossLang string             `json:"gloss_lang"`
 }
 
-type ProgressSnapshot struct {
-	ID            uuid.UUID          `json:"id"`
-	UserID        uuid.UUID          `json:"user_id"`
-	WeekOf        pgtype.Timestamptz `json:"week_of"`
-	AvgAccuracy   float32            `json:"avg_accuracy"`
-	AvgFluency    float32            `json:"avg_fluency"`
-	VocabMastered int32              `json:"vocab_mastered"`
-	Streak        int32              `json:"streak"`
-}
-
 type PronunciationAttempt struct {
 	ID                uuid.UUID          `json:"id"`
 	UserID            uuid.UUID          `json:"user_id"`
@@ -211,15 +201,6 @@ type SampleAnswer struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
-type Session struct {
-	ID                 uuid.UUID          `json:"id"`
-	UserID             uuid.UUID          `json:"user_id"`
-	Date               pgtype.Timestamptz `json:"date"`
-	ListeningMinutes   int32              `json:"listening_minutes"`
-	SpeakingMinutes    int32              `json:"speaking_minutes"`
-	ExercisesCompleted int32              `json:"exercises_completed"`
-}
-
 type User struct {
 	ID           uuid.UUID          `json:"id"`
 	Email        string             `json:"email"`
@@ -233,18 +214,6 @@ type User struct {
 	VocabLevel   pgtype.Int2        `json:"vocab_level"`
 	DailyGoal    int32              `json:"daily_goal"`
 	SampleVoice  pgtype.Text        `json:"sample_voice"`
-}
-
-type VocabGap struct {
-	ID              uuid.UUID          `json:"id"`
-	UserID          uuid.UUID          `json:"user_id"`
-	Word            string             `json:"word"`
-	GapType         string             `json:"gap_type"`
-	OccurrenceCount int32              `json:"occurrence_count"`
-	LastScore       pgtype.Float4      `json:"last_score"`
-	Status          string             `json:"status"`
-	NextReviewDate  pgtype.Timestamptz `json:"next_review_date"`
-	FirstSeenAt     pgtype.Timestamptz `json:"first_seen_at"`
 }
 
 type VocabTranslation struct {

@@ -187,3 +187,66 @@ func TestDBResetPasswordIsOneTransaction(t *testing.T) {
 		t.Fatalf("second use: %v", err)
 	}
 }
+
+// Token clean-up and reuse detection (CODE-22): a rotated token still in the table trips reuse
+// detection; one deleted by the clean-up (rotated > RefreshTokenKeep ago) is unknown, so it is
+// refused with ErrInvalidRefreshToken (401) and ends no other session.
+func TestDBTokenCleanupKeepsReuseDetection(t *testing.T) {
+	svc, pool, uid := dbAuth(t)
+	ctx := context.Background()
+	cleanup := NewTokenCleanup(repository.NewTokenCleanupRepository(pool))
+	backdate := func(raw, ago string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE refresh_tokens SET revoked_at = now() - $2::interval WHERE token_hash = $1`,
+			hashToken(raw), ago); err != nil {
+			t.Fatal(err)
+		}
+	}
+	present := func(raw string) bool {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM refresh_tokens WHERE token_hash = $1`, hashToken(raw)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+
+	// Old: rotated 8 days ago -> deleted -> replay is a plain 401.
+	old, _ := svc.issueTokens(ctx, uid, "x@test.local", true)
+	if _, err := svc.Refresh(ctx, old.RefreshToken); err != nil {
+		t.Fatal(err)
+	}
+	backdate(old.RefreshToken, "8 days")
+	if _, _, err := cleanup.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if present(old.RefreshToken) {
+		t.Fatal("token rotated 8 days ago must be deleted")
+	}
+	liveBefore := liveTokens(t, pool, uid)
+	if _, err := svc.Refresh(ctx, old.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("deleted token: err = %v, want ErrInvalidRefreshToken", err)
+	}
+	if got := liveTokens(t, pool, uid); got != liveBefore || got == 0 {
+		t.Fatalf("a deleted (unknown) token must end no session: live %d -> %d", liveBefore, got)
+	}
+
+	// Recent: rotated 1 day ago -> kept by the clean-up -> replay revokes every session.
+	recent, _ := svc.issueTokens(ctx, uid, "x@test.local", true)
+	if _, err := svc.Refresh(ctx, recent.RefreshToken); err != nil {
+		t.Fatal(err)
+	}
+	backdate(recent.RefreshToken, "1 day")
+	if _, _, err := cleanup.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !present(recent.RefreshToken) {
+		t.Fatal("token rotated 1 day ago must be kept")
+	}
+	if _, err := svc.Refresh(ctx, recent.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("reuse: %v", err)
+	}
+	if got := liveTokens(t, pool, uid); got != 0 {
+		t.Fatalf("live after reuse of a kept token = %d, want 0", got)
+	}
+}
