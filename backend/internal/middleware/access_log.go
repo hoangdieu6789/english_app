@@ -21,8 +21,9 @@ const redacted = "[redacted]"
 var (
 	// Any run of 64 or more hex digits (a token, or a token's SHA-256).
 	hexRun = regexp.MustCompile(`(?i)[0-9a-f]{64,}`)
-	// Every path segment after /api/auth/invite/ (the old GET /api/auth/invite/:token).
-	invitePath = regexp.MustCompile(`(/api/auth/invite/)[^?#]*`)
+	// One path segment after /api/auth/invite/ (the old GET /api/auth/invite/:token). It stops at
+	// '/', '?', '#', a space or a quote, so the rest of a log line (request id, message) is kept.
+	invitePath = regexp.MustCompile(`(/api/auth/invite/)([^/?#\s"]+)`)
 	// Query values of parameters that carry secrets (?token=, ?invite=, ...).
 	secretParam = regexp.MustCompile(`(?i)([?&](?:token|invite|invite_token|inviteToken|code|password)=)[^&#]*`)
 )
@@ -30,7 +31,13 @@ var (
 // Redact removes tokens from a URI, a path or a whole log line: the segments after
 // /api/auth/invite/, the values of secret query parameters and any run of 64+ hex digits.
 func Redact(s string) string {
-	s = invitePath.ReplaceAllString(s, "${1}"+redacted)
+	s = invitePath.ReplaceAllStringFunc(s, func(m string) string {
+		sub := invitePath.FindStringSubmatch(m)
+		if sub[2] == "check" { // the real route (token in the body): keep it readable
+			return m
+		}
+		return sub[1] + redacted
+	})
 	s = secretParam.ReplaceAllString(s, "${1}"+redacted)
 	return hexRun.ReplaceAllString(s, redacted)
 }
