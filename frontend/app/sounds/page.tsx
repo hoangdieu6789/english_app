@@ -29,7 +29,7 @@ function SoundCard({ sound, onOpen }: { sound: MouthSound; onOpen: () => void })
       onClick={onOpen}
       aria-haspopup="dialog"
       aria-label={t("sounds.open", { sound: `/${sound.ipa}/`, word })}
-      style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", minHeight: 76 }}
+      style={{ display: "flex", alignItems: "center", gap: 10, padding: "var(--ds-card-pad-sm)", textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", minHeight: 76 }}
     >
       <span style={{ flex: "none", width: 60 }}>
         <MouthThumb sound={sound} width={60} />
@@ -66,7 +66,7 @@ export default function SoundsPage() {
 
   return (
     <AppShell width={WIDTH}>
-      <div className="fade" style={{ maxWidth: WIDTH, margin: "0 auto", display: "flex", flexDirection: "column", gap: 22 }}>
+      <div className="fade" style={{ maxWidth: WIDTH, display: "flex", flexDirection: "column", gap: 22 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 420 }}>
           <label htmlFor="sound-search" style={{ fontWeight: 700, fontSize: "var(--text-sm)" }}>
             {t("sounds.search")}

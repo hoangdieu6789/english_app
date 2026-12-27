@@ -30,7 +30,7 @@ export function TurnView({ m }: { m: MockTestFlow }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div className="ds-card" style={{ padding: "clamp(16px, 4vw, 26px)" }}>
+      <div className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
         <div style={{ marginBottom: 16 }}>
           <StepIndicator plan={shown} idx={idx} answers={answers} />
         </div>
@@ -107,7 +107,7 @@ export function TurnView({ m }: { m: MockTestFlow }) {
       </div>
 
       {quota && (
-        <div role="alert" className="ds-card" style={{ padding: "12px 16px", fontSize: "var(--text-sm)", color: "var(--ds-danger)", textAlign: "center" }}>
+        <div role="alert" className="ds-card" style={{ padding: "var(--ds-card-pad-sm) var(--ds-card-pad)", fontSize: "var(--text-sm)", color: "var(--ds-danger)", textAlign: "center" }}>
           {quota} {t("mock.quotaRest")}
         </div>
       )}

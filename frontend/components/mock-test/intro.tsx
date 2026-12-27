@@ -32,7 +32,7 @@ export function Intro(props: {
     { part: "part3", text: t("mock.intro.part3", { n: plan.filter((s) => s.part === "part3").length }) },
   ];
   return (
-    <div className="ds-card" style={{ padding: "clamp(16px, 4vw, 26px)", display: "flex", flexDirection: "column", gap: 18 }}>
+    <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 18 }}>
       <div>
         <h2 style={{ margin: 0, font: "700 var(--text-xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("mock.intro.title")}</h2>
         <p style={{ margin: "6px 0 0", fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", lineHeight: 1.6 }}>{t("mock.intro.lead")}</p>

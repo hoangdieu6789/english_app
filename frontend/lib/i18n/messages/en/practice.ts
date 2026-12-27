@@ -3,6 +3,7 @@ import type { practice as source } from "../vi/practice";
 export const practice: Record<keyof typeof source, string> = {
   "practice.sentenceFailed": "Could not make a new sentence. Try again.",
   "practice.aiSentence": "AI sentence",
+  "practice.sentenceTitle": "Sentence to practise",
   "practice.topicDaily": "Topic: Everyday conversation",
   "practice.otherSentence": "Another sentence",
   "practice.generating": "Making a new sentence...",

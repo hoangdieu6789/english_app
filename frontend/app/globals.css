@@ -173,7 +173,8 @@
   --ds-scene-spark: color-mix(in srgb, var(--ds-bolt-fill) 65%, var(--ds-bolt));
   --ds-scene-dot: color-mix(in srgb, var(--ds-primary) 35%, transparent);
 
-  /* Spacing scale (4px steps). Cards use --ds-card-pad (smaller on phones). */
+  /* Spacing scale (4px steps). Cards use --ds-card-pad (-sm / -lg for compact / focus cards;
+     all smaller on phones). Never a px padding on a .ds-card. */
   --ds-space-1: 4px;
   --ds-space-2: 8px;
   --ds-space-3: 12px;
@@ -181,8 +182,11 @@
   --ds-space-5: 20px;
   --ds-space-6: 24px;
   --ds-space-8: 32px;
-  --ds-card-pad: 22px;
+  --ds-card-pad: 22px; /* card body */
+  --ds-card-pad-sm: 14px; /* compact cards: stat tiles, media frames, one-line notices */
+  --ds-card-pad-lg: 32px; /* one big focus card: the review flashcard, the welcome card */
   --ds-page-gap: 20px; /* between cards on a page */
+  --app-frame: 1120px; /* top bar + content frame on wide screens (components/app-shell.tsx) */
 }
 
 .dark {
@@ -561,6 +565,20 @@ a:hover {
 .ds-btn-outline:active:not(:disabled) {
   box-shadow: 0 1px 0 var(--ds-border);
 }
+.ds-btn-danger {
+  background: var(--ds-surface);
+  color: var(--ds-danger);
+  border-color: var(--ds-danger);
+  box-shadow: 0 4px 0 var(--ds-danger-border);
+}
+.ds-btn-danger:hover {
+  background: var(--ds-danger-bg);
+  border-color: var(--ds-danger);
+  color: var(--ds-danger);
+}
+.ds-btn-danger:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--ds-danger-border);
+}
 .ds-btn-text {
   background: transparent;
   border-color: transparent;
@@ -890,17 +908,27 @@ a:hover {
   top: 0;
   z-index: 5;
 }
-/* Header and page head share the page width, so the title lines up with the content. */
+/* Wide screens: the top bar and the content share ONE centred frame (--app-frame, the widest
+   page). A narrower page (AppShell width) sits at the frame's left edge, so the title, the
+   subtitle and the content start at the same x on every page and the title never moves. */
+.app-header-inner,
+.app-frame {
+  max-width: var(--app-frame);
+  margin: 0 auto;
+}
+.app-page {
+  max-width: var(--app-page, var(--app-frame));
+  margin-inline: 0;
+}
 .app-header-inner {
   min-height: 64px;
-  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 .app-page-head {
-  margin: 0 auto 20px;
+  margin: 0 0 20px;
 }
 .app-page-head p {
   margin: 0;
@@ -1403,6 +1431,26 @@ a:hover {
   grid-template-columns: repeat(3, 1fr);
   gap: 16px;
 }
+/* Home stat tile (icon, label, number, note; the Notebook one has a chevron). */
+.dash-stat {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 100%;
+  padding: var(--ds-card-pad-sm) var(--ds-card-pad);
+}
+.dash-stat-chev {
+  display: inline-flex;
+}
+/* Progress stat tiles. */
+.ds-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.ds-stat-grid > .ds-card {
+  padding: var(--ds-card-pad);
+}
 .dash-cards {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1419,6 +1467,8 @@ a:hover {
 @media (max-width: 899px) {
   :root {
     --ds-card-pad: 18px;
+    --ds-card-pad-sm: 12px;
+    --ds-card-pad-lg: 24px;
     --ds-page-gap: 14px;
   }
   .ds-swatches {
@@ -1433,6 +1483,14 @@ a:hover {
   .app-header-inner {
     min-height: 60px;
     gap: 8px;
+  }
+  /* Phones and tablets: no sidebar and no title in the top bar; the top bar and a narrow page
+     are centred at the page's width, as before. */
+  .app-header-inner {
+    max-width: var(--app-page, var(--app-frame));
+  }
+  .app-page {
+    margin-inline: auto;
   }
   .app-page-head {
     margin-bottom: 14px;
@@ -1643,13 +1701,21 @@ a:hover {
   color: var(--ds-text-muted);
   cursor: pointer;
 }
+.auth-error {
+  margin: 0;
+  /* Room for two lines (the longest message at 360px), so the button never jumps. */
+  min-height: calc(var(--text-sm) * 1.5 * 2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ds-danger);
+}
 .auth-pw-toggle:hover {
   color: var(--ds-primary);
 }
 .auth-pw-toggle[aria-pressed="true"] {
   color: var(--ds-bolt);
 }
-/* The two button icons cross-fade (bolt <-> crossed bolt). */
+/* The two button icons cross-fade (eye <-> crossed eye). */
 .auth-pw-icons {
   display: grid;
 }
@@ -1881,6 +1947,36 @@ a:hover {
   }
 }
 
+/* Phones (360px and up): stat tiles two per row, so the real content starts sooner; an odd last
+   tile takes the whole row. Narrow tiles put the icon above the text (Home). */
+@media (min-width: 360px) and (max-width: 899px) {
+  .dash-stats,
+  .ds-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .dash-stats > :last-child:nth-child(odd),
+  .ds-stat-grid > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 360px) and (max-width: 640px) {
+  .dash-stats > .dash-stat:not(:last-child:nth-child(odd)) {
+    position: relative;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .dash-stats > .dash-stat:not(:last-child:nth-child(odd)) .dash-stat-chev {
+    position: absolute;
+    top: var(--ds-card-pad-sm);
+    right: var(--ds-card-pad-sm);
+  }
+  .ds-stat-grid > .ds-card {
+    padding: var(--ds-card-pad-sm);
+  }
+}
+
 /* Phones: multi-column grids in the page content (inline styles) become one column, and
    hero rows wrap. Mark a grid with .ds-keep-cols to keep its columns. */
 @media (max-width: 899px) {
@@ -1907,7 +2003,7 @@ a:hover {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 20px;
+  padding: var(--ds-card-pad);
   text-decoration: none;
   color: var(--ds-text);
 }
@@ -3064,12 +3160,22 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 18px;
+  padding: var(--ds-card-pad);
   color: inherit;
   text-decoration: none;
   transition: transform var(--ds-dur) var(--ds-ease), box-shadow var(--ds-dur) var(--ds-ease);
 }
 a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md); }
+/* Delete, asked inside the lesson card (app/listen/page.tsx). */
+.ls-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ds-border-subtle);
+  font-size: var(--text-sm);
+}
 .ls-meta {
   display: flex;
   flex-wrap: wrap;
@@ -3098,7 +3204,7 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px 18px;
+  padding: var(--ds-card-pad-sm) var(--ds-card-pad);
   position: sticky;
   top: 8px;
   z-index: 5;
@@ -3300,7 +3406,7 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
 .nb-checks { display: flex; flex-wrap: wrap; gap: 6px; }
 
 @media (max-width: 640px) {
-  .ls-player { padding: 12px; top: 4px; }
+  .ls-player { padding: var(--ds-card-pad-sm); top: 4px; }
   .ls-time { min-width: 0; }
   .ls-seg > button { padding: 0 14px; }
   .nb-body { padding: 4px 12px 14px; }

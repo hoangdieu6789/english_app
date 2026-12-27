@@ -83,7 +83,7 @@ export default function ReviewPage() {
   const tabs = useTabs({ tabs: REVIEW_TABS, selected: tab, onSelect: pick, label: t("notebook.tabs") });
   return (
     <AppShell width={720}>
-      <div className="fade" style={{ maxWidth: 720, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
+      <div className="fade" style={{ maxWidth: 720, display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
           <div {...tabs.listProps} className="ls-seg">
             {REVIEW_TABS.map((k) => (
@@ -218,10 +218,10 @@ function DueReview() {
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         {/* New words for the learner's band range */}
-        <div className="ds-card" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <div>
-              <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("review.newWords.title")}</div>
+              <h2 className="ds-section-title">{t("review.newWords.title")}</h2>
               {g && (
                 <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginTop: 3 }}>
                   {t("review.goal.status", {
@@ -260,7 +260,7 @@ function DueReview() {
           </div>
         )}
 
-        <div className="ds-card" style={{ padding: 32, minHeight: 300, display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="ds-card" style={{ padding: "var(--ds-card-pad-lg)", minHeight: 300, display: "flex", flexDirection: "column", gap: 16 }}>
           {reviewView.loading && (
             <Loading style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: "8px 0" }}>
               <Skeleton w="100%" h={24} />
@@ -274,7 +274,7 @@ function DueReview() {
           {data && !word && (
             <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 12, alignItems: "center", margin: "auto 0" }}>
               <BoltMark size={44} />
-              <div style={{ font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{data.total === 0 ? t("review.empty.title") : t("review.allDone.title")}</div>
+              <h2 style={{ margin: 0, font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{data.total === 0 ? t("review.empty.title") : t("review.allDone.title")}</h2>
               {data.total > 0 && <div className="ds-eyebrow" style={{ color: "var(--ds-bolt)", textTransform: "none", letterSpacing: 0 }}>{t("review.allDone.joke")}</div>}
               <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", maxWidth: 460, lineHeight: 1.6 }}>
                 {data.total === 0
@@ -312,7 +312,7 @@ function DueReview() {
               </div>
 
               <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
-                <div style={{ font: "700 var(--text-4xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{current.word}</div>
+                <h2 style={{ margin: 0, font: "700 var(--text-4xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{current.word}</h2>
                 {current.vocab?.ipa && <div style={{ fontSize: "var(--text-base)", color: "var(--ds-text-muted)" }}>{current.vocab.ipa}</div>}
                 <button className="ds-btn ds-btn-outline ds-btn-sm" onClick={() => speakEnglish(current.word)}>
                   <Icon name="listen" />
@@ -459,8 +459,8 @@ function DueReview() {
         </div>
 
         {data && data.upcoming.length > 0 && (
-          <div className="ds-card" style={{ padding: 22 }}>
-            <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)", marginBottom: 8 }}>{t("review.upcoming")}</div>
+          <div className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
+            <h2 className="ds-section-title" style={{ marginBottom: 8 }}>{t("review.upcoming")}</h2>
             {data.upcoming.map((w) => (
               <div key={w.id} style={{ display: "flex", gap: 12, padding: "8px 0", borderBottom: "1px solid var(--ds-border-subtle)", fontSize: "var(--text-sm)" }}>
                 <span style={{ flex: 1, fontWeight: 600 }}>

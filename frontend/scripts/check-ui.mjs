@@ -148,6 +148,10 @@ for (const [name, theme] of THEMES) {
 }
 
 // Source rules
+// (card padding, see cardPadding below)
+const PX_PAD = /padding(?:-inline|-block|-top|-right|-bottom|-left|Inline|Block|Top|Right|Bottom|Left)?:\s*(?:"([^"]*)"|`([^`]*)`|(\d+(?:\.\d+)?)\b)/g;
+const pxIn = (v) => /(^|[\s(,])(?!0(?:px)?\b)\d+(?:\.\d+)?px\b/.test(v);
+const cardClasses = new Set();
 function* files(dir) {
   for (const f of readdirSync(dir)) {
     const p = join(dir, f);
@@ -185,6 +189,61 @@ for (const dir of ["app", "components"]) {
           }
         }
       });
+    cardPadding(rel, readFileSync(p, "utf8"));
+  }
+}
+
+// Cards: padding comes from --ds-card-pad / -sm / -lg (docs/design-system.md), never a px value,
+// neither inline on a .ds-card element nor in a class used together with ds-card.
+function openingTags(src) {
+  // Every JSX opening tag, as text (braces and quotes skipped, so `=>` inside props is fine).
+  const out = [];
+  const re = /<([A-Za-z][\w.]*)\b/g;
+  let m;
+  while ((m = re.exec(src))) {
+    let depth = 0;
+    let quote = "";
+    let j = m.index + m[0].length;
+    for (; j < src.length; j++) {
+      const c = src[j];
+      if (quote) {
+        if (c === quote && src[j - 1] !== "\\") quote = "";
+      } else if (c === '"' || c === "'" || c === "`") quote = c;
+      else if (c === "{") depth++;
+      else if (c === "}") depth--;
+      else if (c === ">" && depth === 0) break;
+    }
+    out.push({ text: src.slice(m.index, j), at: m.index });
+  }
+  return out;
+}
+function cardPadding(rel, src) {
+  for (const tag of openingTags(src)) {
+    const cls = tag.text.match(/className=(?:"([^"]*)"|\{`([^`]*)`\})/);
+    const names = (cls?.[1] ?? cls?.[2] ?? "").split(/\s+/);
+    if (!names.includes("ds-card")) continue;
+    for (const n of names) if (/^[\w-]+$/.test(n) && n !== "ds-card") cardClasses.add(n);
+    const style = tag.text.match(/style=\{\{([\s\S]*)\}\}/)?.[1] ?? "";
+    for (const pm of style.matchAll(PX_PAD)) {
+      const v = pm[1] ?? pm[2] ?? pm[3];
+      if (pm[3] !== undefined ? Number(v) !== 0 : pxIn(v)) {
+        failed++;
+        const line = src.slice(0, tag.at).split("\n").length;
+        console.log(`FAIL px card padding ${rel}:${line}: padding ${v}, use var(--ds-card-pad[-sm|-lg])`);
+      }
+    }
+  }
+}
+// Classes that share an element with ds-card: their padding in globals.css must use the tokens.
+for (const rule of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  const selectors = rule[1].split(",").map((s) => s.trim());
+  const hit = selectors.find((s) => [...cardClasses].some((c) => new RegExp(`\\.${c}(?![\\w-])[^\\s>+~]*$`).test(s)) || /\.ds-card(?![\w-])[^\s>+~]*$/.test(s));
+  if (!hit || hit.startsWith("@")) continue;
+  for (const d of rule[2].matchAll(/padding(?:-inline|-block|-top|-right|-bottom|-left)?:\s*([^;]+)/g)) {
+    if (pxIn(d[1])) {
+      failed++;
+      console.log(`FAIL px card padding globals.css "${hit}": padding ${d[1].trim()}, use var(--ds-card-pad[-sm|-lg])`);
+    }
   }
 }
 
@@ -194,5 +253,5 @@ if (!reduced) {
   console.log("FAIL no prefers-reduced-motion rule in globals.css");
 }
 
-console.log(failed ? `\n${failed} problem(s)` : `check-ui: OK (${PAIRS.length} color pairs x ${THEMES.length} themes and the hero scene, no raw colors, px fonts or stray icons)`);
+console.log(failed ? `\n${failed} problem(s)` : `check-ui: OK (${PAIRS.length} color pairs x ${THEMES.length} themes and the hero scene, no raw colors, px fonts, px card padding or stray icons)`);
 process.exit(failed ? 1 : 0);

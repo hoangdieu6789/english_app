@@ -285,7 +285,9 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <div className="ds-card" style={{ padding: 26 }}>
+      <div className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
+        {/* The question card's name for heading navigation (the question is the visible focus). */}
+        <h2 className="ds-sr-only">{t(info.title)}</h2>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18, gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <span
@@ -592,7 +594,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
 
       {!liveOn && phase === "result" && shown && (
         <div className="fade" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div className="ds-card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("common.youSaid")}</div>
               <StoredAudio controls src={resolveAudioUrl(shown.audioUrl)} style={{ height: 32 }} />

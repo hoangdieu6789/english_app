@@ -3,7 +3,7 @@
 export const pairs = {
   "nav.pairs": "Cặp âm",
   "nav.short.pairs": "Cặp âm",
-  "nav.title.pairs": "Cặp âm · Sound pairs",
+  "nav.title.pairs": "Cặp âm",
   "nav.sub.pairs": "Nghe và nói phân biệt các cặp từ chỉ khác nhau một âm (think / sink, ship / sheep...)",
   "pairs.listTitle": "Chọn cặp âm để luyện",
   "pairs.listWeak": "Xếp theo các âm bạn hay nói sai nhất (từ trang Tiến độ).",

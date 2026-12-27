@@ -385,7 +385,7 @@ function MoreFeedback({ result, recording }: { result: PronunciationAttempt; rec
         if (now) setOpened(true);
       }}
     >
-      <summary className="ds-card" style={{ padding: "14px var(--ds-card-pad)", display: "flex", alignItems: "center", gap: 12, minHeight: 44 }}>
+      <summary className="ds-card" style={{ padding: "var(--ds-card-pad-sm) var(--ds-card-pad)", display: "flex", alignItems: "center", gap: 12, minHeight: 44 }}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: "block", font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("practice.result.more.title")}</span>
           <span style={{ display: "block", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{parts.join(" · ")}</span>

@@ -154,7 +154,7 @@ export function ImprovedAnswerBox({ attemptId, initial }: { attemptId: string; i
   }
 
   return (
-    <div className="ds-card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+    <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <div>
           <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("coach.improvedTitle")}</div>

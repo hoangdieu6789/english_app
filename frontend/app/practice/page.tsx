@@ -205,7 +205,7 @@ export default function PracticePage() {
 
   return (
     <AppShell width={940}>
-      <div className="fade" style={{ maxWidth: 940, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="fade" style={{ maxWidth: 940, display: "flex", flexDirection: "column", gap: 20 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
           <div {...modeTabs.listProps} className="ds-tabs" style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
             {MODES.map((m) => (
@@ -242,12 +242,12 @@ export default function PracticePage() {
               <IeltsPracticeSlot key={mode} part={mode} />
               <div
                 className="ds-card"
-                style={{ padding: "16px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+                style={{ padding: "var(--ds-card-pad-sm) var(--ds-card-pad)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: "1 1 240px" }}>
                   <IconTile name="mockTest" />
                   <div>
-                    <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("mock.practiceLink.title")}</div>
+                    <h2 className="ds-section-title">{t("mock.practiceLink.title")}</h2>
                     <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("mock.practiceLink.text")}</div>
                   </div>
                 </div>
@@ -259,7 +259,11 @@ export default function PracticePage() {
             </>
           ) : (
             <>
-              <div className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
+              <section className="ds-card" style={{ padding: "var(--ds-card-pad)" }} aria-labelledby="practice-sentence-title">
+                {/* The card's name for heading navigation (the sentence itself is the visible focus). */}
+                <h2 id="practice-sentence-title" className="ds-sr-only">
+                  {t("practice.sentenceTitle")}
+                </h2>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", columnGap: 12, rowGap: 4, marginBottom: 14 }}>
                   <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 4, minWidth: 0 }}>
                     <span
@@ -406,7 +410,7 @@ export default function PracticePage() {
                     {rec === "processing" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("practice.sendingAzure")}</div>}
                   </div>
                 )}
-              </div>
+              </section>
 
               {rec === "result" && result && (
                 <PracticeResult
