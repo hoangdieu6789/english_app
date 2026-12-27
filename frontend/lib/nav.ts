@@ -20,8 +20,10 @@ export const NAV_ITEMS: { key: PageKey; href: string; icon: IconName; group: Nav
   { key: "pairs", href: "/pairs", icon: "pairs", group: "sounds", phone: false },
   { key: "listen", href: "/listen", icon: "headphones", group: "words", phone: true },
   { key: "review", href: "/review", icon: "review", group: "words", phone: true },
-  { key: "games", href: "/games", icon: "games", group: "words", phone: false },
-  { key: "progress", href: "/progress", icon: "progress", group: "track", phone: true },
+  { key: "games", href: "/games", icon: "games", group: "words", phone: true },
+  // Progress is in "More" on phones: its name is wider than a 320px tab, and Home shows the key
+  // numbers (streak, band, minutes) with a link to it.
+  { key: "progress", href: "/progress", icon: "progress", group: "track", phone: false },
   { key: "history", href: "/history", icon: "history", group: "track", phone: false },
 ];
 export const PHONE_TABS = NAV_ITEMS.filter((i) => i.phone);
