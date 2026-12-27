@@ -12,10 +12,16 @@ P2 (plans, counters), P3 (payOS) and P4 (teachers, classes) are not built.
   a CHECK change; the API cannot set it.
 - `users.disabled_at TIMESTAMPTZ NULL` (status: active / disabled), `users.last_seen_at` (set
   on sign-in and refresh).
-- Indexes: `idx_users_role` (partial, `role <> 'learner'`), `idx_users_created_at`.
+- Indexes: `idx_users_role` (partial, `role <> 'learner'`), `idx_users_created_at`, and the
+  unique `users_one_owner` (`users(role) WHERE role = 'owner'`): at most one owner, enforced
+  by the database.
 - `audit_log` (BIGSERIAL id, `actor_id` NULL = system/CLI, `action`, `target_type`,
-  `target_id`, `detail JSONB`, `ip`, `created_at`). Append-only: the code only INSERTs and
-  SELECTs. Actor rows survive account deletion (`ON DELETE SET NULL`).
+  `target_id`, `detail JSONB`, `ip`, `created_at`). Append-only, enforced by the trigger
+  `audit_log_append_only`: UPDATE, DELETE and TRUNCATE raise `insufficient_privilege`; the only
+  allowed change is the FK's `ON DELETE SET NULL` on `actor_id` (an UPDATE that changes nothing
+  but `actor_id` → NULL), so rows survive account deletion. A retention job would need a
+  migration that drops the trigger on purpose. Invite rows store user ids and masked e-mails
+  (`d***@x.com`), never a full address.
 - `ON DELETE CASCADE` on the last three user foreign keys without one (practice_sentences,
   pronunciation_attempts, refresh_tokens), so deleting an account later is one statement.
 
@@ -73,7 +79,11 @@ Unknown roles have no permissions (deny by default). On top of the matrix, Admin
 - an actor only changes accounts ranked strictly below them (owner 3 > admin 2 > teacher =
   learner 1), so the owner can't be changed through the API and admins can't touch admins;
 - the API sets only `learner` and `admin`; the owner is made only by the CLI;
-- an admin invite needs the owner (`admin.roles.write`), a bound e-mail and `max_uses = 1`;
+- an admin invite needs the owner (`admin.roles.write`) to create *and to revoke*, a bound
+  e-mail and `max_uses = 1`;
+- every write re-reads the acting admin's row `FOR SHARE` inside its transaction and re-checks
+  the permission with that role (`lockActor`): an admin demoted or disabled while a request is
+  in flight gets 403, and a concurrent demotion waits for the action;
 - every change, its session revoke and its audit row are one transaction;
 - a role change and a disable revoke all of the user's refresh tokens.
 
@@ -96,8 +106,29 @@ disable works for at most its 15-minute TTL, then refresh is refused (`account_d
 | GET  /api/admin/audit | auth + admin.audit.read |
 | GET  /api/admin/invites | auth + admin.invites.write |
 | POST /api/admin/invites | auth + admin.invites.write |
-| DELETE /api/admin/invites/:id | auth + admin.invites.write |
-| GET  /api/auth/invite/:token | public + auth rate limit |
+| DELETE /api/admin/invites/:id | auth + admin.invites.write (admin invite: owner) |
+| POST /api/auth/invite/check `{token}` | public + auth rate limit |
+
+## Invite tokens never reach a log (security review, critical)
+
+The first build had `GET /api/auth/invite/:token`: the token was in the request URI, so the
+echo access log, the 5xx error log (`URL.Path`) and the ingress logs all kept it. Now:
+- the check is `POST /api/auth/invite/check {"token"}` (the GET route is gone);
+- invite links are `/register#invite=<token>`: browsers never send the fragment, so neither the
+  Next.js server, the ingress nor the API ever see it in a URL. The register page reads
+  `location.hash` (on load and on `hashchange`), removes it with `history.replaceState`, and
+  sends the token only in POST bodies (`/auth/invite/check`, `/auth/register`);
+- defence in depth: `middleware.AccessLog` replaces `echomw.Logger()` (same JSON line, URI via
+  `Redact`, no `${error}`), and the error handler redacts the path and the whole line. `Redact`
+  turns every `/api/auth/invite/*` segment, `token|invite|code|password` query values and any
+  64+ hex run into `[redacted]`;
+- tests: `TestRedact`, `TestLogsNeverContainTokens` (tokens in path, query, body and a 500
+  cause) and `TestDBInviteTokenNeverLogged` (the whole invite flow on the real router with the
+  real access logger and error handler; the browser check also found no token in the Next.js
+  dev-server log).
+- Known, not changed here: the existing reset-password e-mail link still uses
+  `/reset-password?token=` (pre-P1). The API side is covered by `Redact`; the frontend/ingress
+  side would need the same fragment change — worth a follow-up.
 
 Changed: `POST /api/auth/register` takes optional `inviteToken` (a valid invite skips
 `SIGNUP_ALLOWED_EMAILS`; the role comes from the invite, a `role` in the body is ignored) and
@@ -120,7 +151,9 @@ the real owner signs up), stays in config forever, and silently re-applies after
 changed. The command needs shell access to the API container, runs once, and:
 - needs an existing account (sign up first), refuses a disabled one;
 - is idempotent (already owner: "nothing changed", no audit row);
-- refuses when another account is already owner and never demotes anyone;
+- refuses when another account is already owner and never demotes anyone; two runs at the
+  same moment cannot both win: `users_one_owner` makes the second UPDATE fail, reported as
+  "another account is already the owner (made owner at the same moment by another run …)";
 - writes `owner.bootstrap` to the audit log with no actor (`via: cli`).
 Changing the owner later is a DB operation on purpose (rare, high stakes).
 
@@ -153,17 +186,31 @@ Changing the owner later is a DB operation on purpose (rare, high stakes).
   NULL; old rows stay NULL; list/detail fields), `TestDBAdminActivation` (activated / total /
   7-day counts incl. the 7-day edge, activatedAt = first attempt, no per-row subplan),
   `TestSignupNeedsConsent`, `TestNormalizeInviteLabel`.
+- Security review: `TestRedact`, `TestLogsNeverContainTokens`, `TestDBInviteTokenNeverLogged`
+  (above); `TestDBAuditLogAppendOnly` (UPDATE of any column, a sneaky "actor_id NULL + other
+  change", DELETE and TRUNCATE refused; deleting the actor's account still works and keeps the
+  row); `TestDBDemotedAdminInFlight` (stale admin/owner Actor after a demotion or a disable:
+  disable, revoke sessions, create/revoke invite, set role all refused, nothing changed);
+  `TestDBSetOwnerRace` (deterministic: B blocks on the owner index while A is uncommitted, then
+  gets ErrOwnerExists; fails without the index) and `TestDBSetOwnerParallel`;
+  `TestDBInviteMisuse` now also: an admin cannot revoke the owner's admin invite, invite audit
+  rows have no full e-mail, the create answer has `createdByEmail` (`TestDBCreatedInviteHasCreator`);
+  frontend `scripts/invite-link.test.mjs`.
 
 ## Frontend
 
 `/admin` (overview, Users / Invites / Audit log tabs) and `/admin/users/[id]`. The link is in
 the account menu for owner/admin only; other roles get a "for admins only" state (the API is
-the real boundary). Invite link shown once with copy; `/register?invite=` shows who the invite
-is for (masked) and sends the token. Sign-up (plain and invite) has the required consent box
-(our message + focus when unticked; links open /terms and /privacy in a new tab). vi + en.
+the real boundary). Invite link shown once with copy; `/register#invite=<token>` shows who the
+invite is for (masked) and sends the token in POST bodies only. Sign-up (plain and invite) has
+the required consent box (our message + focus when unticked); its label is plain text and the
+links to /terms and /privacy sit next to it, outside the label (new tab, `aria-describedby`).
+vi + en.
 
 ## Deferred / known
 
+- Disabled users keep AI routes until their access token expires (≤ 15 min) — accepted for P1;
+  P2 adds a DB check on metered routes.
 - Changing the owner (transfer) has no UI or command; do it in SQL with an audit row.
 - Usage stats are the existing tables only (no AI cost per user: that is P2 metering).
 - No audit-log retention job yet (the table is small; add one with P2 cleanup).
@@ -173,4 +220,4 @@ is for (masked) and sends the token. Sign-up (plain and invite) has the required
   gives Vietnamese a `one` category (`Intl.PluralRules('vi').select(1) === 'one'`), Node 26.12.1
   (ICU 78.3 / CLDR 48) still says `other`. The formatter follows Intl and no vi message uses a
   plural block, so the UI is unaffected. The test now follows Intl and a new test enforces "no
-  plural blocks in vi messages"; 402/402 on both Node builds.
+  plural blocks in vi messages"; all frontend tests pass on both Node builds (405/405 now).
