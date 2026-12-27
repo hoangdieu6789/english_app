@@ -48,10 +48,12 @@ jobs:
           - name: english-app-api
             context: backend
             args: ""
-          # The API address is baked into the frontend at build time.
+          # The API address is baked into the frontend at build time. A relative "/api" means
+          # "the same host as the page", so ONE image works on the Mac (http://english.localhost)
+          # and on the cloud server (https://english.<ip>.sslip.io), and the CSP needs no API host.
           - name: english-app-web
             context: frontend
-            args: NEXT_PUBLIC_API_BASE_URL=http://english.localhost/api
+            args: NEXT_PUBLIC_API_BASE_URL=/api
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
