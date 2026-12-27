@@ -46,7 +46,7 @@ CREATE INDEX idx_payment_transactions_order ON payment_transactions(order_id);
 
 -- Every webhook call as received (body ≤ 64 KB, payer account number masked), whether the
 -- signature was right, and what processing did. Rows with a bad signature are kept 30 days
--- (hourly clean-up); verified ones are accounting records.
+-- (daily clean-up while payOS is on); verified ones are accounting records.
 CREATE TABLE payment_webhook_events (
   id                  BIGSERIAL PRIMARY KEY,
   provider            TEXT NOT NULL CHECK (provider IN ('payos')),
