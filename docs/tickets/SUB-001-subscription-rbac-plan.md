@@ -4,6 +4,8 @@ P2 status (2026-12-28): built on branch `feat/sub-p2-plans`, not merged; see [SU
 
 P3 status (2026-12-28): payOS polling-first + webhook, reconcile job, renewal reminder e-mails built on branch `feat/sub-p3-payos` without real credentials, not merged; see [SUB-001-P3-notes.md](SUB-001-P3-notes.md).
 
+P4 status (2026-12-28): teachers (owner-marked), classes, join codes with consent, summary-only class progress built on branch `feat/sub-p4-classes` (organisations/seats not built), not merged; see [SUB-001-P4-notes.md](SUB-001-P4-notes.md).
+
 Status: plan only (branch `plan/subscription-rbac`). No code yet. Decisions needed: see
 [Questions for David](#questions-for-david). **Business review applied 2026-12-28** (see next
 section). The build uses the [default answers](#default-answers-used-for-the-build) until David
