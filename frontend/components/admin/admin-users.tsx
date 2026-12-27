@@ -10,7 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Loading, SkeletonRows } from "@/components/skeleton";
-import { Pager, RoleChip, StatusChip, useDay } from "./admin-ui";
+import { ActivatedChip, Pager, RoleChip, StatusChip, useDay } from "./admin-ui";
 
 const ROLE_FILTERS = ["", "owner", "admin", "learner"] as const;
 const STATUS_FILTERS = ["", "active", "disabled"] as const;
@@ -83,9 +83,11 @@ export function AdminUsers() {
               <th scope="col">{t("admin.users.col.email")}</th>
               <th scope="col">{t("admin.users.col.role")}</th>
               <th scope="col">{t("admin.users.col.status")}</th>
+              <th scope="col">{t("admin.users.col.activated")}</th>
               <th scope="col" className="adm-num">
-                {t("admin.users.col.attempts")}
+                {t("admin.users.col.attempts7d")}
               </th>
+              <th scope="col">{t("admin.users.col.source")}</th>
               <th scope="col">{t("admin.users.col.lastSeen")}</th>
               <th scope="col">{t("admin.users.col.created")}</th>
             </tr>
@@ -108,8 +110,16 @@ export function AdminUsers() {
                     <StatusChip status={u.status} />
                   </span>
                 </td>
-                <td data-label={t("admin.users.col.attempts")} className="adm-num">
-                  {u.attempts}
+                <td data-label={t("admin.users.col.activated")}>
+                  <span>
+                    <ActivatedChip at={u.activatedAt} />
+                  </span>
+                </td>
+                <td data-label={t("admin.users.col.attempts7d")} className="adm-num" title={t("admin.users.attemptsAll", { n: u.attempts })}>
+                  {u.attempts7d}
+                </td>
+                <td data-label={t("admin.users.col.source")}>
+                  {u.signupSource ? <span className="adm-mono">{u.signupSource}</span> : <span aria-label={t("admin.users.noSource")}>—</span>}
                 </td>
                 <td data-label={t("admin.users.col.lastSeen")} className="adm-date" title={u.lastSeenAt ?? undefined}>{day(u.lastSeenAt)}</td>
                 <td data-label={t("admin.users.col.created")} className="adm-date">{day(u.createdAt)}</td>

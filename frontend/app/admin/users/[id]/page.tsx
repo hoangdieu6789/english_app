@@ -88,6 +88,12 @@ function Profile({ d }: { d: AdminUserDetail }) {
         </dd>
         <dt>{t("admin.user.dailyGoal")}</dt>
         <dd>{t("admin.user.dailyGoalValue", { n: u.dailyGoal })}</dd>
+        <dt>{t("admin.user.source")}</dt>
+        <dd className={u.signupSource ? "adm-mono" : undefined}>{u.signupSource ?? t("admin.users.noSource")}</dd>
+        <dt>{t("admin.user.activated")}</dt>
+        <dd>{d.usage.activatedAt ? when(d.usage.activatedAt) : t("admin.users.activated.no")}</dd>
+        <dt>{t("admin.user.terms")}</dt>
+        <dd>{u.termsAcceptedAt ? t("admin.user.termsValue", { date: when(u.termsAcceptedAt), version: u.termsVersion ?? "" }) : t("admin.user.termsNone")}</dd>
       </dl>
     </section>
   );

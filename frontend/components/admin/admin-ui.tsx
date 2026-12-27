@@ -34,6 +34,20 @@ export function StatusChip({ status }: { status: string }) {
   );
 }
 
+/** P1-c: activated = at least one scored answer; the title has the date of the first one. */
+export function ActivatedChip({ at }: { at: string | null }) {
+  const { t, locale } = useI18n();
+  return (
+    <span
+      className="adm-chip"
+      data-tone={at ? "success" : undefined}
+      title={at ? t("admin.users.activatedOn", { date: new Date(at).toLocaleDateString(locale) }) : undefined}
+    >
+      {t(at ? "admin.users.activated.yes" : "admin.users.activated.no")}
+    </span>
+  );
+}
+
 /** Date and time in the reader's language, or "Never" for null. */
 export function useWhen() {
   const { t, locale } = useI18n();

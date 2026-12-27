@@ -12,6 +12,12 @@ export type AdminUser = {
   lastSeenAt: string | null;
   createdAt: string;
   attempts: number;
+  /** P1-c: at least one scored answer (activatedAt = the first one). */
+  activated: boolean;
+  activatedAt: string | null;
+  attempts7d: number;
+  /** P1-a: invite label at sign-up; null = no invite. */
+  signupSource: string | null;
 };
 
 export type AdminUserList = { users: AdminUser[]; total: number; page: number; pageSize: number };
@@ -29,11 +35,15 @@ export type AdminUserDetail = {
     selfBand: number | null;
     targetBand: number | null;
     dailyGoal: number;
+    signupSource: string | null;
+    termsAcceptedAt: string | null;
+    termsVersion: string | null;
   };
   usage: {
     attemptsTotal: number;
     attempts7d: number;
     lastAttemptAt: string | null;
+    activatedAt: string | null;
     lessons: number;
     reviewWords: number;
     gamePlays: number;
@@ -73,6 +83,7 @@ export type Invite = {
   maxUses: number;
   uses: number;
   note: string;
+  label: string | null;
   createdByEmail: string;
   expiresAt: string;
   revokedAt: string | null;
@@ -99,6 +110,9 @@ export const AUDIT_ACTIONS = [
 
 export const ADMIN_PAGE_SIZE = 25;
 
+/** Invite labels (P1-a): the same rule as the API and the DB CHECK. */
+export const INVITE_LABEL_RE = /^[a-z0-9:_-]{1,40}$/;
+
 function query(params: Record<string, string | number>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== "" && v !== 0) q.set(k, String(v));
@@ -119,7 +133,7 @@ export const adminApi = {
   audit: (f: AuditFilter) =>
     request<AuditList>(`/admin/audit${query({ action: f.action, targetType: f.targetType, targetId: f.targetId, page: f.page, pageSize: ADMIN_PAGE_SIZE })}`, { method: "GET" }),
   invites: () => request<{ invites: Invite[] }>("/admin/invites", { method: "GET" }),
-  createInvite: (body: { email: string; role: string; maxUses: number; days: number; note: string }) => postJSON<CreatedInvite>("/admin/invites", body),
+  createInvite: (body: { email: string; role: string; maxUses: number; days: number; note: string; label: string }) => postJSON<CreatedInvite>("/admin/invites", body),
   revokeInvite: (id: string) => request<void>(`/admin/invites/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 

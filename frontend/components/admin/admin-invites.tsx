@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { adminApi, type CreatedInvite, type Invite } from "@/lib/admin-api";
+import { adminApi, INVITE_LABEL_RE, type CreatedInvite, type Invite } from "@/lib/admin-api";
 import { queryKeys } from "@/lib/query-keys";
 import { queryView } from "@/lib/query-state";
 import { useI18n } from "@/lib/i18n";
@@ -28,6 +28,9 @@ export function AdminInvites({ myRole }: { myRole: string | undefined }) {
   const [maxUses, setMaxUses] = useState(1);
   const [days, setDays] = useState(7);
   const [note, setNote] = useState("");
+  // P1-a: cohort / channel label, copied to the new account (same rule as the API).
+  const [label, setLabel] = useState("");
+  const labelBad = label.trim() !== "" && !INVITE_LABEL_RE.test(label.trim());
   const [created, setCreated] = useState<CreatedInvite | null>(null);
   const [copy, setCopy] = useState<"" | "ok" | "failed">("");
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -39,7 +42,7 @@ export function AdminInvites({ myRole }: { myRole: string | undefined }) {
   const list = useQuery({ queryKey: queryKeys.adminInvites(), queryFn: adminApi.invites });
   const view = queryView(list);
   const create = useMutation({
-    mutationFn: () => adminApi.createInvite({ email: email.trim(), role, maxUses: adminInvite ? 1 : maxUses, days, note: note.trim() }),
+    mutationFn: () => adminApi.createInvite({ email: email.trim(), role, maxUses: adminInvite ? 1 : maxUses, days, note: note.trim(), label: label.trim() }),
     onSuccess: (res) => {
       setCreated(res);
       setCopy("");
@@ -79,7 +82,7 @@ export function AdminInvites({ myRole }: { myRole: string | undefined }) {
           className="adm-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!create.isPending) create.mutate();
+            if (!create.isPending && !labelBad) create.mutate();
           }}
         >
           <label className="adm-field adm-wide">
@@ -127,6 +130,24 @@ export function AdminInvites({ myRole }: { myRole: string | undefined }) {
           <label className="adm-field">
             <span>{t("admin.invites.days")}</span>
             <input className="ds-input" type="number" min={1} max={90} value={days} onChange={(e) => setDays(Math.max(1, Math.min(90, Number(e.target.value) || 1)))} />
+          </label>
+          <label className="adm-field adm-wide">
+            <span>{t("admin.invites.label")}</span>
+            <input
+              className="ds-input"
+              type="text"
+              value={label}
+              maxLength={40}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="founding, tutor:lan"
+              aria-invalid={labelBad || undefined}
+              aria-describedby="adm-inv-label-hint"
+              onChange={(e) => setLabel(e.target.value.toLowerCase())}
+            />
+            <span id="adm-inv-label-hint" className="ds-hint" style={{ fontWeight: 450, color: labelBad ? "var(--ds-danger)" : undefined }}>
+              {labelBad ? t("admin.invites.labelBad") : t("admin.invites.labelHint")}
+            </span>
           </label>
           <label className="adm-field adm-wide">
             <span>{t("admin.invites.note")}</span>
@@ -185,6 +206,11 @@ export function AdminInvites({ myRole }: { myRole: string | undefined }) {
               <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)", flexWrap: "wrap" }}>
                 <span style={{ fontWeight: 700, fontSize: "var(--text-sm)", overflowWrap: "anywhere", flex: "1 1 200px" }}>{inv.email || t("admin.invites.anyone")}</span>
                 <RoleChip role={inv.role} />
+                {inv.label && (
+                  <span className="adm-chip adm-mono" title={t("admin.invites.label")}>
+                    {inv.label}
+                  </span>
+                )}
                 <span className="adm-chip" data-tone={INVITE_TONE[inv.status]}>
                   {t(`admin.invites.status.${inv.status}`)}
                 </span>
