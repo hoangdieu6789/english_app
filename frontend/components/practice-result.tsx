@@ -26,6 +26,7 @@ import {
 } from "@/lib/practice-result";
 import { resolveAudioUrl, type PronunciationAttempt, type WordScore } from "@/lib/pronunciation-api";
 import { scoreColor, scoreColorSoft } from "@/lib/score-color";
+import { StoredAudio } from "@/components/stored-audio";
 
 const BAND: Record<ResultBand, { title: MessageKey; text: MessageKey; icon: IconName }> = {
   great: { title: "practice.result.great.title", text: "practice.result.great.text", icon: "best" },
@@ -224,7 +225,7 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
         <span style={{ color: "var(--ds-text-muted)" }}>{t("practice.result.heard")}</span>{" "}
         <span style={{ color: "var(--ds-text)", fontWeight: 600 }}>{result.recognizedText || t("common.notRecognized")}</span>
       </p>
-      <audio controls src={resolveAudioUrl(result.audioUrl)} aria-label={t("practice.result.playMine")} style={{ width: "100%", maxWidth: 360, height: 40 }} />
+      <StoredAudio controls src={resolveAudioUrl(result.audioUrl)} aria-label={t("practice.result.playMine")} style={{ width: "100%", maxWidth: 360, height: 40 }} />
       {words.length > 0 && (
         <div onKeyDown={onKeyDown} style={{ display: "contents" }}>
           <p className="ds-hint">{t("practice.result.words.hint")}</p>

@@ -21,6 +21,12 @@ function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
+/** Renews the access cookie with the refresh token (shared with parallel callers). For requests
+ * that do not go through apiFetch, e.g. an <audio> of /uploads that got 401. */
+export function renewSession(): Promise<boolean> {
+  return refreshSession();
+}
+
 const NO_REFRESH = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout", "/auth/forgot-password", "/auth/reset-password"];
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {

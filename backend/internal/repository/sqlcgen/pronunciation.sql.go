@@ -12,6 +12,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const attemptAudioOwned = `-- name: AttemptAudioOwned :one
+SELECT EXISTS (
+  SELECT 1 FROM pronunciation_attempts
+  WHERE user_id = $1 AND audio_url LIKE '%/' || $2::text
+)
+`
+
+type AttemptAudioOwnedParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	FileName string    `json:"file_name"`
+}
+
+// GET /uploads/<file>.wav: the recording belongs to an attempt of this learner. audio_url is
+// stored as <public prefix>/<file>; the file name is a validated <uuid>.wav.
+func (q *Queries) AttemptAudioOwned(ctx context.Context, arg AttemptAudioOwnedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, attemptAudioOwned, arg.UserID, arg.FileName)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const countAttemptsByType = `-- name: CountAttemptsByType :many
 SELECT task_type, count(*)::int AS attempts
 FROM pronunciation_attempts

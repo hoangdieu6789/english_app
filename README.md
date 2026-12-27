@@ -23,6 +23,9 @@ Refresh tokens are stored in the `refresh_tokens` table (SHA-256 hash, never the
 ### Cookie transport (not localStorage)
 Access and refresh tokens are set as **httpOnly, SameSite=Lax cookies**. The access token uses path `/`; the refresh token is limited to path `/api/auth` to reduce exposure. JavaScript cannot read the tokens, which protects against XSS. CORS uses `AllowCredentials: true` with `AllowOrigins` set to the exact frontend domain (never `*`, which credentialed cookies do not allow).
 
+### Stored audio (`/uploads/*`)
+Attempt recordings, lesson audio and cached TTS clips are served by `internal/handler/uploads_handler.go` to signed-in learners only (the access cookie; same site, so `<audio src>` sends it). A recording (`<uuid>.wav`, `pronunciation_attempts.audio_url`) is served only to the learner who made the attempt; lesson audio (`lessons/<uuid>.<ext>`, `lessons.audio_path`) to learners who may open the lesson (shared or their own, the same rule as `GET /api/lessons/:id`); TTS clips (`tts/<sha1>.mp3`) to any signed-in learner. Unknown files, other learners' files and deleted files are all 404. `Cache-Control: private, max-age=86400`; Range requests (seeking) work. A link copied out of the app no longer plays when signed out. The frontend reloads an `<audio>` once after renewing the session when the cookie expired while the page was open (`lib/media-reload.ts`).
+
 The middleware `internal/middleware/jwt_auth.go` reads the token in this order: the `Authorization: Bearer` header first (for a future mobile app), then the cookie (web). The same API serves web and mobile without backend changes.
 
 ### sqlc: queries grouped by domain
