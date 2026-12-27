@@ -15,6 +15,7 @@ import (
 
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
+	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
 )
 
@@ -92,9 +93,9 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity,
-				fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgNoSpeechStatus), noSpeech.Status))
+				fmt.Sprintf(i18n.T(middleware.RequestLang(c), i18n.MsgNoSpeechStatus), noSpeech.Status))
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(i18n.FromRequest(c), i18n.MsgScoringFailed)).SetInternal(err)
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(middleware.RequestLang(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
 
 	return c.JSON(http.StatusCreated, attemptJSON(attempt))
@@ -272,10 +273,10 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 	if err != nil {
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {
-			return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(i18n.FromRequest(c), i18n.MsgNoSpeech))
+			return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(middleware.RequestLang(c), i18n.MsgNoSpeech))
 		}
 		log.Printf("score word: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(i18n.FromRequest(c), i18n.MsgScoringFailed)).SetInternal(err)
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(middleware.RequestLang(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
 	score, phonemes := res.OverallScore, res.PhonemeScores
 	if len(res.WordScores) > 0 {
@@ -295,5 +296,5 @@ func attemptLang(c echo.Context) string {
 	if l := c.FormValue("lang"); i18n.Supported(l) {
 		return i18n.Normalize(l)
 	}
-	return i18n.FromRequest(c)
+	return middleware.RequestLang(c)
 }

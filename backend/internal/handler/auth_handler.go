@@ -9,6 +9,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/i18n"
+	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
 	"englishapp/backend/pkg/config"
 )
@@ -29,7 +30,7 @@ func passwordTooLong(c echo.Context, password string) error {
 	if len(password) <= maxPasswordBytes {
 		return nil
 	}
-	return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgPasswordTooLong), maxPasswordBytes))
+	return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf(i18n.T(middleware.RequestLang(c), i18n.MsgPasswordTooLong), maxPasswordBytes))
 }
 
 type AuthHandler struct {
@@ -65,7 +66,7 @@ func (h *AuthHandler) Register(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusConflict, "email already registered")
 		}
 		if errors.Is(err, service.ErrSignupClosed) {
-			return echo.NewHTTPError(http.StatusForbidden, i18n.T(i18n.FromRequest(c), i18n.MsgSignupClosed))
+			return echo.NewHTTPError(http.StatusForbidden, i18n.T(middleware.RequestLang(c), i18n.MsgSignupClosed))
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to register").SetInternal(err)
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/i18n"
+	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
 )
 
@@ -25,7 +26,7 @@ func (h *PracticeHandler) NextSentence(c echo.Context) error {
 		return err
 	}
 
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	sentence, err := h.svc.NextSentence(c.Request().Context(), userID, lang)
 	if errors.Is(err, service.ErrSentenceAIBusy) {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgSentenceBusy)).SetInternal(err)

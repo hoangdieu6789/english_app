@@ -40,10 +40,10 @@ func (h *IeltsHandler) Followup(c echo.Context) error {
 	}
 	var req service.FollowupRequest
 	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(i18n.FromRequest(c), i18n.MsgFollowupInvalid))
+		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(middleware.RequestLang(c), i18n.MsgFollowupInvalid))
 	}
 	if !i18n.Supported(req.Lang) {
-		req.Lang = i18n.FromRequest(c)
+		req.Lang = middleware.RequestLang(c)
 	}
 	// The UI shows these errors as they are, so write them in the learner's language (the
 	// detail of a 400 goes to the log).

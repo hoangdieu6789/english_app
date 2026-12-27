@@ -77,7 +77,7 @@ func (h *ReviewHandler) Grade(c echo.Context) error {
 	if err := c.Bind(&req); err != nil || req.Quality < 0 || req.Quality > 5 {
 		return echo.NewHTTPError(http.StatusBadRequest, "quality must be 0-5")
 	}
-	w, err := h.svc.Grade(c.Request().Context(), uid, id, req.Quality, i18n.FromRequest(c))
+	w, err := h.svc.Grade(c.Request().Context(), uid, id, req.Quality, middleware.RequestLang(c))
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		return echo.NewHTTPError(http.StatusNotFound, "word not found")
@@ -158,7 +158,7 @@ func (h *ReviewHandler) AddVocab(c echo.Context) error {
 	}
 	var req addVocabRequest
 	_ = c.Bind(&req)
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	words, err := h.vocab.AddNewWords(c.Request().Context(), uid, lang, req.Count)
 	switch {
 	case errors.Is(err, service.ErrNoWordsLeft):
@@ -190,7 +190,7 @@ func (h *ReviewHandler) Queue(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	ctx, lang := c.Request().Context(), i18n.FromRequest(c)
+	ctx, lang := c.Request().Context(), middleware.RequestLang(c)
 	// Cards added in another language get their meaning in this one first (one LLM call,
 	// only after a language change).
 	if err := h.vocab.TranslateCards(ctx, uid, lang, 20); err != nil {
@@ -244,7 +244,7 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file").SetInternal(err)
 	}
 
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	res, err := h.svc.Review(c.Request().Context(), uid, id, audio, lang)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {

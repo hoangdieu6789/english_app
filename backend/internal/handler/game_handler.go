@@ -55,7 +55,7 @@ func gameDeckJSON(d *service.GameDeck) map[string]any {
 }
 
 func (h *GameHandler) deckError(c echo.Context, err error) error {
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	switch {
 	case errors.Is(err, service.ErrUnknownDeck):
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
@@ -73,7 +73,7 @@ func (h *GameHandler) Summary(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	sum, err := h.svc.Summary(c.Request().Context(), uid, i18n.FromRequest(c))
+	sum, err := h.svc.Summary(c.Request().Context(), uid, middleware.RequestLang(c))
 	if err != nil {
 		log.Printf("games summary: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load the games").SetInternal(err)
@@ -94,7 +94,7 @@ func (h *GameHandler) Deck(c echo.Context) error {
 		return err
 	}
 	n, _ := strconv.Atoi(c.QueryParam("n"))
-	d, err := h.svc.Deck(c.Request().Context(), uid, i18n.FromRequest(c), c.QueryParam("deck"), n)
+	d, err := h.svc.Deck(c.Request().Context(), uid, middleware.RequestLang(c), c.QueryParam("deck"), n)
 	if err != nil {
 		return h.deckError(c, err)
 	}
@@ -116,7 +116,7 @@ func (h *GameHandler) Level(c echo.Context) error {
 			return h.deckError(c, err)
 		}
 	}
-	d, err := h.svc.LevelDeck(ctx, i18n.FromRequest(c), level)
+	d, err := h.svc.LevelDeck(ctx, middleware.RequestLang(c), level)
 	if err != nil {
 		return h.deckError(c, err)
 	}

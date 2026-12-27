@@ -103,7 +103,7 @@ func (h *ListeningHandler) lessonJSON(l *domain.Lesson, full bool, uid uuid.UUID
 }
 
 func (h *ListeningHandler) lessonErr(c echo.Context, err error, what string) error {
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		return echo.NewHTTPError(http.StatusNotFound, "lesson not found")
@@ -281,7 +281,7 @@ var ttsVoices = func() map[string]bool {
 // TTS returns an MP3 of ?text= (?slow=1 at 75 % speed, ?voice= one of the lesson voices).
 func (h *ListeningHandler) TTS(c echo.Context) error {
 	if h.tts == nil {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(i18n.FromRequest(c), i18n.MsgLessonOff))
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(middleware.RequestLang(c), i18n.MsgLessonOff))
 	}
 	voice := c.QueryParam("voice")
 	if voice != "" && !ttsVoices[voice] {
@@ -300,7 +300,7 @@ func (h *ListeningHandler) TTS(c echo.Context) error {
 			return err
 		}
 		if !h.ttsMisses.Reserve(uid) {
-			msg := fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgTTSDailyLimit), h.ttsMisses.Max())
+			msg := fmt.Sprintf(i18n.T(middleware.RequestLang(c), i18n.MsgTTSDailyLimit), h.ttsMisses.Max())
 			return echo.NewHTTPError(http.StatusTooManyRequests, msg)
 		}
 		reserved = &uid
@@ -340,7 +340,7 @@ func sentenceJSON(s *domain.NotebookSentence) map[string]any {
 }
 
 func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) error {
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		return echo.NewHTTPError(http.StatusNotFound, "not found")
@@ -368,7 +368,7 @@ func (h *ListeningHandler) Notebook(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	cards, err := h.notebook.List(c.Request().Context(), uid, i18n.FromRequest(c))
+	cards, err := h.notebook.List(c.Request().Context(), uid, middleware.RequestLang(c))
 	if err != nil {
 		return h.notebookErr(c, err, "load the notebook")
 	}
@@ -394,7 +394,7 @@ func (h *ListeningHandler) Save(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request")
 	}
-	card, lookedUp, err := h.notebook.Save(c.Request().Context(), uid, i18n.FromRequest(c), service.SaveInput{Text: req.Text, Context: req.Context, LessonID: req.LessonID})
+	card, lookedUp, err := h.notebook.Save(c.Request().Context(), uid, middleware.RequestLang(c), service.SaveInput{Text: req.Text, Context: req.Context, LessonID: req.LessonID})
 	if err != nil {
 		return h.notebookErr(c, err, "save the word")
 	}
@@ -428,7 +428,7 @@ func (h *ListeningHandler) Grade(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request")
 	}
-	s, err := h.notebook.GradeSentence(c.Request().Context(), uid, id, i18n.FromRequest(c), req.Text)
+	s, err := h.notebook.GradeSentence(c.Request().Context(), uid, id, middleware.RequestLang(c), req.Text)
 	if err != nil {
 		return h.notebookErr(c, err, "grade the sentence")
 	}
