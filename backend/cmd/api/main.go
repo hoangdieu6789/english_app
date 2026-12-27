@@ -288,9 +288,10 @@ func main() {
 			service.NewDailyGoalService(repository.NewDailyGoalRepository(pool)),
 			service.NewSampleVoiceService(repository.NewSampleVoiceRepository(pool)),
 			vocabService),
-		Coach:     coachHandler,
-		Games:     gameHandler,
-		Listening: listeningHandler,
+		Coach:        coachHandler,
+		Games:        gameHandler,
+		Listening:    listeningHandler,
+		ClientErrors: handler.NewClientErrorHandler(nil),
 	})
 
 	// Liveness: no DB (a DB outage must not restart the pod). Readiness with a DB ping is

@@ -36,7 +36,8 @@
     "test:practice-result": "node --experimental-strip-types --no-warnings --test scripts/practice-result.test.mjs",
     "test:ui-states": "node --experimental-strip-types --no-warnings --test scripts/i18n-plural.test.mjs scripts/query-state.test.mjs",
     "test:tabs": "node --experimental-strip-types --no-warnings --test scripts/tab-keys.test.mjs",
-    "test:http": "node --experimental-strip-types --no-warnings --test scripts/http.test.mjs"
+    "test:http": "node --experimental-strip-types --no-warnings --test scripts/http.test.mjs",
+    "test:error-report": "node --experimental-strip-types --no-warnings --test scripts/error-report.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.9",

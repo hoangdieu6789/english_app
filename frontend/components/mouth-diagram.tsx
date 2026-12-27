@@ -5,6 +5,7 @@ import { Icon } from "@/components/icon";
 import type { Mouth3DProps } from "@/components/mouth-3d";
 import { RadioButtons } from "@/components/radio-buttons";
 import { Loading, Skeleton } from "@/components/skeleton";
+import { reportClientError } from "@/lib/error-report";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useTabs, type TabsApi } from "@/lib/use-tabs";
 import { blendPose, cycleBlend, frontGeometry, poseOf, shapeFacts, sideGeometry, type MouthSound, type Pose, type Shape } from "@/lib/mouth-shapes";
@@ -213,7 +214,8 @@ class Boundary extends Component<{ onError: () => void; children: ReactNode }, {
   static getDerivedStateFromError() {
     return { failed: true };
   }
-  componentDidCatch() {
+  componentDidCatch(error: unknown) {
+    reportClientError(error, "boundary");
     this.props.onError();
   }
   render() {

@@ -13,7 +13,8 @@ import (
 // /readyz (DB readiness) has no auth and no rate limit, like /healthz.
 // Today every /api route except the sign-in ones (/auth/register|login|refresh|logout|
 // forgot-password|reset-password) has RequireAuth, every route that calls a paid AI service
-// has AIQuota, and the stored audio needs a signed-in learner too.
+// has AIQuota, and the stored audio needs a signed-in learner too. POST /api/client-errors
+// (browser error reports) works signed out: OptionalAuth + its own per-IP rate limit.
 
 // RouteMiddleware is the route middleware handlers put on their routes.
 type RouteMiddleware struct {
@@ -22,6 +23,11 @@ type RouteMiddleware struct {
 	// AuthLimit guards the routes that take a password or an e-mail (per client IP);
 	// nil = no limit.
 	AuthLimit echo.MiddlewareFunc
+	// OptionalAuth sets the learner's id when there is a valid access token, else lets the
+	// request through.
+	OptionalAuth echo.MiddlewareFunc
+	// ClientErrorLimit is the per-IP limit of the browser error reports; nil = no limit.
+	ClientErrorLimit echo.MiddlewareFunc
 }
 
 // authLimit is AuthLimit as a list for route registration (empty when there is none).
@@ -46,12 +52,17 @@ type Handlers struct {
 	Coach         *CoachHandler
 	Games         *GameHandler
 	Listening     *ListeningHandler
+	ClientErrors  *ClientErrorHandler // POST /api/client-errors
 }
 
 // RegisterRoutes adds every route of the API to e. authLimit (may be nil) is the auth rate
 // limit (middleware.NewAuthRateLimit).
 func RegisterRoutes(e *echo.Echo, jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFunc, h Handlers) {
-	mw := RouteMiddleware{RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota, AuthLimit: authLimit}
+	mw := RouteMiddleware{
+		RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota, AuthLimit: authLimit,
+		OptionalAuth:     jwtAuth.OptionalAuth,
+		ClientErrorLimit: middleware.NewAuthRateLimit(ClientErrorsPerMinute),
+	}
 	h.Health.Routes(e)
 	h.Uploads.Routes(e.Group(""), mw)
 	api := e.Group("/api")
@@ -65,4 +76,5 @@ func RegisterRoutes(e *echo.Echo, jwtAuth *middleware.JWTAuth, authLimit echo.Mi
 	h.Coach.Routes(api, mw)
 	h.Games.Routes(api, mw)
 	h.Listening.Routes(api, mw)
+	h.ClientErrors.Routes(api, mw)
 }
