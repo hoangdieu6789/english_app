@@ -18,6 +18,7 @@ GET /api/pronunciation/attempts auth=true aiQuota=false authRateLimit=false body
 GET /api/pronunciation/attempts/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
 GET /api/review auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
 GET /api/tts auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+GET /readyz auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
 GET /uploads/* auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
 POST /api/auth/forgot-password auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
 POST /api/auth/login auth=false aiQuota=false authRateLimit=true bodyLimit32M=false

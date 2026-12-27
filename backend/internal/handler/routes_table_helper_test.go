@@ -10,6 +10,7 @@ import (
 // with handlers that have no services.
 func registerRoutesForTable(e *echo.Echo, jwtAuth *middleware.JWTAuth, limit echo.MiddlewareFunc) {
 	RegisterRoutes(e, jwtAuth, limit, Handlers{
+		Health:        NewHealthHandler(nil),
 		Uploads:       NewUploadsHandler("", "/uploads", nil),
 		Auth:          &AuthHandler{},
 		Pronunciation: &PronunciationHandler{},

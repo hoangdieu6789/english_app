@@ -200,6 +200,7 @@ func main() {
 
 	// Spaced-repetition review of the words said wrongly in attempts.
 	reviewService := service.NewReviewService(repository.NewReviewRepository(pool), pronunciationScorer)
+	reviewService.UseTransactions(repository.NewReviewTxRunner(pool))
 	pronunciationService.SetReviews(reviewService)
 	if n, err := reviewService.CleanupMisrecognised(context.Background()); err != nil {
 		log.Printf("review: clean-up: %v", err)
@@ -212,6 +213,7 @@ func main() {
 		vocabEnricher = service.NewLLMVocabEnricher(newLLM(cfg.OpenRouterModel, 0.3, 120*time.Second))
 	}
 	vocabService := service.NewVocabService(repository.NewVocabRepository(pool), userRepo, vocabEnricher)
+	vocabService.UseTransactions(repository.NewVocabTxRunner(pool))
 	seedVocabCtx, cancelSeedVocab := context.WithTimeout(context.Background(), 30*time.Second)
 	if err := vocabService.Seed(seedVocabCtx); err != nil {
 		log.Fatalf("seed vocab words: %v", err)
@@ -274,6 +276,7 @@ func main() {
 	// clips): signed-in learners only, each file only to who may see it
 	// (handler/uploads_handler.go); private browser cache.
 	handler.RegisterRoutes(e, jwtAuth, middleware.NewAuthRateLimit(cfg.AuthRateLimitPerMinute), handler.Handlers{
+		Health:        handler.NewHealthHandler(pool),
 		Uploads:       handler.NewUploadsHandler(cfg.AudioStorageDir, cfg.AudioPublicURLPrefix, repository.NewAudioAccessRepository(pool)),
 		Auth:          authHandler,
 		Pronunciation: pronunciationHandler,
@@ -290,6 +293,8 @@ func main() {
 		Listening: listeningHandler,
 	})
 
+	// Liveness: no DB (a DB outage must not restart the pod). Readiness with a DB ping is
+	// /readyz (handler.HealthHandler).
 	e.GET("/healthz", func(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})

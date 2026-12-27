@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,7 +55,8 @@ type Goals struct {
 type VocabService struct {
 	repo     repository.VocabRepository
 	users    repository.UserRepository
-	enricher VocabEnricher // nil = new words are off
+	enricher VocabEnricher            // nil = new words are off
+	tx       repository.VocabTxRunner // nil = no transactions (tests with in-memory repos)
 	wg       sync.WaitGroup
 	prefetch sync.Map // userID -> struct{}: one background enrichment per learner
 }
@@ -62,6 +64,9 @@ type VocabService struct {
 func NewVocabService(repo repository.VocabRepository, users repository.UserRepository, enricher VocabEnricher) *VocabService {
 	return &VocabService{repo: repo, users: users, enricher: enricher}
 }
+
+// UseTransactions makes AddNewWords add all the cards of a request or none.
+func (s *VocabService) UseTransactions(tx repository.VocabTxRunner) { s.tx = tx }
 
 // Wait blocks until background enrichment has finished (tests).
 func (s *VocabService) Wait() { s.wg.Wait() }
@@ -226,16 +231,33 @@ func (s *VocabService) AddNewWords(ctx context.Context, userID uuid.UUID, lang s
 	}
 	var added []*domain.VocabWord
 	for _, w := range words {
-		if !w.Enriched || !w.Translated {
-			continue // no meaning yet: not useful as a card
+		if w.Enriched && w.Translated { // no meaning yet: not useful as a card
+			added = append(added, w)
 		}
-		if err := s.repo.AddCard(ctx, userID, w); err != nil {
-			return nil, fmt.Errorf("add card: %w", err)
-		}
-		added = append(added, w)
 	}
 	if len(added) == 0 {
 		return nil, ErrVocabUnenriched
+	}
+	// All the cards or none: a failure half-way leaves no part of the batch. Written in ID order
+	// (a copy: the response keeps the PickNew order), so two batches saved at once for the same
+	// learner take the row locks in the same order and can't deadlock.
+	inOrder := slices.Clone(added)
+	slices.SortFunc(inOrder, func(a, b *domain.VocabWord) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+	addCards := func(r repository.VocabRepository) error {
+		for _, w := range inOrder {
+			if err := r.AddCard(ctx, userID, w); err != nil {
+				return fmt.Errorf("add card: %w", err)
+			}
+		}
+		return nil
+	}
+	if s.tx != nil {
+		err = s.tx.InTx(ctx, addCards)
+	} else {
+		err = addCards(s.repo)
+	}
+	if err != nil {
+		return nil, err
 	}
 	s.prefetchNext(userID, lang, g, known)
 	return added, nil

@@ -1,36 +1,28 @@
 package repository
 
-// Integration tests against a real Postgres with all migrations applied. They are skipped
-// unless TEST_DATABASE_URL is set, e.g.:
+// Integration tests against a real Postgres with all migrations applied (via internal/testdb).
+// They skip when TEST_DATABASE_URL is unset, and fail instead when CI_REQUIRE_DB=1 (CI), e.g.:
 //
 //	docker run -d --rm --name pg -e POSTGRES_PASSWORD=pw -p 55439:5432 postgres:16-alpine
-//	(apply db/migrations/*.up.sql in order)
+//	(apply the migrations: migrate -path db/migrations -database "$TEST_DATABASE_URL" up)
 //	TEST_DATABASE_URL=postgres://postgres:pw@localhost:55439/postgres?sslmode=disable go test ./internal/repository/
 
 import (
 	"context"
 	"math"
-	"os"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"englishapp/backend/internal/testdb"
 )
 
 func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
-	pool, err := pgxpool.New(context.Background(), url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return testdb.Pool(t)
 }
 
 func testUser(t *testing.T, pool *pgxpool.Pool) uuid.UUID {

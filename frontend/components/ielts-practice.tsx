@@ -54,7 +54,6 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    retry: 1,
   });
   const doneSets = useQuery({
     queryKey: queryKeys.ieltsSetsByPart(part),

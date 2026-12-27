@@ -1,5 +1,5 @@
-# Checks for every pull request and every push to master: Go vet + tests, frontend types,
-# lint, UI rules and unit tests. The image build (images.yml) starts only after this workflow
+# Checks for every pull request and every push to master: Go vet + tests (DB tests against a
+# Postgres service), frontend types, lint, UI rules and unit tests. The image build (images.yml) starts only after this workflow
 # passed for a push to master, so a failing commit never becomes an image.
 name: CI
 
@@ -29,6 +29,24 @@ jobs:
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # A throwaway Postgres for the DB tests (repository + service *_db_test.go).
+    services:
+      postgres:
+        image: postgres:16-alpine # the same image as english-db (david_studio postgres.yaml)
+        env:
+          POSTGRES_PASSWORD: postgres # CI only, the database is gone after the job
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      # The DB tests skip themselves without TEST_DATABASE_URL; here a missing URL fails them
+      # instead (internal/testdb), so they can never be skipped silently.
+      CI_REQUIRE_DB: "1"
     defaults:
       run:
         working-directory: backend
@@ -40,9 +58,14 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: go vet
         run: go vet ./...
-      # The repository tests that need Postgres skip themselves without TEST_DATABASE_URL.
+      # The tests expect every migration applied. Same tool and version as Compose and the
+      # Kubernetes migrate initContainer (migrate/migrate:v4.19.1), built from source.
+      - name: Apply migrations
+        run: >-
+          go run -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1
+          -path db/migrations -database "$TEST_DATABASE_URL" up
       - name: go test
-        run: go test ./...
+        run: go test -race ./...
 
   frontend:
     runs-on: ubuntu-24.04
