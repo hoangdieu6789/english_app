@@ -88,9 +88,9 @@ function StatCards({ p }: { p: ProgressSummary }) {
     },
   ];
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 16 }}>
+    <div className="ds-stat-grid">
       {cards.map((s) => (
-        <div key={s.label} className="ds-card" style={{ padding: 20 }}>
+        <div key={s.label} className="ds-card">
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <IconTile name={s.icon} tone={s.tone} />
             <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{s.label}</span>
@@ -120,7 +120,7 @@ export default function ProgressPage() {
           </div>
         ) : (
           <Loading label={t("progress.loading")} style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
-            <div className="dash-stats" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
+            <div className="ds-stat-grid">
               {[0, 1, 2, 3].map((i) => (
                 <SkeletonCard key={i} lines={2} height={150} />
               ))}

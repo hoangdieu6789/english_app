@@ -59,7 +59,8 @@ function StatTile({ icon, tone, label, value, note, href }: { icon: IconName; to
   return (
     <TiltCard
       href={href}
-      style={{ padding: "16px 18px", display: "flex", alignItems: "center", gap: 14, height: "100%", ["--tone" as string]: `var(--ds-${tone})` }}
+      className="dash-stat"
+      style={{ ["--tone" as string]: `var(--ds-${tone})` }}
     >
       <span className="ds-tile-3d">
         <IconTile name={icon} tone={tone} />
@@ -69,7 +70,11 @@ function StatTile({ icon, tone, label, value, note, href }: { icon: IconName; to
         <span className="ds-num-3d" style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{value}</span>
         <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{note}</span>
       </span>
-      {href && <Icon name="chevronRight" style={{ color: "var(--ds-text-muted)" }} />}
+      {href && (
+        <span className="dash-stat-chev">
+          <Icon name="chevronRight" style={{ color: "var(--ds-text-muted)" }} />
+        </span>
+      )}
     </TiltCard>
   );
 }
@@ -200,7 +205,7 @@ function DashboardSkeleton() {
       </div>
       <div className="dash-stats" aria-hidden>
         {[0, 1, 2].map((i) => (
-          <div key={i} className="ds-card" style={{ padding: "16px 18px", display: "flex", alignItems: "center", gap: 14, minHeight: 108 }}>
+          <div key={i} className="ds-card dash-stat" style={{ minHeight: 108 }}>
             <Skeleton w={44} h={44} r="var(--ds-radius-lg)" />
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
               <Skeleton w="70%" h={14} />

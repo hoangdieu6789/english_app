@@ -165,7 +165,7 @@ function ShellSkeleton({ width }: { width: number }) {
       </aside>
       <div className="app-main" aria-hidden>
         <header className="app-header">
-          <div className="app-header-inner" style={{ maxWidth: width }}>
+          <div className="app-header-inner">
             <Skeleton w={140} h={24} />
             <Skeleton w={44} h={44} r="var(--ds-radius-lg)" />
           </div>
@@ -185,7 +185,9 @@ function ShellSkeleton({ width }: { width: number }) {
 /**
  * The signed-in layout. Wide screens: sidebar (logo, nav, account card) and a one-line top bar.
  * Phones (< 900px): top bar (logo, streak, theme, account) and bottom tabs.
- * width: the page's content width, so the title lines up with the content.
+ * width: the page's content width (the subtitle lines up with it). The top bar always uses
+ * the widest page's width (.app-header-inner in globals.css), so the page title stays in one
+ * place when the learner changes page.
  */
 export function AppShell({ children, width = 1120 }: { children: React.ReactNode; width?: number }) {
   const pathname = usePathname();
@@ -349,7 +351,7 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
 
       <div className="app-main">
         <header className="app-header">
-          <div className="app-header-inner" style={{ maxWidth: width }}>
+          <div className="app-header-inner">
             <Link href="/dashboard" aria-label={APP_NAME} className="app-mobile-only" style={{ color: "inherit", minHeight: 44, alignItems: "center" }}>
               <Brand size={32} />
             </Link>

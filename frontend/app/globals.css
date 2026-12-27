@@ -907,8 +907,10 @@ a:hover {
   top: 0;
   z-index: 5;
 }
-/* Header and page head share the page width, so the title lines up with the content. */
+/* The top bar has one width on every page (the widest page, Home), so the title never moves
+   sideways when the learner changes page. The page head under it uses the page's width. */
 .app-header-inner {
+  max-width: 1120px;
   min-height: 64px;
   margin: 0 auto;
   display: flex;
@@ -1420,6 +1422,26 @@ a:hover {
   grid-template-columns: repeat(3, 1fr);
   gap: 16px;
 }
+/* Home stat tile (icon, label, number, note; the Notebook one has a chevron). */
+.dash-stat {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 100%;
+  padding: var(--ds-card-pad-sm) var(--ds-card-pad);
+}
+.dash-stat-chev {
+  display: inline-flex;
+}
+/* Progress stat tiles. */
+.ds-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.ds-stat-grid > .ds-card {
+  padding: var(--ds-card-pad);
+}
 .dash-cards {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1904,6 +1926,36 @@ a:hover {
   }
   .auth-form {
     padding: 24px 20px 28px;
+  }
+}
+
+/* Phones (360px and up): stat tiles two per row, so the real content starts sooner; an odd last
+   tile takes the whole row. Narrow tiles put the icon above the text (Home). */
+@media (min-width: 360px) and (max-width: 899px) {
+  .dash-stats,
+  .ds-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .dash-stats > :last-child:nth-child(odd),
+  .ds-stat-grid > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 360px) and (max-width: 640px) {
+  .dash-stats > .dash-stat:not(:last-child:nth-child(odd)) {
+    position: relative;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .dash-stats > .dash-stat:not(:last-child:nth-child(odd)) .dash-stat-chev {
+    position: absolute;
+    top: var(--ds-card-pad-sm);
+    right: var(--ds-card-pad-sm);
+  }
+  .ds-stat-grid > .ds-card {
+    padding: var(--ds-card-pad-sm);
   }
 }
 
