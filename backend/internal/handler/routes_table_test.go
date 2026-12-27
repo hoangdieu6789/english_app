@@ -24,7 +24,8 @@ import (
 // The route table test: every route (method + path) with the middleware that guards it,
 // found by probing the real router. testdata/routes.golden was written from the route
 // registration before it moved into routes.go, so a route that is added, dropped or loses
-// RequireAuth / AIQuota / the auth rate limit / the 32 MB body limit fails this test.
+// RequireAuth / AIQuota / the auth rate limit / the 32 MB body limit / its permission check
+// (perm=, SUB-001: every /api/admin route must have one) fails this test.
 // Regenerate on purpose with: go test ./internal/handler -run TestRouteTable -update-routes
 
 var updateRoutes = flag.Bool("update-routes", false, "rewrite testdata/routes.golden")
@@ -53,6 +54,12 @@ type routeProbe struct {
 }
 
 func (p routeProbe) status(method, path, token string, contentLength int64) (int, string) {
+	code, msg, _ := p.probe(method, path, token, contentLength)
+	return code, msg
+}
+
+// probe is status plus the permission named by probePerm ("" = no permission check).
+func (p routeProbe) probe(method, path, token string, contentLength int64) (int, string, string) {
 	req := httptest.NewRequest(method, path, strings.NewReader(""))
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -66,7 +73,7 @@ func (p routeProbe) status(method, path, token string, contentLength int64) (int
 		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
-	return rec.Code, body.Message
+	return rec.Code, body.Message, rec.Header().Get(permProbeHeader)
 }
 
 func routeTable(t *testing.T) (table []string, names []string) {
@@ -100,7 +107,14 @@ func routeTable(t *testing.T) (table []string, names []string) {
 		ai := code == http.StatusTooManyRequests && strings.Contains(msg, "1000")
 		code, _ = p.status(r.Method, path, p.fresh, 40<<20)
 		body32 := code == http.StatusRequestEntityTooLarge
-		table = append(table, fmt.Sprintf("%s %s auth=%t aiQuota=%t authRateLimit=%t bodyLimit32M=%t", r.Method, r.Path, auth, ai, limit, body32))
+		_, _, perm := p.probe(r.Method, path, p.fresh, 0)
+		if perm == "" {
+			perm = "-"
+		}
+		if strings.HasPrefix(r.Path, "/api/admin") && (perm == "-" || !auth) {
+			t.Errorf("%s %s: admin route without RequireAuth + Perm", r.Method, r.Path)
+		}
+		table = append(table, fmt.Sprintf("%s %s auth=%t aiQuota=%t authRateLimit=%t bodyLimit32M=%t perm=%s", r.Method, r.Path, auth, ai, limit, body32, perm))
 		names = append(names, fmt.Sprintf("%s %s %s", r.Method, r.Path, r.Name))
 	}
 	sort.Strings(table)

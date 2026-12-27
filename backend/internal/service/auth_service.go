@@ -26,6 +26,8 @@ var (
 	ErrInvalidCredentials  = errors.New("invalid email or password")
 	ErrEmailTaken          = errors.New("email already registered")
 	ErrInvalidRefreshToken = errors.New("invalid or expired refresh token")
+	// ErrAccountDisabled: an admin disabled the account; it cannot sign in or refresh.
+	ErrAccountDisabled = errors.New("account disabled")
 )
 
 type AuthTokens struct {
@@ -61,6 +63,9 @@ type AuthService struct {
 	resets        repository.PasswordResetRepository // nil = password reset off
 	mailer        Mailer
 	tx            repository.AuthTxRunner // nil = no transactions (tests with in-memory repos)
+	// Invites (EnableInvites); nil = sign-up with an invite is refused.
+	adminRepo repository.AdminRepository
+	adminTx   repository.AdminTxRunner
 }
 
 func NewAuthService(users repository.UserRepository, refreshTokens repository.RefreshTokenRepository, cfg *config.Config) *AuthService {
@@ -160,9 +165,21 @@ func (s *AuthService) ResetPassword(ctx context.Context, rawToken, newPassword s
 // Register creates the account and signs the learner in (remembered), so they go straight
 // into the app.
 func (s *AuthService) Register(ctx context.Context, email, password string) (*domain.User, *AuthTokens, error) {
+	return s.RegisterWithInvite(ctx, email, password, "", "")
+}
+
+// RegisterWithInvite is Register with an optional invite token (from an invite link). A valid
+// invite skips the SIGNUP_ALLOWED_EMAILS allowlist and gives the account the invite's role;
+// using the invite, creating the account and the audit row are one transaction. inviteToken
+// "" = a plain sign-up. ip is the client IP for the audit row.
+func (s *AuthService) RegisterWithInvite(ctx context.Context, email, password, inviteToken, ip string) (*domain.User, *AuthTokens, error) {
 	email = NormalizeEmail(email)
-	if !SignupAllowed(s.cfg.SignupAllowedEmails, email) {
+	inviteToken = strings.TrimSpace(inviteToken)
+	if inviteToken == "" && !SignupAllowed(s.cfg.SignupAllowedEmails, email) {
 		return nil, nil, ErrSignupClosed
+	}
+	if inviteToken != "" && s.adminTx == nil {
+		return nil, nil, ErrInviteInvalid
 	}
 	_, err := s.users.GetByEmail(ctx, email)
 	if err == nil {
@@ -177,10 +194,18 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (*do
 		return nil, nil, fmt.Errorf("hash password: %w", err)
 	}
 
-	user, err := s.users.Create(ctx, email, string(hash))
+	var user *domain.User
+	if inviteToken == "" {
+		user, err = s.users.Create(ctx, email, string(hash))
+	} else {
+		user, err = s.createInvited(ctx, email, string(hash), inviteToken, ip)
+	}
 	if err != nil {
 		if repository.IsUniqueViolation(err) { // registered at the same moment
 			return nil, nil, ErrEmailTaken
+		}
+		if errors.Is(err, ErrInviteInvalid) || errors.Is(err, ErrInviteEmailMismatch) {
+			return nil, nil, err
 		}
 		return nil, nil, fmt.Errorf("create user: %w", err)
 	}
@@ -188,6 +213,7 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (*do
 	if err != nil {
 		return nil, nil, err
 	}
+	touchLastSeen(ctx, s.users, user.ID)
 	return user, tokens, nil
 }
 
@@ -203,12 +229,27 @@ func (s *AuthService) Login(ctx context.Context, email, password string, remembe
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
 		return nil, nil, ErrInvalidCredentials
 	}
+	// Only after the password matched, so the answer tells nothing about other accounts.
+	if user.Disabled() {
+		return nil, nil, ErrAccountDisabled
+	}
 
 	tokens, err := s.issueTokens(ctx, user.ID, user.Email, remember)
 	if err != nil {
 		return nil, nil, err
 	}
+	touchLastSeen(ctx, s.users, user.ID)
 	return user, tokens, nil
+}
+
+// touchLastSeen records a sign-in or refresh when the repository supports it (the real one
+// does; test fakes need not). A failure is only logged: it must not block the sign-in.
+func touchLastSeen(ctx context.Context, users repository.UserRepository, id uuid.UUID) {
+	if t, ok := users.(repository.LastSeenToucher); ok {
+		if err := t.TouchLastSeen(ctx, id); err != nil {
+			log.Printf("auth: last seen: %v", err)
+		}
+	}
 }
 
 // reuseGrace: a rotated token presented again within this time is only refused (likely a
@@ -237,8 +278,17 @@ func (s *AuthService) Refresh(ctx context.Context, rawRefreshToken string) (*Aut
 		if err != nil {
 			return fmt.Errorf("get user: %w", err)
 		}
+		// A disabled account gets no new tokens; the rollback keeps this token unrotated
+		// (disabling already revoked every refresh token of the account).
+		if user.Disabled() {
+			return ErrAccountDisabled
+		}
 		tokens, err = s.issueTokensWith(ctx, r.RefreshTokens, user.ID, user.Email, existing.Remember)
-		return err
+		if err != nil {
+			return err
+		}
+		touchLastSeen(ctx, r.Users, user.ID)
+		return nil
 	})
 	if errors.Is(err, ErrInvalidRefreshToken) {
 		if n, rerr := s.refreshTokens.RevokeFamilyOnReuse(ctx, hash, reuseGrace); rerr != nil {

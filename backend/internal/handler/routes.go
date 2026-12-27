@@ -4,6 +4,7 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/middleware"
+	"englishapp/backend/internal/rbac"
 )
 
 // Every route of the API is registered from here: each handler has a Routes method next
@@ -12,9 +13,11 @@ import (
 //
 // /readyz (DB readiness) has no auth and no rate limit, like /healthz.
 // Today every /api route except the sign-in ones (/auth/register|login|refresh|logout|
-// forgot-password|reset-password) has RequireAuth, every route that calls a paid AI service
-// has AIQuota, and the stored audio needs a signed-in learner too. POST /api/client-errors
-// (browser error reports) works signed out: OptionalAuth + its own per-IP rate limit.
+// forgot-password|reset-password, GET /auth/invite/:token) has RequireAuth, every route that
+// calls a paid AI service has AIQuota, and the stored audio needs a signed-in learner too.
+// POST /api/client-errors (browser error reports) works signed out: OptionalAuth + its own
+// per-IP rate limit. Every /api/admin route has RequireAuth + Perm(permission) (SUB-001 P1:
+// the role is read from the database per request; the route table fails without it).
 
 // RouteMiddleware is the route middleware handlers put on their routes.
 type RouteMiddleware struct {
@@ -28,6 +31,9 @@ type RouteMiddleware struct {
 	OptionalAuth echo.MiddlewareFunc
 	// ClientErrorLimit is the per-IP limit of the browser error reports; nil = no limit.
 	ClientErrorLimit echo.MiddlewareFunc
+	// Perm checks a permission of the signed-in user's role (read from the DB); after
+	// RequireAuth.
+	Perm func(p rbac.Permission) echo.MiddlewareFunc
 }
 
 // authLimit is AuthLimit as a list for route registration (empty when there is none).
@@ -53,16 +59,27 @@ type Handlers struct {
 	Games         *GameHandler
 	Listening     *ListeningHandler
 	ClientErrors  *ClientErrorHandler // POST /api/client-errors
+	Admin         *AdminHandler       // /api/admin/* (SUB-001 P1)
+}
+
+// newRouteMiddleware is the route middleware of the real API: jwtAuth's guards and the auth
+// rate limit (may be nil).
+func newRouteMiddleware(jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFunc) RouteMiddleware {
+	return RouteMiddleware{
+		RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota, AuthLimit: authLimit,
+		OptionalAuth:     jwtAuth.OptionalAuth,
+		ClientErrorLimit: middleware.NewAuthRateLimit(ClientErrorsPerMinute),
+		Perm:             jwtAuth.RequirePermission,
+	}
 }
 
 // RegisterRoutes adds every route of the API to e. authLimit (may be nil) is the auth rate
 // limit (middleware.NewAuthRateLimit).
 func RegisterRoutes(e *echo.Echo, jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFunc, h Handlers) {
-	mw := RouteMiddleware{
-		RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota, AuthLimit: authLimit,
-		OptionalAuth:     jwtAuth.OptionalAuth,
-		ClientErrorLimit: middleware.NewAuthRateLimit(ClientErrorsPerMinute),
-	}
+	registerRoutes(e, newRouteMiddleware(jwtAuth, authLimit), h)
+}
+
+func registerRoutes(e *echo.Echo, mw RouteMiddleware, h Handlers) {
 	h.Health.Routes(e)
 	h.Uploads.Routes(e.Group(""), mw)
 	api := e.Group("/api")
@@ -77,4 +94,5 @@ func RegisterRoutes(e *echo.Echo, jwtAuth *middleware.JWTAuth, authLimit echo.Mi
 	h.Games.Routes(api, mw)
 	h.Listening.Routes(api, mw)
 	h.ClientErrors.Routes(api, mw)
+	h.Admin.Routes(api, mw)
 }

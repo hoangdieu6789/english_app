@@ -26,6 +26,13 @@ import (
 )
 
 func main() {
+	// One-off commands (api set-owner <email>) run and exit without starting the server.
+	if handled, err := runCommand(os.Args[1:], os.Stdout); handled {
+		if err != nil {
+			log.Fatalf("%v", err)
+		}
+		return
+	}
 	// The k8s pod memory limit is 512Mi. A soft Go memory limit below it makes the GC work
 	// harder before the kernel kills the pod. The GOMEMLIMIT env, when set, wins.
 	if os.Getenv("GOMEMLIMIT") == "" {
@@ -68,8 +75,14 @@ func main() {
 		log.Printf("mail: SMTP_HOST not set; password reset links are written to this log")
 	}
 	authService.EnablePasswordReset(repository.NewPasswordResetRepository(pool), mailer)
+	// SUB-001 P1: roles, invites and the admin console.
+	adminRepo := repository.NewAdminRepository(pool)
+	adminTx := repository.NewAdminTxRunner(pool)
+	authService.EnableInvites(adminRepo, adminTx)
+	adminHandler := handler.NewAdminHandler(service.NewAdminService(adminRepo, adminTx, cfg))
 	authHandler := handler.NewAuthHandler(authService, cfg)
 	jwtAuth := middleware.NewJWTAuth(cfg)
+	jwtAuth.SetAccessLookup(repository.NewAccessRepository(pool))
 	if cfg.AIDailyLimitPerUser > 0 {
 		jwtAuth.SetAIQuota(middleware.NewDailyQuota(cfg.AIDailyLimitPerUser))
 		log.Printf("ai quota: %d requests per learner per day", cfg.AIDailyLimitPerUser)
@@ -292,6 +305,7 @@ func main() {
 		Games:        gameHandler,
 		Listening:    listeningHandler,
 		ClientErrors: handler.NewClientErrorHandler(nil),
+		Admin:        adminHandler,
 	})
 
 	// Liveness: no DB (a DB outage must not restart the pod). Readiness with a DB ping is
