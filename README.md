@@ -21,7 +21,7 @@ Refresh tokens are stored in the `refresh_tokens` table (SHA-256 hash, never the
 - Refresh token: random 256-bit hex, 30 days.
 
 ### Cookie transport (not localStorage)
-Access and refresh tokens are set as **httpOnly, SameSite=Lax cookies**. The access token uses path `/`; the refresh token is limited to path `/api/auth` to reduce exposure. JavaScript cannot read the tokens, which protects against XSS. CORS uses `AllowCredentials: true` with `AllowOrigins` set to the exact frontend domain (never `*`, which credentialed cookies do not allow).
+Access and refresh tokens are set as **httpOnly, SameSite=Lax cookies**. The access token uses path `/`; the refresh token is limited to path `/api/auth` to reduce exposure. JavaScript cannot read the tokens, which protects against XSS. CORS uses `AllowCredentials: true` with `AllowOrigins` set to the exact frontend domain (never `*`, which credentialed cookies do not allow). The cookies are `Secure` unless `COOKIE_SECURE=false` (plain-http setups: local dev, Compose, the k3s cluster on the Mac set it explicitly); the start-up log says which. The API refuses to start without a `JWT_ACCESS_SECRET` of at least 32 bytes, and `DATABASE_URL` has no default password (default `postgres://postgres@localhost:5432/english_app`).
 
 ### Stored audio (`/uploads/*`)
 Attempt recordings, lesson audio and cached TTS clips are served by `internal/handler/uploads_handler.go` to signed-in learners only (the access cookie; same site, so `<audio src>` sends it). A recording (`<uuid>.wav`, `pronunciation_attempts.audio_url`) is served only to the learner who made the attempt; lesson audio (`lessons/<uuid>.<ext>`, `lessons.audio_path`) to learners who may open the lesson (shared or their own, the same rule as `GET /api/lessons/:id`); TTS clips (`tts/<sha1>.mp3`) to any signed-in learner. Unknown files, other learners' files and deleted files are all 404. `Cache-Control: private, max-age=86400`; Range requests (seeking) work. A link copied out of the app no longer plays when signed out. The frontend reloads an `<audio>` once after renewing the session when the cookie expired while the page was open (`lib/media-reload.ts`).
@@ -39,7 +39,7 @@ The middleware `internal/middleware/jwt_auth.go` reads the token in this order: 
 ### Backend
 ```bash
 cd backend
-cp env.example .env   # fill in JWT_ACCESS_SECRET
+cp env.example .env   # JWT_ACCESS_SECRET (>= 32 bytes) and COOKIE_SECURE=false for http dev
 docker compose up -d
 migrate -database "$DATABASE_URL" -path db/migrations up
 go run cmd/api/main.go
@@ -56,7 +56,7 @@ npm run dev
 ```bash
 docker compose up -d --build
 ```
-Order: Postgres (5432) → `migrate` job (applies the schema, then exits) → backend (8080) → frontend (3000). Set `JWT_ACCESS_SECRET` in the environment first if you do not want the dev defaults. `backend/docker-compose.yml` (Postgres only) is kept for the local `go run` workflow without building images.
+Order: Postgres (5432) → `migrate` job (applies the schema, then exits) → backend (8080) → frontend (3000). Set `JWT_ACCESS_SECRET` (at least 32 bytes) in the environment first if you do not want the dev default. `backend/docker-compose.yml` (Postgres only) is kept for the local `go run` workflow without building images.
 
 ## Speaking assessment (speaking rubric)
 

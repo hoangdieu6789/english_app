@@ -32,6 +32,14 @@ func main() {
 		debug.SetMemoryLimit(defaultMemoryLimit)
 	}
 	cfg := config.Load()
+	if cfg.CookieSecure {
+		log.Printf("auth cookies: Secure on (sent over HTTPS only)")
+	} else {
+		log.Printf("auth cookies: Secure off (COOKIE_SECURE=false; plain http only, e.g. local dev)")
+	}
+	if w := cfg.CookieSecureWarning(); w != "" {
+		log.Printf("WARNING: %s", w)
+	}
 
 	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
