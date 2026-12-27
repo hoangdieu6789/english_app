@@ -21,7 +21,8 @@ func paymentProvider(cfg *config.Config) (service.PaymentProvider, error) {
 			return nil, errors.New("PAYOS_FAKE=1 is only allowed with a localhost FRONTEND_ORIGIN")
 		}
 		f := service.NewFakeProvider("fake-checksum-key")
-		f.CheckoutBase = strings.TrimRight(cfg.FrontendOrigin, "/") + "/upgrade/fake-checkout"
+		// Its checkout links (pay.payos.vn/web/fake…) do not open a real page; use the QR or
+		// just wait: every link is marked paid after 20 s.
 		f.AutoPayAfter = 20 * time.Second
 		return f, nil
 	case p.Enabled():

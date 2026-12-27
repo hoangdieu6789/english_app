@@ -94,6 +94,8 @@ func billingError(c echo.Context, err error, what string) error {
 		return middleware.CodedError(http.StatusBadRequest, "price_unavailable", i18n.T(lang, i18n.MsgPriceNotForYou))
 	case errors.Is(err, service.ErrTooManyOrders):
 		return middleware.CodedError(http.StatusTooManyRequests, "too_many_orders", i18n.T(lang, i18n.MsgTooManyOrders))
+	case errors.Is(err, service.ErrProviderUnavailable):
+		return middleware.CodedError(http.StatusServiceUnavailable, "provider_unavailable", i18n.T(lang, i18n.MsgProviderUnavailable))
 	}
 	return echo.NewHTTPError(http.StatusInternalServerError, "failed to "+what).SetInternal(err)
 }

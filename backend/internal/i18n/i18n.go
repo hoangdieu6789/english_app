@@ -110,6 +110,8 @@ const (
 	MsgPaymentsOff    = "payments_off"
 	MsgPriceNotForYou = "price_not_for_you"
 	MsgTooManyOrders  = "too_many_orders"
+	// MsgProviderUnavailable: payOS did not answer when the payment link was made (P3).
+	MsgProviderUnavailable = "provider_unavailable"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -142,6 +144,7 @@ var backendMessages = map[string]map[string]string{
 		MsgPaymentsOff:           "Chưa nhận thanh toán chuyển khoản.",
 		MsgPriceNotForYou:        "Giá này không áp dụng cho tài khoản của bạn.",
 		MsgTooManyOrders:         "Bạn đang có vài đơn chưa thanh toán. Hãy thanh toán hoặc đợi một đơn hết hạn.",
+		MsgProviderUnavailable:   "Cổng thanh toán payOS chưa phản hồi. Hãy thử lại sau ít phút.",
 		"feature_speech_scoring": "chấm phát âm",
 		"feature_ielts_grading":  "báo cáo band AI đầy đủ",
 		"feature_mock_tests":     "thi thử",
@@ -189,6 +192,7 @@ var backendMessages = map[string]map[string]string{
 		MsgPaymentsOff:           "Bank transfer payment is not available yet.",
 		MsgPriceNotForYou:        "This price is not available for your account.",
 		MsgTooManyOrders:         "You already have several open orders. Pay or wait for one of them first.",
+		MsgProviderUnavailable:   "The payOS payment gateway is not answering. Try again in a few minutes.",
 		"feature_speech_scoring": "pronunciation scorings",
 		"feature_ielts_grading":  "full AI band reports",
 		"feature_mock_tests":     "mock tests",

@@ -141,6 +141,12 @@ func TestDBPayOSOrderAPI(t *testing.T) {
 		strings.Contains(r.body, `"premiumUntil":null`) {
 		t.Fatalf("paid poll = %s", r.body)
 	}
+	// payOS down when a link is needed: 503 provider_unavailable (vi message).
+	fake.SetDown(true)
+	r = env.doReq(http.MethodPost, "/api/billing/orders", tok, "vi", `{"priceId":"premium_6m"}`)
+	if r.code != http.StatusServiceUnavailable || r.errCode() != "provider_unavailable" || !strings.Contains(r.body, "payOS") {
+		t.Fatalf("provider down: %d %s", r.code, r.body)
+	}
 }
 
 func TestDBPayOSWebhookAPI(t *testing.T) {
