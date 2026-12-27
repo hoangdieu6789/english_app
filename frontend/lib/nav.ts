@@ -1,7 +1,7 @@
 // Pages in the app shell (components/app-shell.tsx). No React here, so scripts/nav.test.mjs can check it.
 import type { IconName } from "@/components/icon";
 
-export type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking" | "pairs" | "mockTest" | "sounds";
+export type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking" | "pairs" | "mockTest" | "sounds" | "admin";
 
 // Sidebar groups, by what the learner does (heading: nav.group.<key>). Home sits above them.
 export type NavGroup = "speak" | "sounds" | "words" | "track";
@@ -28,10 +28,12 @@ export const NAV_ITEMS: { key: PageKey; href: string; icon: IconName; group: Nav
 ];
 export const PHONE_TABS = NAV_ITEMS.filter((i) => i.phone);
 export const PHONE_MORE = NAV_ITEMS.filter((i) => !i.phone);
-// Pages not in the main nav: the account menu (settings) and links inside pages (chunking guide).
+// Pages not in the main nav: the account menu (settings; admin for owners and admins only) and
+// links inside pages (chunking guide).
 export const OTHER_PAGES: { key: PageKey; href: string }[] = [
   { key: "settings", href: "/settings" },
   { key: "chunking", href: "/chunking" },
+  { key: "admin", href: "/admin" },
 ];
 
 // Phone tab bar (same value as `max-width: 899px` in app/globals.css).

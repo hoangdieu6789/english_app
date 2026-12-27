@@ -19,5 +19,6 @@ import { pairs } from "./pairs";
 import { mockTest } from "./mockTest";
 import { sounds } from "./sounds";
 import { live } from "./live";
+import { admin } from "./admin";
 
-export const en = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs, ...mockTest, ...sounds, ...live };
+export const en = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs, ...mockTest, ...sounds, ...live, ...admin };

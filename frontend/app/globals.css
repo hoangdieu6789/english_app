@@ -3492,3 +3492,172 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- Admin console (/admin, SUB-001 P1) ---- */
+/* Role / status / invite chips: always a word, never colour alone. */
+.adm-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-surface-muted);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.adm-chip[data-tone="primary"] {
+  background: var(--ds-primary-50);
+  color: var(--ds-primary);
+}
+.adm-chip[data-tone="success"] {
+  background: var(--ds-success-bg);
+  color: var(--ds-success);
+}
+.adm-chip[data-tone="warning"] {
+  background: var(--ds-warning-bg);
+  color: var(--ds-warning);
+}
+.adm-chip[data-tone="danger"] {
+  background: var(--ds-danger-bg);
+  color: var(--ds-danger);
+}
+.adm-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--ds-space-3);
+  align-items: end;
+}
+.adm-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ds-text-secondary);
+}
+.adm-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-3);
+}
+.adm-form .adm-wide {
+  grid-column: 1 / -1;
+}
+/* User list: a real table on wide screens, one card per row on phones. */
+.adm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.adm-table th {
+  text-align: left;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--ds-text-muted);
+  padding: var(--ds-space-2) var(--ds-space-2);
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+.adm-table td {
+  padding: var(--ds-space-2);
+  border-bottom: 1px solid var(--ds-border-subtle);
+  vertical-align: middle;
+}
+.adm-table tr:last-child td {
+  border-bottom: none;
+}
+.adm-table .adm-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.adm-table .adm-date {
+  white-space: nowrap;
+}
+.adm-user-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.adm-dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--ds-space-2) var(--ds-space-4);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.adm-dl dt {
+  color: var(--ds-text-muted);
+}
+.adm-dl dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.adm-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  flex-wrap: wrap;
+}
+.adm-link-box {
+  font: 450 var(--text-xs) / 1.5 var(--font-sans);
+  overflow-wrap: anywhere;
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-surface-muted);
+  color: var(--ds-text);
+}
+@media (max-width: 640px) {
+  .adm-filters,
+  .adm-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .adm-dl dd {
+    margin-bottom: var(--ds-space-2);
+  }
+  .adm-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .adm-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--ds-space-1) var(--ds-space-3);
+    padding: var(--ds-space-3) 0;
+    border-bottom: 1px solid var(--ds-border-subtle);
+  }
+  .adm-table tr:last-child {
+    border-bottom: none;
+  }
+  .adm-table td {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0;
+    border: none;
+  }
+  .adm-table td:first-child {
+    grid-column: 1 / -1;
+  }
+  .adm-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    color: var(--ds-text-muted);
+  }
+  .adm-table .adm-num {
+    text-align: left;
+  }
+}

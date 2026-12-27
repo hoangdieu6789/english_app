@@ -25,4 +25,11 @@ export const queryKeys = {
   mockTestPlan: <T>(round: T) => ["mock-test-plan", round] as const,
   mockAttempt: <T>(id: T) => ["mock-attempt", id] as const,
   liveAttempt: <T>(id: T) => ["live-attempt", id] as const,
+  /** Prefix of every admin console query (invalidated after each admin change). */
+  admin: () => ["admin"] as const,
+  adminStats: () => ["admin", "stats"] as const,
+  adminUsers: <T>(filter: T) => ["admin", "users", filter] as const,
+  adminUser: <T>(id: T) => ["admin", "user", id] as const,
+  adminAudit: <T>(filter: T) => ["admin", "audit", filter] as const,
+  adminInvites: () => ["admin", "invites"] as const,
 };

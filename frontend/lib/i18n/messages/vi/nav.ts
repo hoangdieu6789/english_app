@@ -38,6 +38,8 @@ export const nav = {
   "nav.chunking": "Ngắt cụm khi nói",
   "nav.sub.settings": "Giao diện, ngôn ngữ, mục tiêu band và tài khoản",
   "nav.sub.chunking": "Nói theo cụm ý: dừng ở đâu, không dừng ở đâu, và cách luyện",
+  "nav.admin": "Quản trị",
+  "nav.sub.admin": "Người dùng, lời mời và nhật ký thao tác",
   "nav.toLight": "Chuyển sang giao diện sáng",
   "nav.toDark": "Chuyển sang giao diện tối",
   "nav.tagline": "Nghe tinh ý, nói tự tin.",

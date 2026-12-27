@@ -38,6 +38,8 @@ export const nav: Record<keyof typeof source, string> = {
   "nav.chunking": "Chunking when you speak",
   "nav.sub.settings": "Theme, language, band goal and account",
   "nav.sub.chunking": "Speak in thought groups: where to pause, where not to, and how to practise",
+  "nav.admin": "Admin",
+  "nav.sub.admin": "Users, invites and the audit log",
   "nav.toLight": "Switch to the light theme",
   "nav.toDark": "Switch to the dark theme",
   "nav.tagline": "Listen sharp, speak bright.",

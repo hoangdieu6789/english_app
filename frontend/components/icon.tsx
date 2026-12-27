@@ -57,6 +57,11 @@ import {
   Sunrise,
   Palette,
   Contrast,
+  Copy,
+  LockKeyhole,
+  LockOpen,
+  ShieldCheck,
+  Users,
   Target,
   Timer,
   Trash2,
@@ -159,6 +164,12 @@ export const ICONS = {
   gameBubble: Lamp,
   gameClimb: Castle,
   gameBroom: Broom,
+  // admin console (SUB-001)
+  admin: ShieldCheck,
+  users: Users,
+  copy: Copy,
+  disable: LockKeyhole,
+  enable: LockOpen,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
