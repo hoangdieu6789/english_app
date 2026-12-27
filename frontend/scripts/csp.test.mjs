@@ -12,6 +12,10 @@ test("apiOrigin", () => {
   assert.equal(apiOrigin(undefined), "");
   assert.equal(apiOrigin("not a url"), "");
   assert.equal(apiOrigin("javascript:alert(1)"), "");
+  // The images build with "/api" (same host as the page): no extra origin, 'self' covers it.
+  assert.equal(apiOrigin("/api"), "");
+  const d = Object.fromEntries(buildCsp({ nonce: "n", apiBaseUrl: "/api" }).split("; ").map((s) => { const [k, ...v] = s.split(" "); return [k, v]; }));
+  assert.deepEqual(d["connect-src"], ["'self'"]);
 });
 
 test("production CSP: nonce scripts only, API origin for fetch and media", () => {
