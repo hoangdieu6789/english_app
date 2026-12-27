@@ -8,6 +8,9 @@ export type SessionUser = {
   lang?: string; // the learner's language saved on the server
   dailyGoal?: number; // recorded answers per day (5–50), lib/daily-goal.ts
   sampleVoice?: string; // Azure voice for sample sentences, lib/sample-voice.ts
+  // owner | admin | teacher | learner (SUB-001). Only shows or hides the admin console: the API
+  // checks the role itself on every admin request.
+  role?: string;
 };
 
 type SessionState = {

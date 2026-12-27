@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { authApi, authErrorMessage } from "@/lib/auth-api";
+import { authApi, authErrorMessage, type InviteCheck } from "@/lib/auth-api";
 import { MAX_PASSWORD_BYTES, passwordTooLong } from "@/lib/password";
 import { useSessionStore } from "@/lib/session-store";
 import { useRedirectIfSignedIn } from "@/lib/use-redirect-if-signed-in";
@@ -20,7 +20,18 @@ export default function RegisterPage() {
   // Which field the error is about: only the password for "too long", both for a server answer.
   const [onlyPassword, setOnlyPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Invite link (/register?invite=...): read once on the client; the API checks it.
+  const [invite, setInvite] = useState("");
+  const [inviteInfo, setInviteInfo] = useState<InviteCheck | null>(null);
   useRedirectIfSignedIn();
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get("invite")?.trim() ?? "";
+    if (!token) return;
+    setInvite(token);
+    authApi.checkInvite(token).then(setInviteInfo, (err) => setError(authErrorMessage(err, "register", t)));
+    // Only on the first render: the link does not change while the page is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -34,7 +45,7 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       // The API signs the new learner in, so go straight into the app.
-      setUser(await authApi.register(email, password));
+      setUser(await authApi.register(email, password, invite || undefined));
       // Store the language picked on this page on the new account.
       await saveLang(lang);
       router.replace("/welcome");
@@ -48,6 +59,11 @@ export default function RegisterPage() {
   return (
     <AuthLayout heroTitle={t("auth.register.tagline")} heroIntro={t("auth.register.intro")} title={t("auth.register.title")} subtitle={t("auth.register.subtitle")}>
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        {inviteInfo && (
+          <p role="status" style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>
+            {inviteInfo.emailBound ? t("auth.register.invitedFor", { email: inviteInfo.emailHint }) : t("auth.register.invited")}
+          </p>
+        )}
         <AuthField
           id="email"
           label={t("auth.field.email")}

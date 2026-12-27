@@ -57,20 +57,24 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 }
 
 /** The error of every failed API call: the backend's message and the HTTP status (e.g. 429
- * when the daily AI limit is used up). lib/query-state.ts httpStatus reads `status`. */
+ * when the daily AI limit is used up). lib/query-state.ts httpStatus reads `status`. `code` is
+ * the machine-readable reason some answers carry (403 "forbidden", "account_disabled",
+ * "invite_invalid", ...); "" when the body has none. */
 export class ApiError extends Error {
   status: number;
+  code: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code = "") {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
 /** The ApiError for a non-2xx response: the backend's `message`, else fallback. */
 export async function errorFrom(res: Response, fallback: string): Promise<ApiError> {
   const body = await res.json().catch(() => ({ message: res.statusText }));
-  return new ApiError(res.status, body.message ?? fallback);
+  return new ApiError(res.status, body.message ?? fallback, typeof body.code === "string" ? body.code : "");
 }
 
 /** A JSON call through apiFetch: sends Content-Type application/json, throws an ApiError
