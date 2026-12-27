@@ -29,7 +29,7 @@ func TestDBTokenCleanupDeletesOnlyStaleTokens(t *testing.T) {
 		{"rotated-6d", "20 days", ptr("-6 days"), true, true},
 		{"expired-1d", "-1 day", nil, false, true},
 		{"revoked-8d", "20 days", ptr("-8 days"), false, false},
-		{"rotated-8d", "20 days", ptr("-8 days"), true, false},
+		{"rotated-8d", "20 days", ptr("-8 days"), true, true},
 		{"expired-8d", "-8 days", nil, false, false},
 	}
 	for _, r := range refresh {
@@ -68,8 +68,8 @@ func TestDBTokenCleanupDeletesOnlyStaleTokens(t *testing.T) {
 	}
 	// Other tests share the database, so only this user's rows are checked; the counts are
 	// at least this user's stale rows.
-	if nRefresh < 3 || nReset < 2 {
-		t.Fatalf("deleted %d refresh / %d reset tokens, want at least 3 / 2", nRefresh, nReset)
+	if nRefresh < 2 || nReset < 2 {
+		t.Fatalf("deleted %d refresh / %d reset tokens, want at least 2 / 2", nRefresh, nReset)
 	}
 	for _, r := range refresh {
 		var n int

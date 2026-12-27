@@ -19,7 +19,8 @@ test("production CSP: nonce scripts only, API origin for fetch and media", () =>
   assert.deepEqual(d["script-src"], ["'self'", "'nonce-abc123=='"]);
   assert.ok(!d["script-src"].includes("'unsafe-inline'") && !d["script-src"].includes("'unsafe-eval'"));
   assert.deepEqual(d["connect-src"], ["'self'", "http://127.0.0.1:3999"]);
-  assert.deepEqual(d["media-src"], ["'self'", "blob:", "data:", "http://127.0.0.1:3999"]);
+  // External lesson audio (an imported lesson's audioUrl) must play.
+  assert.deepEqual(d["media-src"], ["'self'", "blob:", "data:", "http://127.0.0.1:3999", "https:", "http:"]);
   assert.deepEqual(d["frame-ancestors"], ["'none'"]);
   assert.deepEqual(d["object-src"], ["'none'"]);
   assert.deepEqual(d["frame-src"], ["https://www.youtube-nocookie.com", "https://www.youtube.com"]);

@@ -211,17 +211,21 @@ func TestDBTokenCleanupKeepsReuseDetection(t *testing.T) {
 		return n == 1
 	}
 
-	// Old: rotated 8 days ago -> deleted -> replay is a plain 401.
+	// Expired 8 days ago -> deleted -> replay is a plain 401 that ends no other session.
 	old, _ := svc.issueTokens(ctx, uid, "x@test.local", true)
 	if _, err := svc.Refresh(ctx, old.RefreshToken); err != nil {
 		t.Fatal(err)
 	}
 	backdate(old.RefreshToken, "8 days")
+	if _, err := pool.Exec(ctx, `UPDATE refresh_tokens SET expires_at = now() - interval '8 days' WHERE token_hash = $1`,
+		hashToken(old.RefreshToken)); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := cleanup.Once(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if present(old.RefreshToken) {
-		t.Fatal("token rotated 8 days ago must be deleted")
+		t.Fatal("token expired 8 days ago must be deleted")
 	}
 	liveBefore := liveTokens(t, pool, uid)
 	if _, err := svc.Refresh(ctx, old.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
@@ -231,17 +235,17 @@ func TestDBTokenCleanupKeepsReuseDetection(t *testing.T) {
 		t.Fatalf("a deleted (unknown) token must end no session: live %d -> %d", liveBefore, got)
 	}
 
-	// Recent: rotated 1 day ago -> kept by the clean-up -> replay revokes every session.
+	// Rotated 8 days ago but not expired -> kept until it expires -> replay revokes every session.
 	recent, _ := svc.issueTokens(ctx, uid, "x@test.local", true)
 	if _, err := svc.Refresh(ctx, recent.RefreshToken); err != nil {
 		t.Fatal(err)
 	}
-	backdate(recent.RefreshToken, "1 day")
+	backdate(recent.RefreshToken, "8 days")
 	if _, _, err := cleanup.Once(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !present(recent.RefreshToken) {
-		t.Fatal("token rotated 1 day ago must be kept")
+		t.Fatal("a rotated token must be kept until it expires")
 	}
 	if _, err := svc.Refresh(ctx, recent.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
 		t.Fatalf("reuse: %v", err)

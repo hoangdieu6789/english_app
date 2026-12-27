@@ -10,10 +10,9 @@ import (
 )
 
 const (
-	// RefreshTokenKeep: expired or revoked refresh tokens are deleted this long after. It must
-	// stay far above reuseGrace: a rotated token presented again within reuseGrace is only
-	// refused, after it the user's tokens are revoked (reuse detection); a token deleted after
-	// RefreshTokenKeep is unknown and refused like any wrong token (401).
+	// RefreshTokenKeep: expired refresh tokens, and ones revoked by logout/reset, are deleted this
+	// long after. Rotated tokens are kept until they expire (see DeleteStaleRefreshTokens), so a
+	// replayed rotated token always trips reuse detection; a deleted token is unknown (401).
 	RefreshTokenKeep = 7 * 24 * time.Hour
 	// ResetTokenKeep: used or expired password reset tokens are deleted this long after (the
 	// reset request limit counts only the last hour).

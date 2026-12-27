@@ -125,12 +125,13 @@ func (q *Queries) DeleteStalePasswordResetTokens(ctx context.Context, keepSecond
 const deleteStaleRefreshTokens = `-- name: DeleteStaleRefreshTokens :execrows
 DELETE FROM refresh_tokens
 WHERE expires_at < now() - make_interval(secs => $1::float8)
-   OR revoked_at < now() - make_interval(secs => $1::float8)
+   OR (revoked_at < now() - make_interval(secs => $1::float8) AND NOT rotated)
 `
 
-// Hourly clean-up (service.TokenCleanup): refresh tokens that expired or were revoked more than keep_seconds ago. Recently rotated
-// tokens stay (keep is far longer than the 30 s reuse grace), so presenting one still trips
-// reuse detection; a deleted token is simply unknown and refused like any wrong token.
+// Hourly clean-up (service.TokenCleanup): refresh tokens that expired, or were revoked by logout/reset,
+// more than keep_seconds ago. ROTATED tokens stay until they expire: presenting one must keep
+// tripping reuse detection (revoke all) for the token's whole life, not only for keep_seconds.
+// A deleted token is simply unknown and refused like any wrong token.
 func (q *Queries) DeleteStaleRefreshTokens(ctx context.Context, keepSeconds float64) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteStaleRefreshTokens, keepSeconds)
 	if err != nil {

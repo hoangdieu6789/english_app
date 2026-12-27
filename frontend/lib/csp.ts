@@ -40,7 +40,9 @@ export function buildCsp({ nonce, apiBaseUrl, dev = false }: CspOptions): string
     `script-src 'self' 'nonce-${nonce}'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src ${withApi("'self'", "blob:", "data:")}`,
-    `media-src ${withApi("'self'", "blob:", "data:")}`,
+    // Imported listening lessons may play audio straight from the source site (VOA etc.);
+    // media can't run code, so any http(s) host is allowed here.
+    `media-src ${withApi("'self'", "blob:", "data:")} https: http:`,
     "font-src 'self'",
     `connect-src ${withApi("'self'")}`,
     "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
