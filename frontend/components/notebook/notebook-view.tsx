@@ -73,7 +73,7 @@ export function NotebookView() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <form className="ds-card" onSubmit={addWord} style={{ padding: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+      <form className="ds-card" onSubmit={addWord} style={{ padding: "var(--ds-card-pad-sm)", display: "flex", flexDirection: "column", gap: 8 }}>
         <label className="ls-field" htmlFor="nb-add">
           {t("notebook.add.label")}
         </label>

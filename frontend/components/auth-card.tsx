@@ -11,7 +11,7 @@ export function AuthCard({ title, subtitle, children }: { title: string; subtitl
   return (
     <AuthLayout heroTitle={t("auth.brand.tagline")} heroIntro={t("auth.brand.intro")} title={title} subtitle={subtitle}>
       {children}
-      <Link href="/login" className="ds-tap" style={{ alignSelf: "center", fontSize: "var(--text-sm)", fontWeight: 700 }}>
+      <Link href="/login" className="ds-back" style={{ alignSelf: "center" }}>
         <Icon name="back" />
         {t("auth.card.backToLogin")}
       </Link>

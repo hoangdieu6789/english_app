@@ -123,7 +123,7 @@ export function Dictation({ lesson, audio }: { lesson: Lesson; audio: LessonAudi
 
   if (!started) {
     return (
-      <div className="ds-card" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start" }}>
+      <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start" }}>
         <p style={{ margin: 0 }}>{t("listen.dict.start")}</p>
         {!lesson.timed && <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("listen.dict.ttsNote")}</p>}
         {lesson.progress?.dictationBest != null && (
@@ -146,7 +146,7 @@ export function Dictation({ lesson, audio }: { lesson: Lesson; audio: LessonAudi
       for (const tok of d.result.tokens)
         if ((tok.kind === "wrong" || tok.kind === "missing") && tok.word.length > 2) missed.set(tok.word.toLowerCase().replace(/[^\p{L}\p{N}'-]/gu, ""), lines[d.segment].text);
     return (
-      <div className="ds-card" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ font: "700 var(--text-xl)/1.3 var(--font-display)" }}>{t("listen.dict.done.title")}</div>
         <div>{t("listen.dict.done.body", { n: avg, lines: done.length })}</div>
         {missed.size > 0 && (
@@ -171,7 +171,7 @@ export function Dictation({ lesson, audio }: { lesson: Lesson; audio: LessonAudi
   }
 
   return (
-    <div className="ds-card" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 14 }}>
+    <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <span className="ls-tag" data-tone="accent">
           {t("listen.dict.line", { n: i + 1, total: lines.length })}

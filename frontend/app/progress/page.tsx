@@ -25,11 +25,11 @@ const CRITERIA: { id: string; label: MessageKey }[] = [
 
 function Card({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <div className="ds-card" style={{ padding: 24 }}>
-      <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)", marginBottom: 4 }}>{title}</div>
-      {subtitle && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", marginBottom: 16 }}>{subtitle}</div>}
+    <section className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
+      <h2 className="ds-section-title" style={{ marginBottom: 4 }}>{title}</h2>
+      {subtitle && <p style={{ margin: "0 0 16px", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{subtitle}</p>}
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -158,13 +158,13 @@ export default function ProgressPage() {
       <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
         <StatCards p={p} />
 
-        <div className="ds-card" style={{ padding: 24 }}>
+        <section className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: "8px 16px", marginBottom: 6 }}>
             <div style={{ flex: "1 1 260px" }}>
-              <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t(unit === "day" ? "progress.chart.titleDay" : "progress.chart.titleWeek")}</div>
-              <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
+              <h2 className="ds-section-title">{t(unit === "day" ? "progress.chart.titleDay" : "progress.chart.titleWeek")}</h2>
+              <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
                 {range ? t(unit === "day" ? "progress.chart.subtitleDay" : "progress.chart.subtitleWeek", { n: range.keys.length }) : t("progress.chart.subtitleNone")}
-              </div>
+              </p>
             </div>
             <div style={{ display: "flex", gap: 16, fontSize: "var(--text-sm)" }}>
               <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
@@ -187,7 +187,7 @@ export default function ProgressPage() {
           ) : (
             <Empty>{t("progress.chart.empty")}</Empty>
           )}
-        </div>
+        </section>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
           <Card title={t("progress.criteria.title")} subtitle={t("progress.criteria.subtitle")}>

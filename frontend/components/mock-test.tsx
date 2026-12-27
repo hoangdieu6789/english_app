@@ -38,7 +38,7 @@ export function MockTest() {
   if (!plan) {
     const planView = queryView(planQuery);
     return (
-      <div className="ds-card" style={{ padding: 26, textAlign: "center", color: "var(--ds-text-muted)" }}>
+      <div className="ds-card" style={{ padding: "var(--ds-card-pad)", textAlign: "center", color: "var(--ds-text-muted)" }}>
         {planView.failed ? (
           <ErrorState message={t("ielts.loadFailed")} onRetry={() => void planQuery.refetch()} retrying={planView.retrying} />
         ) : (

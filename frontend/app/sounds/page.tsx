@@ -29,7 +29,7 @@ function SoundCard({ sound, onOpen }: { sound: MouthSound; onOpen: () => void })
       onClick={onOpen}
       aria-haspopup="dialog"
       aria-label={t("sounds.open", { sound: `/${sound.ipa}/`, word })}
-      style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", minHeight: 76 }}
+      style={{ display: "flex", alignItems: "center", gap: 10, padding: "var(--ds-card-pad-sm)", textAlign: "left", cursor: "pointer", font: "inherit", color: "inherit", minHeight: 76 }}
     >
       <span style={{ flex: "none", width: 60 }}>
         <MouthThumb sound={sound} width={60} />

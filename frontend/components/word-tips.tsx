@@ -170,7 +170,7 @@ export function WordTips({ words }: { words: WordScore[] }) {
   const list = weakWords(words);
   if (list.length === 0) return null;
   return (
-    <div className="ds-card" style={{ padding: 20 }}>
+    <div className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>
       <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("tips.title")}</div>
       <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", margin: "4px 0 6px" }}>
         {t("tips.intro", { count: list.length })}

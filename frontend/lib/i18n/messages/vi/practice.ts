@@ -2,6 +2,7 @@
 export const practice = {
   "practice.sentenceFailed": "Không tạo được câu mới. Thử lại.",
   "practice.aiSentence": "Câu do AI tạo",
+  "practice.sentenceTitle": "Câu để luyện nói",
   "practice.topicDaily": "Chủ đề: Giao tiếp hằng ngày",
   "practice.otherSentence": "Câu khác",
   "practice.generating": "Đang tạo câu mới...",

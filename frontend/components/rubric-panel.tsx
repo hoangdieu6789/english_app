@@ -149,7 +149,7 @@ export function RubricPanel({
   const linkingMeasured = (pron?.items ?? []).some((it) => it.code === "P-05" && it.measured);
 
   return (
-    <div className="ds-card" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
+    <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
           <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("rubric.title")}</div>

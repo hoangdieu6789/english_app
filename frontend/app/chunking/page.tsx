@@ -26,7 +26,7 @@ const WRONG_RIGHT: { wrong: string; right: string[] }[] = [
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="ds-card" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 12 }}>
+    <section className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 12 }}>
       <h2 style={{ margin: 0, font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{title}</h2>
       {children}
     </section>
