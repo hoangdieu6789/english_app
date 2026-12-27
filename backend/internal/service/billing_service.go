@@ -282,6 +282,7 @@ func (s *BillingService) appendBlock(ctx context.Context, tx *repository.Billing
 		UserID: userID, PlanCode: plan, Source: m.source, StartsAt: repository.TS(start), EndsAt: repository.TS(end(start)),
 		Campaign: repository.Text(m.campaign), OrderID: repository.UUIDParam(m.order), AmountVnd: repository.Int8(m.amount),
 		PaymentRef: repository.Text(m.ref), Reason: repository.Text(m.reason), CreatedBy: repository.UUIDParam(m.actor),
+		CreatedAt: repository.TS(now),
 	})
 }
 
@@ -499,7 +500,7 @@ func (s *BillingService) CreateOrder(ctx context.Context, userID uuid.UUID, pric
 		}
 		o, err := s.db.CreateOrder(ctx, sqlcgen.CreateOrderParams{
 			Code: code, UserID: userID, PriceID: price.ID, PlanCode: price.PlanCode, Months: price.Months,
-			AmountVnd: price.PriceVnd, ExpiresAt: repository.TS(now.Add(OrderTTL)),
+			AmountVnd: price.PriceVnd, ExpiresAt: repository.TS(now.Add(OrderTTL)), CreatedAt: repository.TS(now),
 		})
 		if repository.IsUniqueViolation(err) {
 			continue

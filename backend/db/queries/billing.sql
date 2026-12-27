@@ -39,15 +39,15 @@ SELECT * FROM subscriptions WHERE user_id = $1 ORDER BY starts_at DESC, created_
 
 -- name: InsertSubscription :one
 INSERT INTO subscriptions (user_id, plan_code, source, campaign, starts_at, ends_at, order_id,
-  amount_vnd, payment_ref, reason, created_by)
+  amount_vnd, payment_ref, reason, created_by, created_at)
 VALUES ($1, $2, $3, sqlc.narg(campaign), $4, $5, sqlc.narg(order_id), sqlc.narg(amount_vnd),
-  sqlc.narg(payment_ref), sqlc.narg(reason), sqlc.narg(created_by))
+  sqlc.narg(payment_ref), sqlc.narg(reason), sqlc.narg(created_by), sqlc.arg(created_at))
 RETURNING *;
 
 -- name: InsertTrialSubscription :one
 -- The reverse trial: at most one per account (uq_subscriptions_trial); no row = had one.
-INSERT INTO subscriptions (user_id, plan_code, source, starts_at, ends_at)
-VALUES ($1, 'trial', 'trial', $2, $3)
+INSERT INTO subscriptions (user_id, plan_code, source, starts_at, ends_at, created_at)
+VALUES ($1, 'trial', 'trial', $2, $3, $2)
 ON CONFLICT (user_id) WHERE source = 'trial' DO NOTHING
 RETURNING *;
 
@@ -115,8 +115,8 @@ RETURNING id;
 UPDATE mock_test_sessions SET uses = uses - 1 WHERE id = $1 AND user_id = $2 AND uses > 0;
 
 -- name: CreateOrder :one
-INSERT INTO payment_orders (code, user_id, price_id, plan_code, months, amount_vnd, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO payment_orders (code, user_id, price_id, plan_code, months, amount_vnd, expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(created_at))
 RETURNING *;
 
 -- name: FindPendingOrder :one

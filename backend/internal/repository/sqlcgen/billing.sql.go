@@ -174,8 +174,8 @@ func (q *Queries) CreateMockSession(ctx context.Context, arg CreateMockSessionPa
 }
 
 const createOrder = `-- name: CreateOrder :one
-INSERT INTO payment_orders (code, user_id, price_id, plan_code, months, amount_vnd, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO payment_orders (code, user_id, price_id, plan_code, months, amount_vnd, expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at
 `
 
@@ -187,6 +187,7 @@ type CreateOrderParams struct {
 	Months    int32              `json:"months"`
 	AmountVnd int64              `json:"amount_vnd"`
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (PaymentOrder, error) {
@@ -198,6 +199,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Payme
 		arg.Months,
 		arg.AmountVnd,
 		arg.ExpiresAt,
+		arg.CreatedAt,
 	)
 	var i PaymentOrder
 	err := row.Scan(
@@ -342,9 +344,9 @@ func (q *Queries) InsertAppEvent(ctx context.Context, arg InsertAppEventParams) 
 
 const insertSubscription = `-- name: InsertSubscription :one
 INSERT INTO subscriptions (user_id, plan_code, source, campaign, starts_at, ends_at, order_id,
-  amount_vnd, payment_ref, reason, created_by)
+  amount_vnd, payment_ref, reason, created_by, created_at)
 VALUES ($1, $2, $3, $6, $4, $5, $7, $8,
-  $9, $10, $11)
+  $9, $10, $11, $12)
 RETURNING id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, created_at
 `
 
@@ -360,6 +362,7 @@ type InsertSubscriptionParams struct {
 	PaymentRef pgtype.Text        `json:"payment_ref"`
 	Reason     pgtype.Text        `json:"reason"`
 	CreatedBy  pgtype.UUID        `json:"created_by"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscriptionParams) (Subscription, error) {
@@ -375,6 +378,7 @@ func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscription
 		arg.PaymentRef,
 		arg.Reason,
 		arg.CreatedBy,
+		arg.CreatedAt,
 	)
 	var i Subscription
 	err := row.Scan(
@@ -397,8 +401,8 @@ func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscription
 }
 
 const insertTrialSubscription = `-- name: InsertTrialSubscription :one
-INSERT INTO subscriptions (user_id, plan_code, source, starts_at, ends_at)
-VALUES ($1, 'trial', 'trial', $2, $3)
+INSERT INTO subscriptions (user_id, plan_code, source, starts_at, ends_at, created_at)
+VALUES ($1, 'trial', 'trial', $2, $3, $2)
 ON CONFLICT (user_id) WHERE source = 'trial' DO NOTHING
 RETURNING id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, created_at
 `
