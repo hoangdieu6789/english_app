@@ -43,13 +43,15 @@ CREATE INDEX idx_audit_created ON audit_log(created_at DESC);
 
 -- Append-only, enforced by the database: no UPDATE, DELETE or TRUNCATE, whatever the app does.
 -- The one exception is the actor's account being deleted (ON DELETE SET NULL on actor_id):
--- an UPDATE that only turns actor_id from a value into NULL. Retention, if ever needed, is a
--- migration that drops this trigger on purpose.
+-- an UPDATE that only turns actor_id from a value into NULL, AND comes from the foreign key's
+-- own action (trigger depth > 1). A direct `UPDATE audit_log SET actor_id = NULL` from the app
+-- runs at depth 1 and is refused, so "who did it" can't be erased.
+-- Retention, if ever needed, is a migration that drops this trigger on purpose.
 CREATE FUNCTION audit_log_append_only() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'UPDATE' THEN
-    IF OLD.actor_id IS NOT NULL AND NEW.actor_id IS NULL
+    IF OLD.actor_id IS NOT NULL AND NEW.actor_id IS NULL AND pg_trigger_depth() > 1
        AND (to_jsonb(NEW) - 'actor_id') = (to_jsonb(OLD) - 'actor_id') THEN
       RETURN NEW;
     END IF;

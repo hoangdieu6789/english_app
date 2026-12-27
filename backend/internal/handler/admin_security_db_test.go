@@ -78,6 +78,8 @@ func TestDBAuditLogAppendOnly(t *testing.T) {
 		`UPDATE audit_log SET detail = '{}' WHERE id = $1`,
 		`UPDATE audit_log SET actor_id = gen_random_uuid() WHERE id = $1`,
 		`UPDATE audit_log SET actor_id = NULL, action = 'x' WHERE id = $1`,
+		// Only the foreign key's own ON DELETE SET NULL may clear the actor, not the app.
+		`UPDATE audit_log SET actor_id = NULL WHERE id = $1`,
 		`DELETE FROM audit_log WHERE id = $1`,
 	} {
 		if _, err := env.pool.Exec(ctx, q, id); err == nil || !strings.Contains(err.Error(), "append-only") {
