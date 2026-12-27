@@ -35,6 +35,9 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   }
   const onAuthPage = typeof window !== "undefined" && /^\/(login|register|forgot-password|reset-password)/.test(window.location.pathname);
   if (typeof window !== "undefined" && !onAuthPage) {
+    // A full page load on purpose: the session is gone, so drop all in-memory state (React Query
+    // cache, stores). This plain module has no router to call.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/login");
   }
   return res;
