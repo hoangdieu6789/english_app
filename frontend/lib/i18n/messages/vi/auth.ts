@@ -59,11 +59,12 @@ export const auth = {
   "auth.error.inviteEmail": "Lời mời này dành cho một email khác.",
   "auth.register.invited": "Bạn được mời dùng ứng dụng. Hãy tạo tài khoản.",
   "auth.register.invitedFor": "Lời mời dành cho {email}. Hãy đăng ký bằng email này.",
-  // [terms] / [privacy] become links (app/(auth)/register/page.tsx).
-  "auth.consent.text": "Tôi đồng ý với [terms] và [privacy]. Tôi đủ 16 tuổi trở lên, hoặc cha mẹ/người giám hộ của tôi đồng ý cho tôi dùng ứng dụng.",
+  // The checkbox label (plain text: the links are next to it, outside the label).
+  "auth.consent.text": "Tôi đồng ý với {terms} và {privacy}. Tôi đủ 16 tuổi trở lên, hoặc cha mẹ/người giám hộ của tôi đồng ý cho tôi dùng ứng dụng.",
   "auth.consent.terms": "Điều khoản sử dụng",
   "auth.consent.privacy": "Chính sách quyền riêng tư",
   "auth.consent.newTab": "(mở trong thẻ mới)",
+  "auth.consent.read": "Đọc:",
   "auth.error.termsRequired": "Hãy đánh dấu ô đồng ý ở trên để tạo tài khoản.",
   "auth.legal.draft": "BẢN NHÁP",
   "auth.legal.terms.title": "Điều khoản sử dụng",

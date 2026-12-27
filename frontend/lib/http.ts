@@ -30,7 +30,7 @@ export function renewSession(): Promise<boolean> {
   return refreshSession();
 }
 
-const NO_REFRESH = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout", "/auth/forgot-password", "/auth/reset-password"];
+const NO_REFRESH = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout", "/auth/forgot-password", "/auth/reset-password", "/auth/invite/check"];
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   // The learner's language: backend messages, AI feedback and meanings follow it.
