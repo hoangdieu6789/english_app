@@ -1,5 +1,7 @@
 # SUB-001 Subscriptions, roles (RBAC), plan limits and payments
 
+P2 status (2026-12-28): built on branch `feat/sub-p2-plans`, not merged; see [SUB-001-P2-notes.md](SUB-001-P2-notes.md).
+
 Status: plan only (branch `plan/subscription-rbac`). No code yet. Decisions needed: see
 [Questions for David](#questions-for-david). **Business review applied 2026-12-28** (see next
 section). The build uses the [default answers](#default-answers-used-for-the-build) until David
