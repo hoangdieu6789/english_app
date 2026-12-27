@@ -53,14 +53,26 @@ const (
 const (
 	// TrialDays is the reverse trial every new account gets.
 	TrialDays = 7
-	// MockSessionMaxUses bounds the answers + follow-ups one mock test covers (a full test is
-	// ~9 answers and 2 follow-ups, retries included).
-	MockSessionMaxUses = 24
+	// MockSessionMaxUses bounds the calls one mock test covers: a full test is 9 answers
+	// (Part 1: 4, Part 2: 1, Part 3: 4) and 2 follow-ups, plus 3 retries.
+	MockSessionMaxUses = 14
 	// MockSessionTTL is how long a started mock test covers its answers.
-	MockSessionTTL = 4 * time.Hour
+	MockSessionTTL = 3 * time.Hour
 	// Unlimited is plan_limits.max_units for no limit.
 	Unlimited = -1
+	// MetricAITotal is the counter of the AI_DAILY_LIMIT_PER_USER kill switch: every AI
+	// metric of a learner's UTC day together (not TTS clips, which have their own cap).
+	MetricAITotal = "ai_total"
+	// EventRatePerMinute bounds POST /api/events per learner.
+	EventRatePerMinute = 60
 )
+
+// MockCoveredTasks are the answers a running mock test covers (IELTS speaking parts only;
+// a shadowing drill sent with the header is metered normally).
+var MockCoveredTasks = map[string]bool{"part1": true, "part2": true, "part3": true, "full_test": true}
+
+// ErrEventRateLimited: more than EventRatePerMinute product events in the last minute.
+var ErrEventRateLimited = errors.New("too many events")
 
 // ValidMetric reports a known metric.
 func ValidMetric(m string) bool {
@@ -100,6 +112,9 @@ type QuotaError struct {
 	Limit    int
 	Plan     string
 	ResetsAt *time.Time // nil: does not reset by itself (a trial's total)
+	// Cap: the AI_DAILY_LIMIT_PER_USER kill switch refused it (no plan has more: no
+	// upgrade hint).
+	Cap bool
 }
 
 func (e *QuotaError) Error() string {
@@ -114,6 +129,7 @@ type Reservation struct {
 }
 
 type counterKey struct {
+	metric string
 	period string
 	start  time.Time
 }
@@ -158,9 +174,9 @@ var ClientEvents = map[string]bool{
 type EntitlementService struct {
 	db  *repository.Billing
 	now func() time.Time
-	// dayCap (AI_DAILY_LIMIT_PER_USER, 0 = none) caps every per-day limit except TTS;
-	// ttsCap (TTS_DAILY_MISS_LIMIT, 0 = none) caps the per-day TTS limit. Emergency kill
-	// switches on top of the plans.
+	// dayCap (AI_DAILY_LIMIT_PER_USER, 0 = none) is the kill switch: at most this many AI
+	// calls (every metric but TTS, together) per learner per UTC day, whatever the plan.
+	// ttsCap (TTS_DAILY_MISS_LIMIT, 0 = none) caps the per-day TTS limit.
 	dayCap, ttsCap int
 }
 
@@ -290,16 +306,13 @@ func (s *EntitlementService) stateOn(ctx context.Context, db *repository.Billing
 	return st, limits, nil
 }
 
-// capped applies the env emergency caps to a per-day limit.
+// capped applies the TTS emergency cap to the per-day TTS limit (the AI cap is a separate
+// counter: see Reserve).
 func (s *EntitlementService) capped(l Limit) Limit {
-	if l.Period != PeriodDay {
+	if l.Period != PeriodDay || l.Metric != MetricTTS {
 		return l
 	}
-	c := s.dayCap
-	if l.Metric == MetricTTS {
-		c = s.ttsCap
-	}
-	if c > 0 && (l.Max == Unlimited || l.Max > c) {
+	if c := s.ttsCap; c > 0 && (l.Max == Unlimited || l.Max > c) {
 		l.Max = c
 	}
 	return l
@@ -346,6 +359,14 @@ func (s *EntitlementService) Reserve(ctx context.Context, userID uuid.UUID, metr
 	now := s.now()
 	r := &Reservation{UserID: userID, Metric: metric}
 	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		// A disabled account gets nothing, even with an access token that is still valid.
+		dis, err := tx.UserDisabledAt(ctx, userID)
+		if repository.IsNoRows(err) || (err == nil && dis.Valid) {
+			return ErrAccountDisabled
+		}
+		if err != nil {
+			return fmt.Errorf("read account: %w", err)
+		}
 		st, limits, err := s.stateOn(ctx, tx, userID)
 		if err != nil {
 			return err
@@ -380,7 +401,21 @@ func (s *EntitlementService) Reserve(ctx context.Context, userID uuid.UUID, metr
 			if err != nil {
 				return fmt.Errorf("reserve usage: %w", err)
 			}
-			r.keys = append(r.keys, counterKey{period: l.Period, start: start})
+			r.keys = append(r.keys, counterKey{metric: metric, period: l.Period, start: start})
+		}
+		// The kill switch: every AI metric of the day together (as the old in-memory quota).
+		if s.dayCap > 0 && metric != MetricTTS {
+			start := periodStart(PeriodDay, now, st)
+			_, err := tx.ReserveUsage(ctx, sqlcgen.ReserveUsageParams{
+				UserID: userID, Metric: MetricAITotal, Period: PeriodDay, PeriodStart: repository.Date(start), MaxUnits: int32(s.dayCap),
+			})
+			if repository.IsNoRows(err) {
+				return &QuotaError{Metric: metric, Period: PeriodDay, Limit: s.dayCap, Plan: st.Code, ResetsAt: resetsAt(PeriodDay, now), Cap: true}
+			}
+			if err != nil {
+				return fmt.Errorf("reserve usage: %w", err)
+			}
+			r.keys = append(r.keys, counterKey{metric: MetricAITotal, period: PeriodDay, start: start})
 		}
 		return nil
 	})
@@ -407,7 +442,7 @@ func (s *EntitlementService) Release(ctx context.Context, r *Reservation) {
 	}
 	for _, k := range r.keys {
 		if err := s.db.ReleaseUsage(context.WithoutCancel(ctx), sqlcgen.ReleaseUsageParams{
-			UserID: r.UserID, Metric: r.Metric, Period: k.period, PeriodStart: repository.Date(k.start),
+			UserID: r.UserID, Metric: k.metric, Period: k.period, PeriodStart: repository.Date(k.start),
 		}); err != nil {
 			log.Printf("entitlements: release %s for %s: %v", r.Metric, r.UserID, err)
 		}
@@ -457,6 +492,32 @@ func (s *EntitlementService) RecordUsage(ctx context.Context, userID uuid.UUID, 
 	}); err != nil {
 		log.Printf("entitlements: usage event: %v", err)
 	}
+}
+
+// ClientEvent records an event sent by the app (POST /api/events): only for an enabled
+// account, at most EventRatePerMinute a minute, props already checked by the handler.
+func (s *EntitlementService) ClientEvent(ctx context.Context, userID uuid.UUID, name string, props map[string]any) error {
+	if !ClientEvents[name] {
+		return ErrBillingBadInput
+	}
+	dis, err := s.db.UserDisabledAt(ctx, userID)
+	if repository.IsNoRows(err) || (err == nil && dis.Valid) {
+		return ErrAccountDisabled
+	}
+	if err != nil {
+		return err
+	}
+	n, err := s.db.CountRecentUserEvents(ctx, sqlcgen.CountRecentUserEventsParams{
+		UserID: repository.UUIDParam(&userID), Since: repository.TS(s.now().Add(-time.Minute)),
+	})
+	if err != nil {
+		return err
+	}
+	if n >= EventRatePerMinute {
+		return ErrEventRateLimited
+	}
+	uid := userID
+	return s.Event(ctx, &uid, name, props)
 }
 
 // Event records a product event (fixed names; props are small, no personal data).
@@ -612,19 +673,36 @@ func ceilDays(d time.Duration) int {
 // ErrNoMetering: the service is not configured (handlers without entitlements).
 var ErrNoMetering = errors.New("metering is not configured")
 
-// Cleanup deletes counters older than 90 days and usage events older than 180 days.
+// Retention of the P2 tables (Cleanup, hourly).
+const (
+	CounterRetentionDays  = 90
+	UsageEventRetention   = 180
+	AppEventRetentionDays = 90
+)
+
+// Cleanup deletes counters older than 90 days, usage events older than 180 days, product
+// events older than 90 days and mock-test sessions expired for a day.
 func (s *EntitlementService) Cleanup(ctx context.Context) {
 	now := s.now()
-	if n, err := s.db.DeleteOldUsageCounters(ctx, repository.Date(now.AddDate(0, 0, -90))); err != nil {
-		log.Printf("entitlements: clean-up counters: %v", err)
-	} else if n > 0 {
-		log.Printf("entitlements: deleted %d old usage counters", n)
+	run := func(what string, f func() (int64, error)) {
+		if n, err := f(); err != nil {
+			log.Printf("entitlements: clean-up %s: %v", what, err)
+		} else if n > 0 {
+			log.Printf("entitlements: deleted %d old %s", n, what)
+		}
 	}
-	if n, err := s.db.DeleteOldUsageEvents(ctx, repository.TS(now.AddDate(0, 0, -180))); err != nil {
-		log.Printf("entitlements: clean-up events: %v", err)
-	} else if n > 0 {
-		log.Printf("entitlements: deleted %d old usage events", n)
-	}
+	run("usage counters", func() (int64, error) {
+		return s.db.DeleteOldUsageCounters(ctx, repository.Date(now.AddDate(0, 0, -CounterRetentionDays)))
+	})
+	run("usage events", func() (int64, error) {
+		return s.db.DeleteOldUsageEvents(ctx, repository.TS(now.AddDate(0, 0, -UsageEventRetention)))
+	})
+	run("product events", func() (int64, error) {
+		return s.db.DeleteOldAppEvents(ctx, repository.TS(now.AddDate(0, 0, -AppEventRetentionDays)))
+	})
+	run("mock-test sessions", func() (int64, error) {
+		return s.db.DeleteOldMockSessions(ctx, repository.TS(now.Add(-24*time.Hour)))
+	})
 }
 
 // RunCleanup runs Cleanup now and then every interval until ctx ends.

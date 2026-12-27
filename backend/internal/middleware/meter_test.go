@@ -1,9 +1,12 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -129,14 +132,28 @@ func TestMeterLimitBodyAndRelease(t *testing.T) {
 	if len(m.events) != 1 || m.events[0] != service.EventQuotaExceeded {
 		t.Fatalf("events = %v", m.events)
 	}
-	// Failed calls give the unit back: a 500 answer and an error.
+	// Only a typed provider failure gives the unit back (SUB-001 P2 review). Kept: a plain
+	// error (e.g. the save failed after Azure answered), a 422 no-speech answer, a 502 written
+	// without an error, and a provider failure whose client went away.
 	bob := uuid.New()
-	fail := func(c echo.Context) error { return c.NoContent(http.StatusBadGateway) }
-	errH := func(echo.Context) error { return errors.New("boom") }
-	serveMeter(t, mw, fail, bob, nil)
-	serveMeter(t, mw, errH, bob, nil)
-	if m.released != 2 || m.used[bob.String()+service.MetricFeedback] != 0 {
-		t.Fatalf("released=%d used=%d", m.released, m.used[bob.String()+service.MetricFeedback])
+	upstream := func(echo.Context) error {
+		return echo.NewHTTPError(http.StatusBadGateway, "scoring failed").SetInternal(fmt.Errorf("score: %w", service.ErrUpstream))
+	}
+	serveMeter(t, mw, upstream, bob, nil)
+	if m.released != 1 || m.used[bob.String()+service.MetricFeedback] != 0 {
+		t.Fatalf("provider failure: released=%d used=%d", m.released, m.used[bob.String()+service.MetricFeedback])
+	}
+	kept := []echo.HandlerFunc{
+		func(echo.Context) error { return errors.New("save attempt: db down") },
+		func(echo.Context) error { return echo.NewHTTPError(http.StatusUnprocessableEntity, "no speech") },
+		func(c echo.Context) error { return c.NoContent(http.StatusBadGateway) },
+		func(echo.Context) error { return fmt.Errorf("%w: %w", service.ErrUpstream, context.Canceled) },
+	}
+	for _, h := range kept {
+		serveMeter(t, mw, h, bob, nil)
+	}
+	if m.released != 1 || m.used[bob.String()+service.MetricFeedback] != 2 {
+		t.Fatalf("kept units: released=%d used=%d, want 1 and 2 (the limit)", m.released, m.used[bob.String()+service.MetricFeedback])
 	}
 	if len(m.recorded) != 2 { // only alice's two successes
 		t.Fatalf("recorded = %v", m.recorded)
@@ -182,11 +199,74 @@ func TestMeterOrMockUsesTheMockTest(t *testing.T) {
 	if rec := serveMeter(t, a.Meter(service.MetricSpeech), ok, user, map[string]string{HeaderMockTest: sid.String()}); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("Meter must not accept the mock header: %d", rec.Code)
 	}
-	// A failed covered call gives the use back.
-	fail := func(c echo.Context) error { return c.NoContent(http.StatusInternalServerError) }
+	// A covered call whose provider failed gives the use back; a covered call that failed
+	// after a billed provider call does not.
+	fail := func(echo.Context) error { return fmt.Errorf("llm: %w", service.ErrUpstream) }
 	serveMeter(t, a.MeterOrMock(service.MetricSpeech), fail, user, map[string]string{HeaderMockTest: sid.String()})
 	if m.mocks[sid] != 5 {
-		t.Fatalf("mock uses = %d, want 5 after a failed call", m.mocks[sid])
+		t.Fatalf("mock uses = %d, want 5 after a provider failure", m.mocks[sid])
+	}
+	serveMeter(t, a.MeterOrMock(service.MetricSpeech), func(echo.Context) error { return errors.New("save failed") }, user, map[string]string{HeaderMockTest: sid.String()})
+	if m.mocks[sid] != 4 {
+		t.Fatalf("mock uses = %d, want 4 after a billed failure", m.mocks[sid])
+	}
+}
+
+// (b) a mock test covers IELTS answers and the follow-up route, not a shadowing drill.
+func TestMeterOrMockCoversIELTSAnswersOnly(t *testing.T) {
+	m := newFakeMetering(0)
+	a := NewJWTAuth(&config.Config{})
+	a.SetMetering(m)
+	sid := uuid.New()
+	m.mocks[sid] = 10
+	send := func(taskType string) int {
+		e := echo.New()
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		_ = w.WriteField("taskType", taskType)
+		_ = w.Close()
+		req := httptest.NewRequest(http.MethodPost, "/api/pronunciation/attempts", &buf)
+		req.Header.Set(echo.HeaderContentType, w.FormDataContentType())
+		req.Header.Set(HeaderMockTest, sid.String())
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+		c.Set(ContextKeyUserID, uuid.New())
+		if err := a.MeterOrMock(service.MetricSpeech)(ok)(c); err != nil {
+			e.HTTPErrorHandler(err, c)
+		}
+		return rec.Code
+	}
+	if code := send("part2"); code != http.StatusOK {
+		t.Fatalf("IELTS answer in a mock test: %d", code)
+	}
+	if code := send("shadowing"); code != http.StatusTooManyRequests {
+		t.Fatalf("shadowing with the mock header: %d, want metered (429 at limit 0)", code)
+	}
+	if m.mocks[sid] != 9 {
+		t.Fatalf("mock uses left = %d, want 9", m.mocks[sid])
+	}
+}
+
+// CRITICAL 1: a disabled account is a 403 account_disabled before the handler.
+func TestMeterDisabledAccount(t *testing.T) {
+	m := newFakeMetering(5)
+	m.fail = service.ErrAccountDisabled
+	a := NewJWTAuth(&config.Config{})
+	a.SetMetering(m)
+	called := false
+	rec := serveMeter(t, a.Meter(service.MetricSpeech), func(c echo.Context) error { called = true; return ok(c) }, uuid.New(), nil)
+	if rec.Code != http.StatusForbidden || called || !strings.Contains(rec.Body.String(), `"code":"account_disabled"`) {
+		t.Fatalf("disabled: %d called=%t %s", rec.Code, called, rec.Body.String())
+	}
+}
+
+// (h) the kill switch has no upgrade hint (no plan has more).
+func TestQuotaBodyCapHasNoUpgrade(t *testing.T) {
+	e := echo.New()
+	c := e.NewContext(httptest.NewRequest(http.MethodGet, "/", nil), httptest.NewRecorder())
+	he := QuotaErrorResponse(c, nil, uuid.New(), &service.QuotaError{Metric: service.MetricSpeech, Period: service.PeriodDay, Limit: 50, Plan: service.PlanFree, Cap: true})
+	if b := he.Message.(QuotaBody); b.Upgrade {
+		t.Fatal("upgrade hint on the kill switch")
 	}
 }
 

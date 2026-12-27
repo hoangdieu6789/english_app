@@ -19,6 +19,11 @@ export function createOrder(priceId: string) {
   return postJSON<{ order: Order; created: boolean }>("/billing/orders", { priceId });
 }
 
+/** POST /api/me/accept-terms: the consent needed before the first order. */
+export function acceptTerms(version: string) {
+  return postJSON<{ termsVersion: string }>("/me/accept-terms", { version });
+}
+
 export type AppEvent = "paywall_shown" | "upgrade_clicked" | "renew_banner_clicked" | "checkout_viewed";
 
 /** A product event (funnel). Fire and forget: a failure never bothers the learner. */
@@ -104,11 +109,12 @@ export const billingAdminApi = {
   usage: (days: number) => request<UsageReport>(`/admin/usage?days=${days}`),
   orders: (f: { status: string; q: string; page: number }) =>
     request<AdminOrderList>(`/admin/orders?${new URLSearchParams({ status: f.status, q: f.q, page: String(f.page) })}`),
-  markPaid: (id: string, paymentRef: string, reason: string) =>
-    postJSON<{ order: Order; alreadyPaid: boolean }>(`/admin/orders/${id}/mark-paid`, { paymentRef, reason }),
+  markPaid: (id: string, paymentRef: string, amountVnd: number, reason: string) =>
+    postJSON<{ order: Order; alreadyPaid: boolean }>(`/admin/orders/${id}/mark-paid`, { paymentRef, amountVnd, reason }),
   cancelOrder: (id: string, reason: string) => postJSON<Order>(`/admin/orders/${id}/cancel`, { reason }),
   userBilling: (id: string) => request<UserBilling>(`/admin/users/${id}/billing`),
   grant: (id: string, body: { plan: string; days: number; reason: string; amountVnd?: number; paymentRef?: string }) =>
     postJSON<Subscription>(`/admin/users/${id}/grant`, body),
   resetUsage: (id: string, metric: Metric) => postJSON<{ cleared: number }>(`/admin/users/${id}/usage/reset`, { metric }),
+  revoke: (id: string, subId: string, reason: string) => postJSON<Subscription>(`/admin/users/${id}/subscriptions/${subId}/revoke`, { reason }),
 };

@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { bannerDismissKey, bannerMessage } from "@/lib/billing";
+import { bannerDismissKey, bannerMessage, localDay } from "@/lib/billing";
 import { entitlementsQuery, sendEvent } from "@/lib/billing-api";
 import { useI18n } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/languages";
@@ -18,7 +18,7 @@ export function RenewalBanner() {
   const q = useQuery(entitlementsQuery);
   const banner = q.data?.banner ?? null;
   const [hidden, setHidden] = useState(true);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay(new Date());
   const key = banner ? bannerDismissKey(banner, today) : "";
 
   useEffect(() => {

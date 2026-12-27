@@ -26,10 +26,19 @@ const CRITERION_COLORS: Record<string, string> = {
 
 /** SUB-001 P2: the LLM criteria of an answer graded after the plan's ielts_grading limit are
  * locked (not_assessed reason plan_limit): the answer keeps its Pronunciation band and fluency;
- * this card names the locked criteria and links to /upgrade (a paywall_shown event once). */
+ * this card names the locked criteria and links to /upgrade. One paywall_shown event per
+ * browser session (a mock-test report shows several locked answers). */
+const LOCKED_EVENT_KEY = "speakup.paywall.report";
+
 function LockedCriteria({ ids, name }: { ids: string[]; name: (id: string) => string }) {
   const { t } = useI18n();
   useEffect(() => {
+    try {
+      if (sessionStorage.getItem(LOCKED_EVENT_KEY)) return;
+      sessionStorage.setItem(LOCKED_EVENT_KEY, "1");
+    } catch {
+      // storage blocked: send it (at worst a few extra events)
+    }
     sendEvent("paywall_shown", { metric: "ielts_grading", place: "report" });
   }, []);
   return (

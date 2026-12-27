@@ -327,6 +327,7 @@ export default function AdminUserPage() {
             <Profile d={d} />
             <Usage d={d} />
             <UserBillingCard
+              owner={canSetRoles(me.data?.role)}
               userId={d.user.id}
               blocked={(() => {
                 const b = actBlock(me.data?.role, me.data?.id, d.user.role, d.user.id);

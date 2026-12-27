@@ -369,11 +369,14 @@ export function AdminOrders({ canWrite }: { canWrite: boolean }) {
   const refresh = useAdminRefresh();
   const [filter, setFilter] = useState({ status: "pending", q: "", page: 1 });
   const [refs, setRefs] = useState<Record<string, string>>({});
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const q = useQuery({ queryKey: queryKeys.adminOrders(filter), queryFn: () => billingAdminApi.orders(filter), placeholderData: keepPreviousData });
   const view = queryView(q);
+  // The owner types the bank reference and the amount received: a different amount is a 409
+  // (audited) and the order stays open (SUB-001 P2 review d).
   const paid = useMutation({
-    mutationFn: (v: { id: string; ref: string }) => billingAdminApi.markPaid(v.id, v.ref, ""),
+    mutationFn: (v: { id: string; ref: string; amount: number }) => billingAdminApi.markPaid(v.id, v.ref, v.amount, ""),
     onSuccess: (r) => {
       setMsg({ ok: true, text: r.alreadyPaid ? t("admin.orders.already") : t("admin.orders.paidOk") });
       void refresh();
@@ -428,7 +431,10 @@ export function AdminOrders({ canWrite }: { canWrite: boolean }) {
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 12 }}>
           {d.items.map((o) => {
             const amount = formatVnd(o.amountVnd, locale);
-            const open = o.status === "pending" || o.status === "expired" || o.expired;
+            const open = o.status === "pending" && !o.expired;
+            const closed = o.status === "canceled" || o.status === "expired" || (o.status === "pending" && o.expired);
+            const got = amounts[o.id] ?? "";
+            const ref = (refs[o.id] ?? "").trim();
             return (
               <li key={o.id} className="ds-card pay-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
@@ -452,27 +458,43 @@ export function AdminOrders({ canWrite }: { canWrite: boolean }) {
                 </div>
                 {canWrite && open && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end" }}>
-                    <label className="adm-field" style={{ flex: "1 1 200px" }}>
+                    <label className="adm-field" style={{ flex: "1 1 180px" }}>
                       <span>{t("admin.orders.paymentRef")}</span>
-                      <input className="ds-input" value={refs[o.id] ?? ""} maxLength={120} onChange={(e) => setRefs({ ...refs, [o.id]: e.target.value })} />
+                      <input className="ds-input" value={refs[o.id] ?? ""} maxLength={120} required onChange={(e) => setRefs({ ...refs, [o.id]: e.target.value })} />
+                    </label>
+                    <label className="adm-field" style={{ flex: "1 1 140px" }}>
+                      <span>{t("admin.orders.amountGot")}</span>
+                      <input
+                        className="ds-input"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        step={1000}
+                        value={got}
+                        required
+                        onChange={(e) => setAmounts({ ...amounts, [o.id]: e.target.value })}
+                      />
                     </label>
                     <button
                       type="button"
                       className="ds-btn ds-btn-sm"
-                      disabled={paid.isPending}
+                      disabled={paid.isPending || !ref || got === ""}
                       onClick={() => {
-                        if (window.confirm(t("admin.orders.confirmPaid", { amount, code: o.code }))) paid.mutate({ id: o.id, ref: refs[o.id] ?? "" });
+                        if (window.confirm(t("admin.orders.confirmPaid", { amount, code: o.code }))) paid.mutate({ id: o.id, ref, amount: Number(got) });
                       }}
                     >
                       <Icon name="check" />
                       <span>{t("admin.orders.markPaid")}</span>
                     </button>
-                    {o.status === "pending" && (
-                      <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" disabled={cancel.isPending} onClick={() => cancel.mutate(o.id)}>
-                        {t("admin.orders.cancel")}
-                      </button>
-                    )}
+                    <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" disabled={cancel.isPending} onClick={() => cancel.mutate(o.id)}>
+                      {t("admin.orders.cancel")}
+                    </button>
                   </div>
+                )}
+                {canWrite && closed && (
+                  <p className="ds-hint" style={{ margin: 0 }}>
+                    {t("admin.orders.closedHint")}
+                  </p>
                 )}
               </li>
             );
@@ -485,8 +507,9 @@ export function AdminOrders({ canWrite }: { canWrite: boolean }) {
 }
 
 /** The plan card of /admin/users/[id]: plan, usage, blocks; grant Premium days; reset a
- * counter. `blocked` = the act rules forbid changing this user (self / same or higher role). */
-export function UserBillingCard({ userId, blocked }: { userId: string; blocked: string | null }) {
+ * counter. `blocked` = the act rules forbid changing this user (self / same or higher role).
+ * `owner`: may record money with a grant and revoke a block (admin.billing.write). */
+export function UserBillingCard({ userId, blocked, owner }: { userId: string; blocked: string | null; owner: boolean }) {
   const { t, locale } = useI18n();
   const day = useDay();
   const qc = useQueryClient();
@@ -504,13 +527,24 @@ export function UserBillingCard({ userId, blocked }: { userId: string; blocked: 
   const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof ApiError ? e.message : t("admin.billing.err") });
   const grant = useMutation({
     mutationFn: () =>
-      billingAdminApi.grant(userId, { plan: "premium", days: Number(days), reason, amountVnd: amount ? Number(amount) : undefined, paymentRef: ref || undefined }),
+      billingAdminApi.grant(userId, {
+        plan: "premium",
+        days: Number(days),
+        reason,
+        amountVnd: owner && amount ? Number(amount) : undefined,
+        paymentRef: owner && ref ? ref : undefined,
+      }),
     onSuccess: () => {
       setReason("");
       setAmount("");
       setRef("");
       done(t("admin.billing.granted"));
     },
+    onError: fail,
+  });
+  const revoke = useMutation({
+    mutationFn: (v: { id: string; reason: string }) => billingAdminApi.revoke(userId, v.id, v.reason),
+    onSuccess: () => done(t("admin.billing.revoked")),
     onError: fail,
   });
   const reset = useMutation({ mutationFn: (m: Metric) => billingAdminApi.resetUsage(userId, m), onSuccess: (r) => done(t("admin.billing.resetDone", { n: r.cleared })), onError: fail });
@@ -552,15 +586,34 @@ export function UserBillingCard({ userId, blocked }: { userId: string; blocked: 
           {b.subscriptions.length > 0 && (
             <>
               <h3 className="ds-sub-title">{t("admin.billing.history")}</h3>
-              <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--text-sm)" }}>
-                {b.subscriptions.map((s) => (
-                  <li key={s.id}>
-                    {t(`plan.${s.plan}` as MessageKey)} · {t(`admin.billing.source.${s.source}` as MessageKey)}
-                    {s.campaign ? ` (${s.campaign})` : ""} · {day(s.startsAt)} → {day(s.endsAt)}
-                    {s.amountVnd ? ` · ${formatVnd(s.amountVnd, locale)}` : ""}
-                    {s.reason ? ` · ${s.reason}` : ""}
-                  </li>
-                ))}
+              <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6, fontSize: "var(--text-sm)" }}>
+                {b.subscriptions.map((s) => {
+                  const live = !s.canceledAt && new Date(s.endsAt).getTime() > Date.now();
+                  return (
+                    <li key={s.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                      <span style={{ flex: "1 1 220px", textDecoration: s.canceledAt ? "line-through" : undefined }}>
+                        {t(`plan.${s.plan}` as MessageKey)} · {t(`admin.billing.source.${s.source}` as MessageKey)}
+                        {s.campaign ? ` (${s.campaign})` : ""} · {day(s.startsAt)} → {day(s.endsAt)}
+                        {s.amountVnd ? ` · ${formatVnd(s.amountVnd, locale)}` : ""}
+                        {s.reason ? ` · ${s.reason}` : ""}
+                      </span>
+                      {s.canceledAt && <span className="adm-chip">{t("admin.billing.revokedOn", { date: day(s.canceledAt) })}</span>}
+                      {owner && live && !blocked && (
+                        <button
+                          type="button"
+                          className="ds-btn ds-btn-outline ds-btn-sm"
+                          disabled={revoke.isPending}
+                          onClick={() => {
+                            const why = window.prompt(t("admin.billing.revokePrompt"))?.trim();
+                            if (why) revoke.mutate({ id: s.id, reason: why });
+                          }}
+                        >
+                          {t("admin.billing.revoke")}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}
@@ -571,14 +624,18 @@ export function UserBillingCard({ userId, blocked }: { userId: string; blocked: 
               <span>{t("admin.billing.days")}</span>
               <input className="ds-input" type="number" min={1} max={400} value={days} disabled={!!blocked} onChange={(e) => setDays(e.target.value)} />
             </label>
-            <label className="adm-field">
-              <span>{t("admin.billing.amount")}</span>
-              <input className="ds-input" type="number" min={0} step={1000} value={amount} disabled={!!blocked} onChange={(e) => setAmount(e.target.value)} />
-            </label>
-            <label className="adm-field">
-              <span>{t("admin.billing.ref")}</span>
-              <input className="ds-input" value={ref} maxLength={120} disabled={!!blocked} onChange={(e) => setRef(e.target.value)} />
-            </label>
+            {owner && (
+              <>
+                <label className="adm-field">
+                  <span>{t("admin.billing.amount")}</span>
+                  <input className="ds-input" type="number" min={0} step={1000} value={amount} disabled={!!blocked} onChange={(e) => setAmount(e.target.value)} />
+                </label>
+                <label className="adm-field">
+                  <span>{t("admin.billing.ref")}</span>
+                  <input className="ds-input" value={ref} maxLength={120} disabled={!!blocked} onChange={(e) => setRef(e.target.value)} />
+                </label>
+              </>
+            )}
             <label className="adm-field">
               <span>{t("admin.billing.reason")}</span>
               <input className="ds-input" value={reason} maxLength={500} disabled={!!blocked} onChange={(e) => setReason(e.target.value)} />

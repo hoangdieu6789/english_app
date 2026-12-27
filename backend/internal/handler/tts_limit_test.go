@@ -2,7 +2,7 @@ package handler
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -27,7 +27,7 @@ type countingTTS struct {
 func (f *countingTTS) Synthesize(context.Context, string, string, bool) ([]byte, error) {
 	f.calls.Add(1)
 	if f.fail.Load() {
-		return nil, errors.New("azure down")
+		return nil, fmt.Errorf("%w: azure down", service.ErrUpstream) // as service.AzureTTS reports it
 	}
 	return []byte("ID3fake-mp3"), nil
 }
@@ -39,6 +39,7 @@ type memMeter struct {
 	limit    int
 	used     map[string]int
 	recorded []service.UsageUnits
+	disabled bool // Reserve answers ErrAccountDisabled
 }
 
 func newMemMeter(limit int) *memMeter { return &memMeter{limit: limit, used: map[string]int{}} }
@@ -46,6 +47,9 @@ func newMemMeter(limit int) *memMeter { return &memMeter{limit: limit, used: map
 func (m *memMeter) Reserve(_ context.Context, uid uuid.UUID, metric string) (*service.Reservation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.disabled {
+		return nil, service.ErrAccountDisabled
+	}
 	if m.used[uid.String()+metric] >= m.limit {
 		return nil, &service.QuotaError{Metric: metric, Period: service.PeriodDay, Limit: m.limit, Plan: service.PlanFree}
 	}
@@ -119,6 +123,25 @@ func TestTTSDailyMissLimit(t *testing.T) {
 	// A bad text is 400 and never counts.
 	if rec := getTTS(h, bob, " "); rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty text: %d", rec.Code)
+	}
+}
+
+func TestTTSDisabledAccountOnAMiss(t *testing.T) {
+	azure := &countingTTS{}
+	h := NewListeningHandler(nil, nil, service.NewTTSCache(azure, t.TempDir()), "/uploads")
+	m := newMemMeter(10)
+	m.disabled = true
+	h.LimitTTSMisses(m)
+	rec := getTTS(h, uuid.New(), "hello")
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"account_disabled"`) || azure.calls.Load() != 0 {
+		t.Fatalf("disabled miss: %d %s calls=%d", rec.Code, rec.Body.String(), azure.calls.Load())
+	}
+}
+
+// A client that went away after Azure answered keeps its clip counted (Azure billed it).
+func TestTTSCanceledAfterUpstreamKeepsTheUnit(t *testing.T) {
+	if service.IsUpstreamFailure(context.Background(), fmt.Errorf("%w: %w", service.ErrUpstream, context.Canceled)) {
+		t.Fatal("a canceled request is refunded")
 	}
 }
 

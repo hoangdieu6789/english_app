@@ -3772,6 +3772,11 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
 .pay-price[data-chosen="true"] {
   outline: 3px solid var(--ds-primary-50);
 }
+.pay-consent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
 .pay-qr {
   display: grid;
   grid-template-columns: minmax(0, 260px) minmax(0, 1fr);

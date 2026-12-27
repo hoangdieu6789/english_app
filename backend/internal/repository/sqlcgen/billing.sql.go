@@ -12,6 +12,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acceptTerms = `-- name: AcceptTerms :execrows
+UPDATE users SET terms_accepted_at = $2::timestamptz, terms_version = $3::text
+WHERE id = $1 AND disabled_at IS NULL
+`
+
+type AcceptTermsParams struct {
+	ID      uuid.UUID          `json:"id"`
+	Now     pgtype.Timestamptz `json:"now"`
+	Version string             `json:"version"`
+}
+
+func (q *Queries) AcceptTerms(ctx context.Context, arg AcceptTermsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, acceptTerms, arg.ID, arg.Now, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminCountOrders = `-- name: AdminCountOrders :one
 SELECT count(*) FROM payment_orders o JOIN users u ON u.id = o.user_id
 WHERE ($1::text IS NULL OR o.status = $1::text)
@@ -132,6 +151,17 @@ func (q *Queries) CancelOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, 
 	return i, err
 }
 
+const countFoundingGrants = `-- name: CountFoundingGrants :one
+SELECT count(*) FROM subscriptions WHERE campaign = 'founding'
+`
+
+func (q *Queries) CountFoundingGrants(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countFoundingGrants)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOpenOrders = `-- name: CountOpenOrders :one
 SELECT count(*) FROM payment_orders
 WHERE user_id = $1 AND status = 'pending' AND expires_at > $2::timestamptz
@@ -144,6 +174,23 @@ type CountOpenOrdersParams struct {
 
 func (q *Queries) CountOpenOrders(ctx context.Context, arg CountOpenOrdersParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countOpenOrders, arg.UserID, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRecentUserEvents = `-- name: CountRecentUserEvents :one
+SELECT count(*) FROM app_events WHERE user_id = $1 AND created_at > $2::timestamptz
+`
+
+type CountRecentUserEventsParams struct {
+	UserID pgtype.UUID        `json:"user_id"`
+	Since  pgtype.Timestamptz `json:"since"`
+}
+
+// POST /api/events rate limit.
+func (q *Queries) CountRecentUserEvents(ctx context.Context, arg CountRecentUserEventsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countRecentUserEvents, arg.UserID, arg.Since)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -219,6 +266,30 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Payme
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deleteOldAppEvents = `-- name: DeleteOldAppEvents :execrows
+DELETE FROM app_events WHERE created_at < $1
+`
+
+func (q *Queries) DeleteOldAppEvents(ctx context.Context, createdAt pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldAppEvents, createdAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOldMockSessions = `-- name: DeleteOldMockSessions :execrows
+DELETE FROM mock_test_sessions WHERE expires_at < $1
+`
+
+func (q *Queries) DeleteOldMockSessions(ctx context.Context, expiresAt pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldMockSessions, expiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteOldUsageCounters = `-- name: DeleteOldUsageCounters :execrows
@@ -308,6 +379,17 @@ func (q *Queries) FoundingGrantAt(ctx context.Context, userID uuid.UUID) (pgtype
 	return granted_at, err
 }
 
+const getBillingSetting = `-- name: GetBillingSetting :one
+SELECT value FROM billing_settings WHERE key = $1
+`
+
+func (q *Queries) GetBillingSetting(ctx context.Context, key string) (string, error) {
+	row := q.db.QueryRow(ctx, getBillingSetting, key)
+	var value string
+	err := row.Scan(&value)
+	return value, err
+}
+
 const getPlanPrice = `-- name: GetPlanPrice :one
 SELECT id, plan_code, months, price_vnd, founding, sort, active FROM plan_prices WHERE id = $1
 `
@@ -323,6 +405,33 @@ func (q *Queries) GetPlanPrice(ctx context.Context, id string) (PlanPrice, error
 		&i.Founding,
 		&i.Sort,
 		&i.Active,
+	)
+	return i, err
+}
+
+const getSubscription = `-- name: GetSubscription :one
+SELECT id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, canceled_by, created_at FROM subscriptions WHERE id = $1
+`
+
+func (q *Queries) GetSubscription(ctx context.Context, id uuid.UUID) (Subscription, error) {
+	row := q.db.QueryRow(ctx, getSubscription, id)
+	var i Subscription
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PlanCode,
+		&i.Source,
+		&i.Campaign,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.OrderID,
+		&i.AmountVnd,
+		&i.PaymentRef,
+		&i.Reason,
+		&i.CreatedBy,
+		&i.CanceledAt,
+		&i.CanceledBy,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -347,7 +456,7 @@ INSERT INTO subscriptions (user_id, plan_code, source, campaign, starts_at, ends
   amount_vnd, payment_ref, reason, created_by, created_at)
 VALUES ($1, $2, $3, $6, $4, $5, $7, $8,
   $9, $10, $11, $12)
-RETURNING id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, created_at
+RETURNING id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, canceled_by, created_at
 `
 
 type InsertSubscriptionParams struct {
@@ -395,6 +504,7 @@ func (q *Queries) InsertSubscription(ctx context.Context, arg InsertSubscription
 		&i.Reason,
 		&i.CreatedBy,
 		&i.CanceledAt,
+		&i.CanceledBy,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -404,7 +514,7 @@ const insertTrialSubscription = `-- name: InsertTrialSubscription :one
 INSERT INTO subscriptions (user_id, plan_code, source, starts_at, ends_at, created_at)
 VALUES ($1, 'trial', 'trial', $2, $3, $2)
 ON CONFLICT (user_id) WHERE source = 'trial' DO NOTHING
-RETURNING id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, created_at
+RETURNING id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, canceled_by, created_at
 `
 
 type InsertTrialSubscriptionParams struct {
@@ -431,6 +541,7 @@ func (q *Queries) InsertTrialSubscription(ctx context.Context, arg InsertTrialSu
 		&i.Reason,
 		&i.CreatedBy,
 		&i.CanceledAt,
+		&i.CanceledBy,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -482,7 +593,7 @@ func (q *Queries) LatestPlanEnd(ctx context.Context, arg LatestPlanEndParams) (p
 
 const listFoundingCandidates = `-- name: ListFoundingCandidates :many
 SELECT u.id, u.email FROM users u
-WHERE u.disabled_at IS NULL
+WHERE u.disabled_at IS NULL AND u.created_at < $1::timestamptz
   AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = u.id AND s.campaign = 'founding')
 ORDER BY u.created_at
 `
@@ -492,9 +603,10 @@ type ListFoundingCandidatesRow struct {
 	Email string    `json:"email"`
 }
 
-// The founding grant (api grant-founding): every enabled account without one yet.
-func (q *Queries) ListFoundingCandidates(ctx context.Context) ([]ListFoundingCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listFoundingCandidates)
+// The founding grant (api grant-founding): every enabled account created before the cutoff
+// (stored by the first run) without one yet.
+func (q *Queries) ListFoundingCandidates(ctx context.Context, createdBefore pgtype.Timestamptz) ([]ListFoundingCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listFoundingCandidates, createdBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -720,7 +832,7 @@ func (q *Queries) ListUserOrders(ctx context.Context, userID uuid.UUID) ([]Payme
 }
 
 const listUserSubscriptions = `-- name: ListUserSubscriptions :many
-SELECT s.id, s.user_id, s.plan_code, s.source, s.campaign, s.starts_at, s.ends_at, s.order_id, s.amount_vnd, s.payment_ref, s.reason, s.created_by, s.canceled_at, s.created_at, p.rank, p.grace_days
+SELECT s.id, s.user_id, s.plan_code, s.source, s.campaign, s.starts_at, s.ends_at, s.order_id, s.amount_vnd, s.payment_ref, s.reason, s.created_by, s.canceled_at, s.canceled_by, s.created_at, p.rank, p.grace_days
 FROM subscriptions s JOIN plans p ON p.code = s.plan_code
 WHERE s.user_id = $1 AND s.canceled_at IS NULL
 ORDER BY s.starts_at, s.created_at
@@ -740,6 +852,7 @@ type ListUserSubscriptionsRow struct {
 	Reason     pgtype.Text        `json:"reason"`
 	CreatedBy  pgtype.UUID        `json:"created_by"`
 	CanceledAt pgtype.Timestamptz `json:"canceled_at"`
+	CanceledBy pgtype.UUID        `json:"canceled_by"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	Rank       int32              `json:"rank"`
 	GraceDays  int32              `json:"grace_days"`
@@ -769,6 +882,7 @@ func (q *Queries) ListUserSubscriptions(ctx context.Context, userID uuid.UUID) (
 			&i.Reason,
 			&i.CreatedBy,
 			&i.CanceledAt,
+			&i.CanceledBy,
 			&i.CreatedAt,
 			&i.Rank,
 			&i.GraceDays,
@@ -784,7 +898,7 @@ func (q *Queries) ListUserSubscriptions(ctx context.Context, userID uuid.UUID) (
 }
 
 const listUserSubscriptionsAll = `-- name: ListUserSubscriptionsAll :many
-SELECT id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, created_at FROM subscriptions WHERE user_id = $1 ORDER BY starts_at DESC, created_at DESC LIMIT 50
+SELECT id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, canceled_by, created_at FROM subscriptions WHERE user_id = $1 ORDER BY starts_at DESC, created_at DESC LIMIT 50
 `
 
 // Admin user detail: every block, newest first, canceled ones too.
@@ -811,6 +925,7 @@ func (q *Queries) ListUserSubscriptionsAll(ctx context.Context, userID uuid.UUID
 			&i.Reason,
 			&i.CreatedBy,
 			&i.CanceledAt,
+			&i.CanceledBy,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -850,19 +965,27 @@ func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, er
 }
 
 const lockUserForBilling = `-- name: LockUserForBilling :one
-SELECT id, role FROM users WHERE id = $1 FOR UPDATE
+SELECT id, role, disabled_at, terms_accepted_at FROM users WHERE id = $1 FOR UPDATE
 `
 
 type LockUserForBillingRow struct {
-	ID   uuid.UUID `json:"id"`
-	Role string    `json:"role"`
+	ID              uuid.UUID          `json:"id"`
+	Role            string             `json:"role"`
+	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
+	TermsAcceptedAt pgtype.Timestamptz `json:"terms_accepted_at"`
 }
 
-// Serialises the plan writes of one user (grant, mark paid) inside a transaction.
+// Serialises the plan writes of one user (grant, mark paid, new order) inside a transaction,
+// and reads what the payment rules check (disabled, terms consent).
 func (q *Queries) LockUserForBilling(ctx context.Context, id uuid.UUID) (LockUserForBillingRow, error) {
 	row := q.db.QueryRow(ctx, lockUserForBilling, id)
 	var i LockUserForBillingRow
-	err := row.Scan(&i.ID, &i.Role)
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.DisabledAt,
+		&i.TermsAcceptedAt,
+	)
 	return i, err
 }
 
@@ -959,10 +1082,11 @@ SELECT
        AND n.source IN ('manual_payment', 'payment') AND n.canceled_at IS NULL
        AND n.starts_at >= s.ends_at - interval '7 days' AND n.starts_at < s.ends_at + interval '14 days'))::bigint AS renewed,
   (SELECT count(DISTINCT user_id) FROM app_events, w WHERE name = 'quota_exceeded' AND created_at > w.now - interval '7 days')::bigint AS paywall_users_7d,
-  (SELECT count(*) FROM app_events, w WHERE name = 'paywall_shown' AND created_at > w.now - interval '30 days')::bigint AS paywall_shown_30d,
-  (SELECT count(*) FROM app_events, w WHERE name = 'upgrade_clicked' AND created_at > w.now - interval '30 days')::bigint AS upgrade_clicked_30d,
-  (SELECT count(*) FROM payment_orders, w WHERE created_at > w.now - interval '30 days')::bigint AS orders_created_30d,
-  (SELECT count(*) FROM payment_orders, w WHERE status = 'paid' AND paid_at > w.now - interval '30 days')::bigint AS orders_paid_30d,
+  -- Funnel: distinct users (a learner who sees the paywall five times is one).
+  (SELECT count(DISTINCT user_id) FROM app_events, w WHERE name = 'paywall_shown' AND created_at > w.now - interval '30 days')::bigint AS paywall_shown_30d,
+  (SELECT count(DISTINCT user_id) FROM app_events, w WHERE name = 'upgrade_clicked' AND created_at > w.now - interval '30 days')::bigint AS upgrade_clicked_30d,
+  (SELECT count(DISTINCT user_id) FROM payment_orders, w WHERE created_at > w.now - interval '30 days')::bigint AS orders_created_30d,
+  (SELECT count(DISTINCT user_id) FROM payment_orders, w WHERE status = 'paid' AND paid_at > w.now - interval '30 days')::bigint AS orders_paid_30d,
   (SELECT count(*) FROM payment_orders, w WHERE status = 'pending' AND expires_at > w.now)::bigint AS orders_pending
 `
 
@@ -1128,6 +1252,63 @@ func (q *Queries) ResetUsage(ctx context.Context, arg ResetUsageParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const revokeSubscription = `-- name: RevokeSubscription :one
+UPDATE subscriptions SET canceled_at = $2::timestamptz, canceled_by = $3
+WHERE id = $1 AND canceled_at IS NULL
+RETURNING id, user_id, plan_code, source, campaign, starts_at, ends_at, order_id, amount_vnd, payment_ref, reason, created_by, canceled_at, canceled_by, created_at
+`
+
+type RevokeSubscriptionParams struct {
+	ID         uuid.UUID          `json:"id"`
+	Now        pgtype.Timestamptz `json:"now"`
+	CanceledBy pgtype.UUID        `json:"canceled_by"`
+}
+
+// Owner revoke: effective at once (the resolver skips canceled blocks; no grace).
+func (q *Queries) RevokeSubscription(ctx context.Context, arg RevokeSubscriptionParams) (Subscription, error) {
+	row := q.db.QueryRow(ctx, revokeSubscription, arg.ID, arg.Now, arg.CanceledBy)
+	var i Subscription
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.PlanCode,
+		&i.Source,
+		&i.Campaign,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.OrderID,
+		&i.AmountVnd,
+		&i.PaymentRef,
+		&i.Reason,
+		&i.CreatedBy,
+		&i.CanceledAt,
+		&i.CanceledBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const setBillingSettingOnce = `-- name: SetBillingSettingOnce :one
+WITH ins AS (
+  INSERT INTO billing_settings (key, value) VALUES ($1, $2)
+  ON CONFLICT (key) DO NOTHING RETURNING value
+)
+SELECT value FROM ins UNION ALL SELECT value FROM billing_settings WHERE key = $1 LIMIT 1
+`
+
+type SetBillingSettingOnceParams struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// Stores a setting the first time only; returns the stored value either way.
+func (q *Queries) SetBillingSettingOnce(ctx context.Context, arg SetBillingSettingOnceParams) (string, error) {
+	row := q.db.QueryRow(ctx, setBillingSettingOnce, arg.Key, arg.Value)
+	var value string
+	err := row.Scan(&value)
+	return value, err
+}
+
 const updatePlanPrice = `-- name: UpdatePlanPrice :execrows
 UPDATE plan_prices SET price_vnd = $2, active = $3 WHERE id = $1
 `
@@ -1259,9 +1440,10 @@ func (q *Queries) UsageDaily(ctx context.Context, createdAt pgtype.Timestamptz) 
 }
 
 const useMockSession = `-- name: UseMockSession :one
-UPDATE mock_test_sessions SET uses = uses + 1
-WHERE id = $1 AND user_id = $2 AND uses < max_uses AND expires_at > $3::timestamptz
-RETURNING id
+UPDATE mock_test_sessions ms SET uses = ms.uses + 1
+WHERE ms.id = $1 AND ms.user_id = $2 AND ms.uses < ms.max_uses AND ms.expires_at > $3::timestamptz
+  AND EXISTS (SELECT 1 FROM users u WHERE u.id = ms.user_id AND u.disabled_at IS NULL)
+RETURNING ms.id
 `
 
 type UseMockSessionParams struct {
@@ -1277,4 +1459,28 @@ func (q *Queries) UseMockSession(ctx context.Context, arg UseMockSessionParams) 
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const userDisabledAt = `-- name: UserDisabledAt :one
+SELECT disabled_at FROM users WHERE id = $1
+`
+
+// Read inside the Reserve transaction: a disabled account gets no AI calls, even with an
+// access token that has not expired yet.
+func (q *Queries) UserDisabledAt(ctx context.Context, id uuid.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, userDisabledAt, id)
+	var disabled_at pgtype.Timestamptz
+	err := row.Scan(&disabled_at)
+	return disabled_at, err
+}
+
+const userTermsAcceptedAt = `-- name: UserTermsAcceptedAt :one
+SELECT terms_accepted_at FROM users WHERE id = $1
+`
+
+func (q *Queries) UserTermsAcceptedAt(ctx context.Context, id uuid.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, userTermsAcceptedAt, id)
+	var terms_accepted_at pgtype.Timestamptz
+	err := row.Scan(&terms_accepted_at)
+	return terms_accepted_at, err
 }

@@ -57,7 +57,7 @@ func newBillingAPIEnv(t *testing.T, bank service.BankConfig) *adminEnv {
 	return env
 }
 
-var testBank = service.BankConfig{BIN: "970422", AccountNo: "0123456789", AccountName: "NGUYEN VAN A"}
+var testBank = service.BankConfig{BIN: "970436", AccountNo: "0123456789", AccountName: "NGUYEN VAN A", BankName: "Vietcombank"}
 
 func TestDBEntitlementsTrialAndDTO(t *testing.T) {
 	env := newBillingAPIEnv(t, service.BankConfig{})
@@ -199,14 +199,28 @@ func TestDBBillingAdminAPI(t *testing.T) {
 	env.expect(env.do(http.MethodPost, "/api/admin/users/"+learnerID.String()+"/usage/reset", admin, `{"metric":"speech_scoring"}`), http.StatusOK, "reset")
 	env.expect(env.do(http.MethodPost, "/api/admin/users/"+learnerID.String()+"/usage/reset", admin, `{"metric":"nope"}`), http.StatusBadRequest, "reset bad metric")
 
-	// Orders: learner creates (VietQR data), owner marks paid twice (idempotent), admin can
+	// Orders: no order before the terms are accepted (403 terms_required); accept-terms then
+	// create (VietQR data); owner marks paid (reference + exact amount), idempotent; admin can
 	// read but not mark paid.
+	r = env.do(http.MethodPost, "/api/billing/orders", learner, `{"priceId":"premium_1m"}`)
+	if r.code != http.StatusForbidden || r.errCode() != "terms_required" {
+		t.Fatalf("order without terms: %d %s", r.code, r.body)
+	}
+	r = env.do(http.MethodGet, "/api/billing/plans", learner, "")
+	if !strings.Contains(r.body, `"termsAccepted":false`) || !strings.Contains(r.body, `"termsVersion":"`+service.TermsVersion+`"`) {
+		t.Fatalf("plans terms fields: %s", r.body)
+	}
+	env.expect(env.do(http.MethodPost, "/api/me/accept-terms", learner, `{"version":"old"}`), http.StatusBadRequest, "old terms version")
+	env.expect(env.do(http.MethodPost, "/api/me/accept-terms", learner, `{"version":"`+service.TermsVersion+`"}`), http.StatusOK, "accept terms")
+	if n := env.audits("terms.accept", learnerID.String(), &learnerID); n != 1 {
+		t.Fatalf("terms.accept audits = %d", n)
+	}
 	r = env.do(http.MethodPost, "/api/billing/orders", learner, `{"priceId":"premium_1m"}`)
 	env.expect(r, http.StatusCreated, "create order")
 	var co createdOrderJSON
 	_ = json.Unmarshal([]byte(r.body), &co)
-	if co.Order.VietQR == nil || co.Order.VietQR.Amount != 149000 || co.Order.VietQR.Content != co.Order.Code ||
-		!strings.HasPrefix(co.Order.VietQR.ImageURL, "https://img.vietqr.io/image/970422-0123456789-compact2.png?") {
+	if co.Order.VietQR == nil || co.Order.VietQR.Amount != 149000 || co.Order.VietQR.Content != co.Order.Code || co.Order.VietQR.BankName != "Vietcombank" ||
+		!strings.HasPrefix(co.Order.VietQR.ImageURL, "https://img.vietqr.io/image/970436-0123456789-compact2.png?") {
 		t.Fatalf("order = %s", r.body)
 	}
 	env.expect(env.do(http.MethodPost, "/api/billing/orders", learner, `{"priceId":"founding_1m"}`), http.StatusBadRequest, "founding price without grant")
@@ -217,18 +231,60 @@ func TestDBBillingAdminAPI(t *testing.T) {
 	}
 	env.expect(env.do(http.MethodGet, "/api/admin/orders?status=bogus", admin, ""), http.StatusBadRequest, "bad status")
 	mark := "/api/admin/orders/" + co.Order.ID.String() + "/mark-paid"
-	env.expect(env.do(http.MethodPost, mark, admin, `{"paymentRef":"FT1"}`), http.StatusForbidden, "admin marks paid")
-	r = env.do(http.MethodPost, mark, owner, `{"paymentRef":"FT1","reason":"VCB 10:02"}`)
+	env.expect(env.do(http.MethodPost, mark, admin, `{"paymentRef":"FT1","amountVnd":149000}`), http.StatusForbidden, "admin marks paid")
+	// (d) no reference / wrong amount: 409 mismatch, audited, order unchanged.
+	for _, body := range []string{`{"amountVnd":149000}`, `{"paymentRef":"FT1","amountVnd":140000}`} {
+		r = env.do(http.MethodPost, mark, owner, body)
+		if r.code != http.StatusConflict || r.errCode() != "mismatch" {
+			t.Fatalf("mismatch %s: %d %s", body, r.code, r.body)
+		}
+	}
+	if n := env.audits("order.mismatch", co.Order.ID.String(), nil); n != 2 {
+		t.Fatalf("order.mismatch audits = %d", n)
+	}
+	r = env.do(http.MethodPost, mark, owner, `{"paymentRef":"FT1","amountVnd":149000,"reason":"VCB 10:02"}`)
 	env.expect(r, http.StatusOK, "owner marks paid")
 	if !strings.Contains(r.body, `"alreadyPaid":false`) || !strings.Contains(r.body, `"status":"paid"`) {
 		t.Fatalf("mark paid: %s", r.body)
 	}
-	r = env.do(http.MethodPost, mark, owner, `{"paymentRef":"FT1"}`)
+	r = env.do(http.MethodPost, mark, owner, `{"paymentRef":"FT1","amountVnd":149000}`)
 	if r.code != http.StatusOK || !strings.Contains(r.body, `"alreadyPaid":true`) {
 		t.Fatalf("mark paid again: %d %s", r.code, r.body)
 	}
 	if n := env.audits("order.paid", co.Order.ID.String(), nil); n != 1 {
 		t.Fatalf("order.paid audits = %d", n)
+	}
+	// (d) a canceled order cannot be marked paid (record a grant with the amount instead).
+	r = env.do(http.MethodPost, "/api/billing/orders", learner, `{"priceId":"premium_3m"}`)
+	env.expect(r, http.StatusCreated, "second order")
+	var co2 createdOrderJSON
+	_ = json.Unmarshal([]byte(r.body), &co2)
+	env.expect(env.do(http.MethodPost, "/api/admin/orders/"+co2.Order.ID.String()+"/cancel", owner, `{"reason":"duplicate"}`), http.StatusOK, "cancel")
+	r = env.do(http.MethodPost, "/api/admin/orders/"+co2.Order.ID.String()+"/mark-paid", owner, `{"paymentRef":"FT2","amountVnd":379000}`)
+	if r.code != http.StatusConflict || r.errCode() != "order_closed" {
+		t.Fatalf("mark a canceled order paid: %d %s", r.code, r.body)
+	}
+	// (c) a grant with an amount is a payment: owner only.
+	env.expect(env.do(http.MethodPost, path, admin, `{"days":30,"reason":"transfer","amountVnd":379000,"paymentRef":"FT2"}`), http.StatusForbidden, "admin records money")
+	r = env.do(http.MethodPost, path, owner, `{"days":90,"reason":"late transfer for SPK order","amountVnd":379000,"paymentRef":"FT2"}`)
+	env.expect(r, http.StatusCreated, "owner records money")
+	if !strings.Contains(r.body, `"source":"manual_payment"`) {
+		t.Fatalf("paid grant: %s", r.body)
+	}
+	// (e) revoke a block: owner only, at once, audited.
+	var sub subscriptionJSON
+	_ = json.Unmarshal([]byte(r.body), &sub)
+	rev := "/api/admin/users/" + learnerID.String() + "/subscriptions/" + sub.ID.String() + "/revoke"
+	env.expect(env.do(http.MethodPost, rev, admin, `{"reason":"refund"}`), http.StatusForbidden, "admin revokes")
+	env.expect(env.do(http.MethodPost, rev, owner, `{}`), http.StatusBadRequest, "revoke without reason")
+	env.expect(env.do(http.MethodPost, rev, owner, `{"reason":"refund 7 days"}`), http.StatusOK, "owner revokes")
+	env.expect(env.do(http.MethodPost, rev, owner, `{"reason":"again"}`), http.StatusNotFound, "revoke twice")
+	if n := env.audits("subscription.revoke", learnerID.String(), nil); n != 1 {
+		t.Fatalf("subscription.revoke audits = %d", n)
+	}
+	r = env.do(http.MethodGet, "/api/admin/users/"+learnerID.String()+"/billing", owner, "")
+	if !strings.Contains(r.body, `"canceledAt":"`) {
+		t.Fatalf("revoked block not shown: %s", r.body)
 	}
 	// Overview and usage for admins; not for learners.
 	r = env.do(http.MethodGet, "/api/admin/overview", admin, "")

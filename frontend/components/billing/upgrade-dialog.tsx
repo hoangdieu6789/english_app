@@ -7,10 +7,10 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QUOTA_EVENT } from "@/lib/http";
-import { isQuotaBody, opensPaywall, type QuotaBody } from "@/lib/billing";
-import { sendEvent } from "@/lib/billing-api";
+import { isQuotaBody, opensPaywall, planCopyParams, type QuotaBody } from "@/lib/billing";
+import { billingPlansQuery, sendEvent } from "@/lib/billing-api";
 import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
 import type { MessageKey } from "@/lib/i18n/languages";
@@ -21,6 +21,8 @@ export function UpgradeDialog() {
   const qc = useQueryClient();
   const ref = useRef<HTMLDialogElement>(null);
   const [quota, setQuota] = useState<QuotaBody | null>(null);
+  // The numbers in the copy come from the live plan limits (loaded when the dialog opens).
+  const plans = useQuery({ ...billingPlansQuery, enabled: quota != null });
 
   useEffect(() => {
     const onQuota = (e: Event) => {
@@ -61,7 +63,7 @@ export function UpgradeDialog() {
           </div>
           <p style={{ margin: 0, fontSize: "var(--text-base)", lineHeight: 1.6 }}>{quota.message}</p>
           <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", lineHeight: 1.6 }}>
-            {t(premium ? "paywall.premiumNote" : "paywall.body")}
+            {premium || !quota.upgrade ? t("paywall.premiumNote") : plans.data ? t("paywall.body", planCopyParams(plans.data.limits)) : t("paywall.bodyShort")}
           </p>
           {when && <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("paywall.resets", { when })}</p>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end" }}>

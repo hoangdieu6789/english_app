@@ -62,8 +62,54 @@ SELECT min(created_at)::timestamptz AS granted_at FROM subscriptions
 WHERE user_id = $1 AND campaign = 'founding' AND canceled_at IS NULL;
 
 -- name: LockUserForBilling :one
--- Serialises the plan writes of one user (grant, mark paid) inside a transaction.
-SELECT id, role FROM users WHERE id = $1 FOR UPDATE;
+-- Serialises the plan writes of one user (grant, mark paid, new order) inside a transaction,
+-- and reads what the payment rules check (disabled, terms consent).
+SELECT id, role, disabled_at, terms_accepted_at FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: UserDisabledAt :one
+-- Read inside the Reserve transaction: a disabled account gets no AI calls, even with an
+-- access token that has not expired yet.
+SELECT disabled_at FROM users WHERE id = $1;
+
+-- name: UserTermsAcceptedAt :one
+SELECT terms_accepted_at FROM users WHERE id = $1;
+
+-- name: AcceptTerms :execrows
+UPDATE users SET terms_accepted_at = sqlc.arg(now)::timestamptz, terms_version = sqlc.arg(version)::text
+WHERE id = $1 AND disabled_at IS NULL;
+
+-- name: RevokeSubscription :one
+-- Owner revoke: effective at once (the resolver skips canceled blocks; no grace).
+UPDATE subscriptions SET canceled_at = sqlc.arg(now)::timestamptz, canceled_by = sqlc.narg(canceled_by)
+WHERE id = $1 AND canceled_at IS NULL
+RETURNING *;
+
+-- name: GetSubscription :one
+SELECT * FROM subscriptions WHERE id = $1;
+
+-- name: GetBillingSetting :one
+SELECT value FROM billing_settings WHERE key = $1;
+
+-- name: SetBillingSettingOnce :one
+-- Stores a setting the first time only; returns the stored value either way.
+WITH ins AS (
+  INSERT INTO billing_settings (key, value) VALUES ($1, $2)
+  ON CONFLICT (key) DO NOTHING RETURNING value
+)
+SELECT value FROM ins UNION ALL SELECT value FROM billing_settings WHERE key = $1 LIMIT 1;
+
+-- name: CountFoundingGrants :one
+SELECT count(*) FROM subscriptions WHERE campaign = 'founding';
+
+-- name: CountRecentUserEvents :one
+-- POST /api/events rate limit.
+SELECT count(*) FROM app_events WHERE user_id = $1 AND created_at > sqlc.arg(since)::timestamptz;
+
+-- name: DeleteOldAppEvents :execrows
+DELETE FROM app_events WHERE created_at < $1;
+
+-- name: DeleteOldMockSessions :execrows
+DELETE FROM mock_test_sessions WHERE expires_at < $1;
 
 -- name: ReserveUsage :one
 -- The atomic check-and-increment: one statement, so of N parallel requests at limit-1 only
@@ -107,9 +153,10 @@ INSERT INTO mock_test_sessions (user_id, max_uses, expires_at) VALUES ($1, $2, $
 -- name: UseMockSession :one
 -- One answer or follow-up of a running mock test; no row = unknown, not the user's, expired
 -- or used up (the call is then metered normally).
-UPDATE mock_test_sessions SET uses = uses + 1
-WHERE id = $1 AND user_id = $2 AND uses < max_uses AND expires_at > sqlc.arg(now)::timestamptz
-RETURNING id;
+UPDATE mock_test_sessions ms SET uses = ms.uses + 1
+WHERE ms.id = $1 AND ms.user_id = $2 AND ms.uses < ms.max_uses AND ms.expires_at > sqlc.arg(now)::timestamptz
+  AND EXISTS (SELECT 1 FROM users u WHERE u.id = ms.user_id AND u.disabled_at IS NULL)
+RETURNING ms.id;
 
 -- name: ReleaseMockSession :exec
 UPDATE mock_test_sessions SET uses = uses - 1 WHERE id = $1 AND user_id = $2 AND uses > 0;
@@ -159,9 +206,10 @@ WHERE (sqlc.narg(status)::text IS NULL OR o.status = sqlc.narg(status)::text)
        OR u.email ILIKE '%' || sqlc.narg(q)::text || '%' ESCAPE '\');
 
 -- name: ListFoundingCandidates :many
--- The founding grant (api grant-founding): every enabled account without one yet.
+-- The founding grant (api grant-founding): every enabled account created before the cutoff
+-- (stored by the first run) without one yet.
 SELECT u.id, u.email FROM users u
-WHERE u.disabled_at IS NULL
+WHERE u.disabled_at IS NULL AND u.created_at < sqlc.arg(created_before)::timestamptz
   AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = u.id AND s.campaign = 'founding')
 ORDER BY u.created_at;
 
@@ -238,8 +286,9 @@ SELECT
        AND n.source IN ('manual_payment', 'payment') AND n.canceled_at IS NULL
        AND n.starts_at >= s.ends_at - interval '7 days' AND n.starts_at < s.ends_at + interval '14 days'))::bigint AS renewed,
   (SELECT count(DISTINCT user_id) FROM app_events, w WHERE name = 'quota_exceeded' AND created_at > w.now - interval '7 days')::bigint AS paywall_users_7d,
-  (SELECT count(*) FROM app_events, w WHERE name = 'paywall_shown' AND created_at > w.now - interval '30 days')::bigint AS paywall_shown_30d,
-  (SELECT count(*) FROM app_events, w WHERE name = 'upgrade_clicked' AND created_at > w.now - interval '30 days')::bigint AS upgrade_clicked_30d,
-  (SELECT count(*) FROM payment_orders, w WHERE created_at > w.now - interval '30 days')::bigint AS orders_created_30d,
-  (SELECT count(*) FROM payment_orders, w WHERE status = 'paid' AND paid_at > w.now - interval '30 days')::bigint AS orders_paid_30d,
+  -- Funnel: distinct users (a learner who sees the paywall five times is one).
+  (SELECT count(DISTINCT user_id) FROM app_events, w WHERE name = 'paywall_shown' AND created_at > w.now - interval '30 days')::bigint AS paywall_shown_30d,
+  (SELECT count(DISTINCT user_id) FROM app_events, w WHERE name = 'upgrade_clicked' AND created_at > w.now - interval '30 days')::bigint AS upgrade_clicked_30d,
+  (SELECT count(DISTINCT user_id) FROM payment_orders, w WHERE created_at > w.now - interval '30 days')::bigint AS orders_created_30d,
+  (SELECT count(DISTINCT user_id) FROM payment_orders, w WHERE status = 'paid' AND paid_at > w.now - interval '30 days')::bigint AS orders_paid_30d,
   (SELECT count(*) FROM payment_orders, w WHERE status = 'pending' AND expires_at > w.now)::bigint AS orders_pending;

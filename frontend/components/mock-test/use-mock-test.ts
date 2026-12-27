@@ -109,6 +109,13 @@ export function useMockTest() {
   const sending = answers.some((a) => isBusy(a, "sending"));
   useLeaveGuard(stage === "test" || sending, t("mock.leaveConfirm"));
 
+  // The mock-test id stops covering calls once the report shows and the last answer is in,
+  // and when the learner leaves the page (SUB-001 P2 review b).
+  useEffect(() => {
+    if (stage === "report" && !sending) setMockTestId(null);
+  }, [stage, sending]);
+  useEffect(() => () => setMockTestId(null), []);
+
   function goTo(i: number) {
     const token = ++tokenRef.current;
     clearPrep();

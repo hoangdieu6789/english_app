@@ -81,6 +81,7 @@ CREATE TABLE subscriptions (
   reason      TEXT NULL CHECK (char_length(reason) <= 500),
   created_by  UUID NULL REFERENCES users(id) ON DELETE SET NULL, -- NULL = system / CLI
   canceled_at TIMESTAMPTZ NULL,           -- refund / admin revoke: immediate, no grace
+  canceled_by UUID NULL REFERENCES users(id) ON DELETE SET NULL,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (ends_at > starts_at)
 );
@@ -94,7 +95,9 @@ CREATE UNIQUE INDEX uq_subscriptions_trial ON subscriptions(user_id) WHERE sourc
 -- so parallel requests and several API replicas can never pass the limit.
 CREATE TABLE usage_counters (
   user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  metric       TEXT NOT NULL,
+  -- ai_total: the AI_DAILY_LIMIT_PER_USER kill switch (every AI metric of a day together).
+  metric       TEXT NOT NULL CHECK (metric IN ('speech_scoring', 'ielts_grading', 'mock_tests',
+                                             'ai_feedback', 'ai_lessons', 'tts_clips', 'ai_total')),
   period       TEXT NOT NULL CHECK (period IN ('day', 'month', 'total')),
   period_start DATE NOT NULL,          -- UTC day, first day of the UTC month, or block start
   used         INT  NOT NULL DEFAULT 0 CHECK (used >= 0),
@@ -127,6 +130,9 @@ CREATE TABLE app_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_app_events_name ON app_events(name, created_at DESC);
+-- POST /api/events rate limit (per user per minute) and retention (90 days).
+CREATE INDEX idx_app_events_user ON app_events(user_id, created_at DESC);
+CREATE INDEX idx_app_events_created ON app_events(created_at);
 
 -- A mock test reserves one mock_tests unit when it starts; its answers and follow-ups then
 -- do not count against speech_scoring / ielts_grading / ai_feedback (up to max_uses calls,
@@ -140,6 +146,15 @@ CREATE TABLE mock_test_sessions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_mock_sessions_user ON mock_test_sessions(user_id, created_at DESC);
+CREATE INDEX idx_mock_sessions_expires ON mock_test_sessions(expires_at);
+
+-- Small settings of the billing code, e.g. founding_cutoff: the sign-up time limit of the
+-- founding grant, stored by its first run (api grant-founding).
+CREATE TABLE billing_settings (
+  key        TEXT PRIMARY KEY CHECK (key ~ '^[a-z_]{1,40}$'),
+  value      TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Seed: Free, the 7-day reverse trial (never sold) and Premium with 3 days of grace.
 INSERT INTO plans (code, name_vi, name_en, rank, sold, grace_days) VALUES

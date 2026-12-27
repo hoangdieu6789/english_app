@@ -6,14 +6,15 @@
 // the bank, account, exact amount and reference. With BANK_* not configured on the server the
 // page says payment is not available yet.
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
-import { formatVnd, heroPrice, METRICS, monthsLabel, openOrder, perDay, savePct, type BillingPlans, type Order, type PlanLimit } from "@/lib/billing";
-import { billingPlansQuery, createOrder, sendEvent } from "@/lib/billing-api";
+import { formatVnd, heroPrice, METRICS, monthsLabel, openOrder, perDay, planCopyParams, savePct, type BillingPlans, type Order, type PlanLimit } from "@/lib/billing";
+import { acceptTerms, billingPlansQuery, createOrder, sendEvent } from "@/lib/billing-api";
 import { queryKeys } from "@/lib/query-keys";
 import { queryView } from "@/lib/query-state";
 import { useI18n } from "@/lib/i18n";
@@ -59,7 +60,7 @@ function PayBox({ order }: { order: Order }) {
   if (!qr) return null;
   const amount = formatVnd(qr.amount, locale);
   const rows: { label: string; value: string; copy?: string }[] = [
-    { label: t("upgrade.pay.bank"), value: qr.bankBin },
+    { label: t("upgrade.pay.bank"), value: qr.bankName ? `${qr.bankName} (${qr.bankBin})` : qr.bankBin },
     { label: t("upgrade.pay.account"), value: qr.accountNo, copy: qr.accountNo },
     { label: t("upgrade.pay.name"), value: qr.accountName },
     { label: t("upgrade.pay.amount"), value: amount, copy: String(qr.amount) },
@@ -108,8 +109,17 @@ function Prices({ data }: { data: BillingPlans }) {
   const qc = useQueryClient();
   const open = openOrder(data.orders);
   const [chosen, setChosen] = useState<string | null>(open?.priceId ?? null);
+  // Consent before the first payment (SUB-001 P2 review): accounts made before the terms
+  // existed tick the box once; the order call accepts the terms first.
+  const [consent, setConsent] = useState(false);
+  const [consentErr, setConsentErr] = useState(false);
+  const consentRef = useRef<HTMLInputElement>(null);
+  const needTerms = !data.termsAccepted;
   const order = useMutation({
-    mutationFn: createOrder,
+    mutationFn: async (priceId: string) => {
+      if (needTerms) await acceptTerms(data.termsVersion);
+      return createOrder(priceId);
+    },
     onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.billingPlans() }),
   });
   const hero = heroPrice(data.prices);
@@ -151,6 +161,11 @@ function Prices({ data }: { data: BillingPlans }) {
                   disabled={!data.paymentsEnabled || order.isPending}
                   aria-pressed={chosen === p.id}
                   onClick={() => {
+                    if (needTerms && !consent) {
+                      setConsentErr(true);
+                      consentRef.current?.focus();
+                      return;
+                    }
                     setChosen(p.id);
                     sendEvent("upgrade_clicked", { from: "upgrade_page", priceId: p.id });
                     order.mutate(p.id);
@@ -162,6 +177,39 @@ function Prices({ data }: { data: BillingPlans }) {
             );
           })}
         </div>
+        {needTerms && data.paymentsEnabled && (
+          <div className="pay-consent">
+            <label className="auth-check">
+              <input
+                ref={consentRef}
+                type="checkbox"
+                checked={consent}
+                aria-invalid={consentErr && !consent ? true : undefined}
+                aria-describedby="pay-consent-links pay-consent-err"
+                onChange={(e) => {
+                  setConsent(e.target.checked);
+                  setConsentErr(false);
+                }}
+              />
+              <span>{t("upgrade.consent")}</span>
+            </label>
+            <span id="pay-consent-links" className="auth-check-links">
+              <span>{t("auth.consent.read")}</span>{" "}
+              <Link href="/terms" target="_blank" rel="noopener" className="auth-check-link">
+                {t("auth.consent.terms")}
+                <span className="ds-sr-only"> {t("auth.consent.newTab")}</span>
+              </Link>
+              <span aria-hidden> · </span>
+              <Link href="/privacy" target="_blank" rel="noopener" className="auth-check-link">
+                {t("auth.consent.privacy")}
+                <span className="ds-sr-only"> {t("auth.consent.newTab")}</span>
+              </Link>
+            </span>
+            <span id="pay-consent-err" role={consentErr && !consent ? "alert" : undefined} style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
+              {consentErr && !consent ? t("upgrade.consentNeeded") : ""}
+            </span>
+          </div>
+        )}
         {order.isError && (
           <p role="alert" style={{ margin: 0, color: "var(--ds-danger)", fontSize: "var(--text-sm)" }}>
             {order.error.message || t("upgrade.orderErr")}
@@ -201,7 +249,7 @@ export default function UpgradePage() {
               <div style={{ fontWeight: 700 }}>
                 {e.endsAt ? t("upgrade.currentUntil", { plan, date: new Date(e.inGrace && e.graceEndsAt ? e.graceEndsAt : e.endsAt).toLocaleDateString(locale) }) : t("upgrade.current", { plan })}
               </div>
-              {e.plan === "trial" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("upgrade.trialNote")}</div>}
+              {e.plan === "trial" && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("upgrade.trialNote", planCopyParams(d.limits))}</div>}
             </div>
             <Prices data={d} />
             <section className="ds-card ds-section" aria-labelledby="compare-title">

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"englishapp/backend/internal/domain"
+	"englishapp/backend/internal/rbac"
 	"englishapp/backend/internal/repository"
 	"englishapp/backend/internal/repository/sqlcgen"
 )
@@ -24,11 +26,14 @@ import (
 
 // Audit actions of P2.
 const (
-	AuditSubscriptionGrant = "subscription.grant"
-	AuditUsageReset        = "usage.reset"
-	AuditPlansUpdate       = "plans.update"
-	AuditOrderPaid         = "order.paid"
-	AuditOrderCancel       = "order.cancel"
+	AuditSubscriptionGrant  = "subscription.grant"
+	AuditSubscriptionRevoke = "subscription.revoke"
+	AuditUsageReset         = "usage.reset"
+	AuditPlansUpdate        = "plans.update"
+	AuditOrderPaid          = "order.paid"
+	AuditOrderMismatch      = "order.mismatch"
+	AuditOrderCancel        = "order.cancel"
+	AuditTermsAccept        = "terms.accept"
 )
 
 // Errors of the billing service (handlers map them to answers).
@@ -39,6 +44,15 @@ var (
 	ErrTooManyOrders    = errors.New("too many open orders")
 	ErrOrderNotFound    = errors.New("order not found")
 	ErrOrderState       = errors.New("order cannot change in this state")
+	// ErrOrderClosed: a canceled or expired order is never marked paid; the owner records the
+	// transfer as a grant with the amount instead.
+	ErrOrderClosed = errors.New("the order is canceled or expired: record the payment as a grant with the amount")
+	// ErrOrderMismatch: mark paid without the bank reference or with another amount.
+	ErrOrderMismatch = errors.New("payment reference missing or amount differs from the order")
+	// ErrSubscriptionNotFound: no such block (or it is already revoked).
+	ErrSubscriptionNotFound = errors.New("subscription not found")
+	// ErrFoundingDone: the founding grant already ran (use --again to run it once more).
+	ErrFoundingDone = errors.New("the founding grant already ran; use --again to grant the accounts it missed")
 )
 
 const (
@@ -55,14 +69,37 @@ const (
 )
 
 // BankConfig is the account of the VietQR transfer page (env BANK_BIN, BANK_ACCOUNT_NO,
-// BANK_ACCOUNT_NAME). Any empty = the payment feature is off.
+// BANK_ACCOUNT_NAME, BANK_NAME). Any of the first three empty or invalid = payments off.
 type BankConfig struct {
 	BIN, AccountNo, AccountName string
+	BankName                    string // shown on /upgrade (e.g. "Vietcombank"); optional
 }
 
-// Enabled reports whether all three are set.
-func (b BankConfig) Enabled() bool {
-	return b.BIN != "" && b.AccountNo != "" && b.AccountName != ""
+// Enabled reports whether the account is set and valid.
+func (b BankConfig) Enabled() bool { return b.Validate() == nil }
+
+var (
+	reBankBIN  = regexp.MustCompile(`^[0-9]{6}$`)
+	reBankAcc  = regexp.MustCompile(`^[0-9]{4,19}$`)
+	reBankName = regexp.MustCompile(`^[A-Z][A-Z .]{1,49}$`)
+)
+
+// Validate checks the account: BIN 6 digits (NAPAS), account number digits only, account
+// name ASCII upper case (as banks print it, no diacritics), bank name ≤ 60 characters.
+func (b BankConfig) Validate() error {
+	switch {
+	case b.BIN == "" && b.AccountNo == "" && b.AccountName == "":
+		return errors.New("not configured")
+	case !reBankBIN.MatchString(b.BIN):
+		return errors.New("BANK_BIN must be the 6-digit NAPAS code")
+	case !reBankAcc.MatchString(b.AccountNo):
+		return errors.New("BANK_ACCOUNT_NO must be 4-19 digits")
+	case !reBankName.MatchString(b.AccountName):
+		return errors.New("BANK_ACCOUNT_NAME must be ASCII upper case letters and spaces (no diacritics)")
+	case len(b.BankName) > 60:
+		return errors.New("BANK_NAME is too long")
+	}
+	return nil
 }
 
 // Costs are the provider prices of the cost estimate, in VND (config COST_*; defaults from
@@ -201,6 +238,15 @@ func (s *BillingService) Grant(ctx context.Context, actor *Actor, userID uuid.UU
 	}
 	var out sqlcgen.Subscription
 	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		// Granting days needs admin.users.grant; recording money (amount > 0) is a payment
+		// and needs admin.billing.write (owner) like marking an order paid.
+		perms := []rbac.Permission{rbac.UsersGrant}
+		if in.AmountVND != nil && *in.AmountVND > 0 {
+			perms = append(perms, rbac.BillingWrite)
+		}
+		if err := recheckActor(ctx, tx, actor, perms...); err != nil {
+			return err
+		}
 		target, err := tx.LockUserForBilling(ctx, userID)
 		if err != nil {
 			if repository.IsNoRows(err) {
@@ -259,6 +305,32 @@ func actorIP(a *Actor) string {
 	return a.IP
 }
 
+// recheckActor re-reads the acting staff member FOR SHARE inside the transaction (P1 rule)
+// and checks every permission with the role found there: a demoted or disabled admin gets
+// ErrOutranked even with a request already past the route middleware. nil actor = the CLI.
+func recheckActor(ctx context.Context, tx *repository.Billing, a *Actor, perms ...rbac.Permission) error {
+	if a == nil {
+		return nil
+	}
+	row, err := tx.AdminLockActor(ctx, a.ID)
+	if repository.IsNoRows(err) {
+		return ErrOutranked
+	}
+	if err != nil {
+		return err
+	}
+	if row.DisabledAt.Valid {
+		return ErrOutranked
+	}
+	for _, p := range perms {
+		if !rbac.Can(rbac.Role(row.Role), p) {
+			return ErrOutranked
+		}
+	}
+	a.Role = rbac.Role(row.Role)
+	return nil
+}
+
 type blockMeta struct {
 	source, campaign, ref, reason string
 	amount                        *int64
@@ -294,6 +366,9 @@ func (s *BillingService) ResetUsage(ctx context.Context, actor Actor, userID uui
 	}
 	cleared := 0
 	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		if err := recheckActor(ctx, tx, &actor, rbac.UsersWrite); err != nil {
+			return err
+		}
 		target, err := tx.LockUserForBilling(ctx, userID)
 		if err != nil {
 			if repository.IsNoRows(err) {
@@ -353,6 +428,9 @@ func (s *BillingService) UpdatePlans(ctx context.Context, actor Actor, limits []
 		return ErrBillingBadInput
 	}
 	return s.db.InTx(ctx, func(tx *repository.Billing) error {
+		if err := recheckActor(ctx, tx, &actor, rbac.PlansWrite); err != nil {
+			return err
+		}
 		cat, err := (&BillingService{db: tx}).Catalog(ctx)
 		if err != nil {
 			return err
@@ -424,6 +502,7 @@ func (s *BillingService) UpdatePlans(ctx context.Context, actor Actor, limits []
 // VietQR is what the transfer page shows.
 type VietQR struct {
 	BankBIN, AccountNo, AccountName string
+	BankName                        string
 	Amount                          int64
 	Content                         string // the transfer memo = the order code
 	ImageURL                        string // VietQR Quick Link image
@@ -440,8 +519,17 @@ func (s *BillingService) VietQRFor(o sqlcgen.PaymentOrder) *VietQR {
 	q.Set("accountName", s.bank.AccountName)
 	img := fmt.Sprintf("https://img.vietqr.io/image/%s-%s-compact2.png?%s",
 		url.PathEscape(s.bank.BIN), url.PathEscape(s.bank.AccountNo), q.Encode())
-	return &VietQR{BankBIN: s.bank.BIN, AccountNo: s.bank.AccountNo, AccountName: s.bank.AccountName,
+	return &VietQR{BankBIN: s.bank.BIN, AccountNo: s.bank.AccountNo, AccountName: s.bank.AccountName, BankName: s.bank.BankName,
 		Amount: o.AmountVnd, Content: o.Code, ImageURL: img}
+}
+
+// TermsAccepted reports whether the learner accepted the terms (needed before an order).
+func (s *BillingService) TermsAccepted(ctx context.Context, userID uuid.UUID) (bool, error) {
+	t, err := s.db.UserTermsAcceptedAt(ctx, userID)
+	if repository.IsNoRows(err) {
+		return false, nil
+	}
+	return t.Valid, err
 }
 
 const orderCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // no 0/O, 1/I
@@ -459,8 +547,15 @@ func newOrderCode() (string, error) {
 }
 
 // CreateOrder opens a manual order for a price (or returns the learner's open order for the
-// same price, so the memo stays the same). Founding prices need FoundingEligible.
+// same price, so the memo stays the same). Founding prices need FoundingEligible. One
+// transaction with the user row locked FOR UPDATE, so "one pending order per price" and
+// MaxOpenOrders hold under parallel requests. Refused for a disabled account
+// (ErrAccountDisabled) and before the terms are accepted (ErrTermsRequired).
 func (s *BillingService) CreateOrder(ctx context.Context, userID uuid.UUID, priceID string) (*sqlcgen.PaymentOrder, bool, error) {
+	return s.createOrder(ctx, userID, priceID, 0)
+}
+
+func (s *BillingService) createOrder(ctx context.Context, userID uuid.UUID, priceID string, retry int) (*sqlcgen.PaymentOrder, bool, error) {
 	if !s.bank.Enabled() {
 		return nil, false, ErrPaymentsOff
 	}
@@ -481,39 +576,66 @@ func (s *BillingService) CreateOrder(ctx context.Context, userID uuid.UUID, pric
 		}
 	}
 	now := s.ent.Now()
-	if o, err := s.db.FindPendingOrder(ctx, sqlcgen.FindPendingOrderParams{UserID: userID, PriceID: priceID, Now: repository.TS(now)}); err == nil {
-		return &o, false, nil
-	} else if !repository.IsNoRows(err) {
-		return nil, false, err
-	}
-	open, err := s.db.CountOpenOrders(ctx, sqlcgen.CountOpenOrdersParams{UserID: userID, Now: repository.TS(now)})
-	if err != nil {
-		return nil, false, err
-	}
-	if open >= MaxOpenOrders {
-		return nil, false, ErrTooManyOrders
-	}
-	for i := 0; i < 5; i++ {
+	var out sqlcgen.PaymentOrder
+	created := false
+	err = s.db.InTx(ctx, func(tx *repository.Billing) error {
+		u, err := tx.LockUserForBilling(ctx, userID)
+		if repository.IsNoRows(err) {
+			return ErrAccountDisabled
+		}
+		if err != nil {
+			return err
+		}
+		if u.DisabledAt.Valid {
+			return ErrAccountDisabled
+		}
+		if !u.TermsAcceptedAt.Valid {
+			return ErrTermsRequired
+		}
+		if o, err := tx.FindPendingOrder(ctx, sqlcgen.FindPendingOrderParams{UserID: userID, PriceID: priceID, Now: repository.TS(now)}); err == nil {
+			out = o
+			return nil
+		} else if !repository.IsNoRows(err) {
+			return err
+		}
+		open, err := tx.CountOpenOrders(ctx, sqlcgen.CountOpenOrdersParams{UserID: userID, Now: repository.TS(now)})
+		if err != nil {
+			return err
+		}
+		if open >= MaxOpenOrders {
+			return ErrTooManyOrders
+		}
 		code, err := newOrderCode()
 		if err != nil {
-			return nil, false, err
+			return err
 		}
-		o, err := s.db.CreateOrder(ctx, sqlcgen.CreateOrderParams{
+		o, err := tx.CreateOrder(ctx, sqlcgen.CreateOrderParams{
 			Code: code, UserID: userID, PriceID: price.ID, PlanCode: price.PlanCode, Months: price.Months,
 			AmountVnd: price.PriceVnd, ExpiresAt: repository.TS(now.Add(OrderTTL)), CreatedAt: repository.TS(now),
 		})
 		if repository.IsUniqueViolation(err) {
-			continue
+			return errOrderCodeTaken // a code collision aborts the transaction: retry outside
 		}
 		if err != nil {
-			return nil, false, err
+			return err
 		}
+		out, created = o, true
+		return nil
+	})
+	if errors.Is(err, errOrderCodeTaken) && retry < 3 {
+		return s.createOrder(ctx, userID, priceID, retry+1)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if created {
 		uid := userID
 		_ = s.ent.Event(ctx, &uid, EventOrderCreated, map[string]any{"priceId": price.ID, "amountVnd": price.PriceVnd})
-		return &o, true, nil
 	}
-	return nil, false, errors.New("could not pick a unique order code")
+	return &out, created, nil
 }
+
+var errOrderCodeTaken = errors.New("order code taken")
 
 // MyOrders lists the learner's last orders.
 func (s *BillingService) MyOrders(ctx context.Context, userID uuid.UUID) ([]sqlcgen.PaymentOrder, error) {
@@ -543,16 +665,23 @@ func (s *BillingService) AdminOrders(ctx context.Context, f OrderFilter) ([]sqlc
 }
 
 // MarkPaid marks a manual order paid and grants its plan months, in one transaction with an
-// audit row. Idempotent: an order that is already paid is returned as it is (alreadyPaid),
-// with no second block (also guarded by subscriptions.order_id UNIQUE).
-func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid.UUID, paymentRef, reason string) (*sqlcgen.PaymentOrder, bool, error) {
+// audit row. Owner only (admin.billing.write, re-checked in the transaction). The bank
+// transaction reference is required and amountVND must equal the order amount: otherwise
+// ErrOrderMismatch, with an order.mismatch audit row (committed). A canceled or expired order
+// is refused (ErrOrderClosed: record the transfer as a grant with the amount instead).
+// Idempotent: an order that is already paid is returned as it is (alreadyPaid), with no
+// second block (also guarded by subscriptions.order_id UNIQUE).
+func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid.UUID, paymentRef string, amountVND int64, reason string) (*sqlcgen.PaymentOrder, bool, error) {
 	paymentRef, reason = strings.TrimSpace(paymentRef), strings.TrimSpace(reason)
 	if len(paymentRef) > 120 || len(reason) > 500 {
 		return nil, false, ErrBillingBadInput
 	}
 	var out sqlcgen.PaymentOrder
-	already := false
+	already, mismatch := false, false
 	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		if err := recheckActor(ctx, tx, &actor, rbac.BillingWrite); err != nil {
+			return err
+		}
 		o, err := tx.LockOrder(ctx, orderID)
 		if repository.IsNoRows(err) {
 			return ErrOrderNotFound
@@ -560,12 +689,25 @@ func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid
 		if err != nil {
 			return err
 		}
-		switch o.Status {
-		case "paid":
+		now := s.ent.Now()
+		switch {
+		case o.Status == "paid":
 			out, already = o, true
 			return nil
-		case "refunded":
+		case o.Status == "canceled" || o.Status == "expired" || (o.Status == "pending" && !now.Before(o.ExpiresAt.Time)):
+			return ErrOrderClosed
+		case o.Status != "pending" && o.Status != "mismatch":
 			return ErrOrderState
+		}
+		if paymentRef == "" || amountVND != o.AmountVnd {
+			// Commit the audit row, then answer 409 (the order stays as it is).
+			mismatch = true
+			return tx.InsertAudit(ctx, domain.AuditRecord{
+				ActorID: &actor.ID, Action: AuditOrderMismatch, TargetType: "order", TargetID: o.ID.String(),
+				Detail: map[string]any{"code": o.Code, "user": o.UserID.String(), "orderAmountVnd": o.AmountVnd,
+					"amountVnd": amountVND, "paymentRef": paymentRef, "reason": reason},
+				IP: actor.IP,
+			})
 		}
 		if _, err := tx.LockUserForBilling(ctx, o.UserID); err != nil {
 			return err
@@ -579,7 +721,7 @@ func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid
 			return err
 		}
 		paid, err := tx.MarkOrderPaid(ctx, sqlcgen.MarkOrderPaidParams{
-			ID: o.ID, Now: repository.TS(s.ent.Now()), PaidBy: repository.UUIDParam(&actor.ID), PaymentRef: repository.Text(paymentRef),
+			ID: o.ID, Now: repository.TS(now), PaidBy: repository.UUIDParam(&actor.ID), PaymentRef: repository.Text(paymentRef),
 		})
 		if err != nil {
 			return err
@@ -598,13 +740,19 @@ func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid
 	if err != nil {
 		return nil, false, err
 	}
+	if mismatch {
+		return nil, false, ErrOrderMismatch
+	}
 	return &out, already, nil
 }
 
-// CancelOrder cancels a pending order. Audited.
+// CancelOrder cancels a pending order. Owner only; audited.
 func (s *BillingService) CancelOrder(ctx context.Context, actor Actor, orderID uuid.UUID, reason string) (*sqlcgen.PaymentOrder, error) {
 	var out sqlcgen.PaymentOrder
 	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		if err := recheckActor(ctx, tx, &actor, rbac.BillingWrite); err != nil {
+			return err
+		}
 		o, err := tx.CancelOrder(ctx, orderID)
 		if repository.IsNoRows(err) {
 			if _, err := tx.LockOrder(ctx, orderID); repository.IsNoRows(err) {
@@ -632,33 +780,151 @@ func (s *BillingService) CancelOrder(ctx context.Context, actor Actor, orderID u
 // FoundingResult is what GrantFounding did.
 type FoundingResult struct {
 	Candidates int
+	Cutoff     time.Time // accounts created before this
 	Granted    int
 	Emails     []string
 }
 
-// GrantFounding gives every enabled account without a founding grant `days` of Premium
-// (campaign "founding", source grant, audited with no actor). dryRun only lists them.
-// Idempotent: a second run skips accounts that have one.
-func (s *BillingService) GrantFounding(ctx context.Context, days int, dryRun bool) (*FoundingResult, error) {
-	if days < 1 || days > 366 {
+// FoundingOptions are the flags of `api grant-founding`.
+type FoundingOptions struct {
+	Days   int
+	DryRun bool
+	// Again runs the grant once more after a first run (for accounts it missed); without it
+	// a second run is refused (ErrFoundingDone).
+	Again bool
+	// CreatedBefore is the sign-up cutoff of the first run (nil = now). It is stored by the
+	// first real run and every later run uses the stored one: accounts made after the launch
+	// are never founding learners.
+	CreatedBefore *time.Time
+}
+
+// FoundingCutoffKey is the billing_settings key of the stored cutoff.
+const FoundingCutoffKey = "founding_cutoff"
+
+// GrantFounding gives every enabled account created before the cutoff and without a founding
+// grant `days` of Premium (campaign "founding", source grant, audited with no actor).
+// DryRun only lists them.
+func (s *BillingService) GrantFounding(ctx context.Context, o FoundingOptions) (*FoundingResult, error) {
+	if o.Days < 1 || o.Days > 366 {
 		return nil, ErrBillingBadInput
 	}
-	cands, err := s.db.ListFoundingCandidates(ctx)
+	n, err := s.db.CountFoundingGrants(ctx)
 	if err != nil {
 		return nil, err
 	}
-	res := &FoundingResult{Candidates: len(cands)}
+	if n > 0 && !o.Again {
+		return nil, ErrFoundingDone
+	}
+	cutoff := s.ent.Now()
+	if o.CreatedBefore != nil {
+		cutoff = *o.CreatedBefore
+	}
+	stored, err := s.db.GetBillingSetting(ctx, FoundingCutoffKey)
+	switch {
+	case err == nil:
+		if t, perr := time.Parse(time.RFC3339Nano, stored); perr == nil {
+			cutoff = t // the first run's cutoff wins
+		}
+	case !repository.IsNoRows(err):
+		return nil, err
+	case !o.DryRun:
+		v, err := s.db.SetBillingSettingOnce(ctx, sqlcgen.SetBillingSettingOnceParams{Key: FoundingCutoffKey, Value: cutoff.UTC().Format(time.RFC3339Nano)})
+		if err != nil {
+			return nil, err
+		}
+		if t, perr := time.Parse(time.RFC3339Nano, v); perr == nil {
+			cutoff = t
+		}
+	}
+	cands, err := s.db.ListFoundingCandidates(ctx, repository.TS(cutoff))
+	if err != nil {
+		return nil, err
+	}
+	res := &FoundingResult{Candidates: len(cands), Cutoff: cutoff}
 	for _, c := range cands {
 		res.Emails = append(res.Emails, c.Email)
-		if dryRun {
+		if o.DryRun {
 			continue
 		}
-		if _, err := s.Grant(ctx, nil, c.ID, GrantInput{Plan: PlanPremium, Days: days, Reason: "founding learner (api grant-founding)", Campaign: "founding"}); err != nil {
+		if _, err := s.Grant(ctx, nil, c.ID, GrantInput{Plan: PlanPremium, Days: o.Days, Reason: "founding learner (api grant-founding)", Campaign: "founding"}); err != nil {
 			return res, fmt.Errorf("grant %s: %w", c.Email, err)
 		}
 		res.Granted++
 	}
 	return res, nil
+}
+
+// RevokeSubscription cancels one plan block at once (owner, admin.billing.write; no grace:
+// the resolver skips canceled blocks). For refunds and mistakes. Audited with the reason.
+func (s *BillingService) RevokeSubscription(ctx context.Context, actor Actor, userID, subID uuid.UUID, reason string) (*sqlcgen.Subscription, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" || len(reason) > 500 {
+		return nil, ErrBillingBadInput
+	}
+	var out sqlcgen.Subscription
+	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		if err := recheckActor(ctx, tx, &actor, rbac.BillingWrite); err != nil {
+			return err
+		}
+		target, err := tx.LockUserForBilling(ctx, userID)
+		if repository.IsNoRows(err) {
+			return ErrUserNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := mayAct(actor, &domain.User{ID: target.ID, Role: target.Role}); err != nil {
+			return err
+		}
+		sub, err := tx.GetSubscription(ctx, subID)
+		if repository.IsNoRows(err) || (err == nil && sub.UserID != userID) {
+			return ErrSubscriptionNotFound
+		}
+		if err != nil {
+			return err
+		}
+		rev, err := tx.RevokeSubscription(ctx, sqlcgen.RevokeSubscriptionParams{ID: subID, Now: repository.TS(s.ent.Now()), CanceledBy: repository.UUIDParam(&actor.ID)})
+		if repository.IsNoRows(err) {
+			return ErrSubscriptionNotFound // already revoked
+		}
+		if err != nil {
+			return err
+		}
+		out = rev
+		return tx.InsertAudit(ctx, domain.AuditRecord{
+			ActorID: &actor.ID, Action: AuditSubscriptionRevoke, TargetType: "user", TargetID: userID.String(),
+			Detail: map[string]any{"subscription": subID.String(), "plan": sub.PlanCode, "source": sub.Source,
+				"startsAt": sub.StartsAt.Time.UTC().Format(time.RFC3339), "endsAt": sub.EndsAt.Time.UTC().Format(time.RFC3339),
+				"amountVnd": repository.Int8Ptr(sub.AmountVnd), "reason": reason},
+			IP: actor.IP,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AcceptTerms records the learner's consent to the current terms (needed before paying):
+// time + version on the user row, and a terms.accept audit row with the learner as actor.
+func (s *BillingService) AcceptTerms(ctx context.Context, userID uuid.UUID, version, ip string) error {
+	if version != TermsVersion {
+		return ErrBillingBadInput
+	}
+	return s.db.InTx(ctx, func(tx *repository.Billing) error {
+		n, err := tx.AcceptTerms(ctx, sqlcgen.AcceptTermsParams{ID: userID, Now: repository.TS(s.ent.Now()), Version: version})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrAccountDisabled
+		}
+		uid := userID
+		return tx.InsertAudit(ctx, domain.AuditRecord{
+			ActorID: &uid, Action: AuditTermsAccept, TargetType: "user", TargetID: userID.String(),
+			Detail: map[string]any{"version": version, "via": "upgrade"}, IP: ip,
+		})
+	})
 }
 
 // --- reports ---

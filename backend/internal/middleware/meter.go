@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -84,7 +85,7 @@ func QuotaErrorResponse(c echo.Context, m Metering, userID uuid.UUID, qe *servic
 	}
 	return echo.NewHTTPError(http.StatusTooManyRequests, QuotaBody{
 		Code: CodeQuotaExceeded, Message: QuotaMessage(RequestLang(c), qe), Metric: qe.Metric, Period: qe.Period,
-		Limit: qe.Limit, Plan: qe.Plan, ResetsAt: qe.ResetsAt, Upgrade: qe.Plan != service.PlanPremium,
+		Limit: qe.Limit, Plan: qe.Plan, ResetsAt: qe.ResetsAt, Upgrade: qe.Plan != service.PlanPremium && !qe.Cap,
 	})
 }
 
@@ -111,15 +112,16 @@ func (a *JWTAuth) meter(metric string, mock bool) echo.MiddlewareFunc {
 				return echo.NewHTTPError(http.StatusUnauthorized, "not authenticated")
 			}
 			ctx := c.Request().Context()
-			if mock {
+			if mock && mockCovers(c) {
 				if raw := c.Request().Header.Get(HeaderMockTest); raw != "" {
 					if sid, err := uuid.Parse(raw); err == nil {
 						if used, err := m.UseMock(ctx, userID, sid); err == nil && used {
 							c.Set(ContextKeyMockSession, sid)
 							err := next(c)
-							if failed(c, err) {
+							switch outcome(c, err) {
+							case outcomeRefund:
 								m.ReleaseMock(ctx, userID, sid)
-							} else {
+							case outcomeBilled:
 								m.RecordUsage(ctx, userID, metric, usageUnits(c, metric), "mock_test")
 							}
 							return err
@@ -128,19 +130,14 @@ func (a *JWTAuth) meter(metric string, mock bool) echo.MiddlewareFunc {
 				}
 			}
 			r, err := m.Reserve(ctx, userID, metric)
-			var qe *service.QuotaError
-			if errors.As(err, &qe) {
-				return QuotaErrorResponse(c, m, userID, qe)
-			}
 			if err != nil {
-				return echo.NewHTTPError(http.StatusServiceUnavailable, ErrorBody{
-					Code: CodeMeteringUnavailable, Message: i18n.T(RequestLang(c), i18n.MsgScoringFailed),
-				}).SetInternal(err)
+				return ReserveErrorResponse(c, m, userID, err)
 			}
 			err = next(c)
-			if failed(c, err) {
+			switch outcome(c, err) {
+			case outcomeRefund:
 				m.Release(ctx, r)
-			} else {
+			case outcomeBilled:
 				m.RecordUsage(ctx, userID, metric, usageUnits(c, metric), "")
 			}
 			return err
@@ -148,8 +145,52 @@ func (a *JWTAuth) meter(metric string, mock bool) echo.MiddlewareFunc {
 	}
 }
 
-func failed(c echo.Context, err error) bool {
-	return err != nil || c.Response().Status >= http.StatusBadRequest
+// ReserveErrorResponse is the answer for a refused reservation: 429 quota_exceeded over a
+// limit, 403 account_disabled for a disabled account, else 503 metering_unavailable (the
+// usage store failed: fail closed, AI calls cost money).
+func ReserveErrorResponse(c echo.Context, m Metering, userID uuid.UUID, err error) error {
+	var qe *service.QuotaError
+	switch {
+	case errors.As(err, &qe):
+		return QuotaErrorResponse(c, m, userID, qe)
+	case errors.Is(err, service.ErrAccountDisabled):
+		return CodedError(http.StatusForbidden, CodeAccountDisabled, i18n.T(RequestLang(c), i18n.MsgAccountDisabled))
+	}
+	return echo.NewHTTPError(http.StatusServiceUnavailable, ErrorBody{
+		Code: CodeMeteringUnavailable, Message: i18n.T(RequestLang(c), i18n.MsgScoringFailed),
+	}).SetInternal(err)
+}
+
+// mockCovers: a mock test covers the follow-up route (JSON) and IELTS answers (multipart
+// with an IELTS taskType); a shadowing drill sent with the header is metered normally.
+func mockCovers(c echo.Context) bool {
+	if !strings.HasPrefix(c.Request().Header.Get(echo.HeaderContentType), echo.MIMEMultipartForm) {
+		return true
+	}
+	return service.MockCoveredTasks[strings.TrimSpace(c.FormValue("taskType"))]
+}
+
+type callOutcome int
+
+const (
+	outcomeBilled callOutcome = iota // the call went through: count it, record the units
+	outcomeRefund                    // the provider failed: give the unit back
+	outcomeKept                      // failed after (or without) a billed call: keep the unit
+)
+
+// outcome decides what a finished call costs the learner (SUB-001 P2 review): only a typed
+// provider failure (service.ErrUpstream, request not canceled) gives the unit back. An
+// answer Azure heard as silence (422) was billed; a client that went away after the
+// provider answered keeps nothing back either. A request the handler refused before any
+// provider call (400 bad input) keeps its unit too: the app sends valid requests.
+func outcome(c echo.Context, err error) callOutcome {
+	if err == nil && c.Response().Status < http.StatusBadRequest {
+		return outcomeBilled
+	}
+	if service.IsUpstreamFailure(c.Request().Context(), err) {
+		return outcomeRefund
+	}
+	return outcomeKept
 }
 
 func usageUnits(c echo.Context, metric string) service.UsageUnits {

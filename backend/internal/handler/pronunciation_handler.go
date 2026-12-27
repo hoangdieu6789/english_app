@@ -100,7 +100,10 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 	if secs, _, ok := service.AudioLevel(audioBytes); ok {
 		c.Set(middleware.ContextKeyUsageUnits, service.UsageUnits{Provider: "azure_speech", Unit: "seconds", Units: secs})
 	}
-	grading := h.reserveGrading(c, uid, &task)
+	grading, err := h.reserveGrading(c, uid, &task)
+	if err != nil {
+		return err
+	}
 	attempt, err := h.svc.SubmitAttempt(c.Request().Context(), uid, audioBytes, referenceText, task)
 	if err != nil {
 		grading.release()
@@ -142,9 +145,9 @@ func (g gradingUnit) release() {
 // its Pronunciation band and fluency stats and the LLM criteria come back not_assessed with
 // reason plan_limit (the UI shows them locked with an upgrade CTA) — no 429. An answer
 // inside a running mock test is covered by the test. A failed LLM step gives the unit back.
-func (h *PronunciationHandler) reserveGrading(c echo.Context, uid uuid.UUID, task *service.SpeakingTask) gradingUnit {
+func (h *PronunciationHandler) reserveGrading(c echo.Context, uid uuid.UUID, task *service.SpeakingTask) (gradingUnit, error) {
 	if h.meter == nil || task.Type == service.TaskShadowing || !h.svc.NeedsLLM(task.Type) {
-		return gradingUnit{}
+		return gradingUnit{}, nil
 	}
 	ctx := c.Request().Context()
 	if _, covered := middleware.MockSession(c); covered {
@@ -153,20 +156,25 @@ func (h *PronunciationHandler) reserveGrading(c echo.Context, uid uuid.UUID, tas
 				h.meter.RecordUsage(context.Background(), uid, service.MetricGrading, service.UsageUnits{}, "mock_test")
 			}
 		}
-		return gradingUnit{}
+		return gradingUnit{}, nil
 	}
 	r, err := h.meter.Reserve(ctx, uid, service.MetricGrading)
 	var qe *service.QuotaError
 	if errors.As(err, &qe) {
 		task.GradingLocked = true
 		_ = h.meter.Event(ctx, &uid, service.EventQuotaExceeded, map[string]any{"metric": qe.Metric, "period": qe.Period, "plan": qe.Plan})
-		return gradingUnit{}
+		return gradingUnit{}, nil
+	}
+	if errors.Is(err, service.ErrAccountDisabled) {
+		return gradingUnit{}, middleware.ReserveErrorResponse(c, h.meter, uid, err)
 	}
 	if err != nil {
-		// The usage store failed: score the answer but do not spend LLM calls unmetered.
+		// The usage store failed: score the answer but do not spend LLM calls unmetered; the
+		// criteria say "try again later" (no upgrade hint: it is not the plan).
 		log.Printf("ielts grading meter: %v", err)
 		task.GradingLocked = true
-		return gradingUnit{}
+		task.GradingLockReason = service.ReasonUsageUnavailable
+		return gradingUnit{}, nil
 	}
 	g := gradingUnit{m: h.meter, r: r, once: &sync.Once{}}
 	task.OnGraded = func(ok bool) {
@@ -176,7 +184,7 @@ func (h *PronunciationHandler) reserveGrading(c echo.Context, uid uuid.UUID, tas
 			g.release() // failed grading does not count
 		}
 	}
-	return g
+	return g, nil
 }
 
 // GetAttempt returns one of the learner's attempts. While gradingStatus is "pending" the

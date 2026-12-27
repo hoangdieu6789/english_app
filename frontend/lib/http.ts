@@ -8,6 +8,7 @@
 // This is the only HTTP client of the app: the lib/*-api.ts modules call apiFetch (or request
 // for plain JSON calls) and every failed call throws an ApiError with the HTTP status.
 
+import { mockTestHeader } from "@/lib/billing";
 import { getCurrentLang } from "@/lib/i18n/current";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080/api";
@@ -34,7 +35,6 @@ const NO_REFRESH = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/log
 
 // The running mock test (POST /api/ielts/mock-tests id), or null.
 let mockTestId: string | null = null;
-const MOCK_COVERED = ["/pronunciation/attempts", "/ielts/followup"];
 
 /** Marks the calls of a running mock test (null when it ends). */
 export function setMockTestId(id: string | null) {
@@ -45,9 +45,10 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   // The learner's language: backend messages, AI feedback and meanings follow it.
   const headers = new Headers(init.headers);
   headers.set("X-App-Lang", getCurrentLang());
-  // A running mock test covers its answers and follow-ups (SUB-001 P2): they don't use the
-  // learner's other limits.
-  if (mockTestId && MOCK_COVERED.includes(path)) headers.set("X-Mock-Test-Id", mockTestId);
+  // A running mock test covers its IELTS answers and follow-ups (SUB-001 P2): they don't use
+  // the learner's other limits.
+  const mock = mockTestHeader(path, mockTestId);
+  if (mock) headers.set("X-Mock-Test-Id", mock);
   const call = () => fetch(`${API_BASE_URL}${path}`, { ...init, headers, credentials: "include" });
   let res = await call();
   if (res.status !== 401 || NO_REFRESH.includes(path)) return res;

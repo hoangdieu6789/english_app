@@ -75,7 +75,8 @@ func (env *billingEnv) user(name, role string) uuid.UUID {
 	env.t.Helper()
 	var id uuid.UUID
 	err := env.pool.QueryRow(context.Background(),
-		`INSERT INTO users (email, password_hash, role) VALUES ($1, 'x', $2) RETURNING id`, name+"@"+env.tag, role).Scan(&id)
+		`INSERT INTO users (email, password_hash, role, terms_accepted_at, terms_version) VALUES ($1, 'x', $2, now(), $3) RETURNING id`,
+		name+"@"+env.tag, role, TermsVersion).Scan(&id)
 	if err != nil {
 		env.t.Fatal(err)
 	}
@@ -374,13 +375,29 @@ func TestDBEmergencyCapAndMockSession(t *testing.T) {
 	env := newBillingEnv(t)
 	ctx := context.Background()
 	uid := env.user("cap", "learner")
-	capped := NewEntitlementService(repository.NewBilling(env.pool), 1, 0) // AI_DAILY_LIMIT_PER_USER=1
+	capped := NewEntitlementService(repository.NewBilling(env.pool), 2, 0) // AI_DAILY_LIMIT_PER_USER=2
 	capped.SetClock(env.clock)
+	// The kill switch counts every AI metric together: 1 speech + 1 feedback, then any AI
+	// call is refused (no upgrade hint); TTS is not an AI metric here.
 	if _, err := capped.Reserve(ctx, uid, MetricSpeech); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := capped.Reserve(ctx, uid, MetricSpeech); !isQuota(err, PeriodDay) {
-		t.Fatalf("cap 1: %v", err)
+	if _, err := capped.Reserve(ctx, uid, MetricFeedback); err != nil {
+		t.Fatal(err)
+	}
+	_, err := capped.Reserve(ctx, uid, MetricLessons)
+	var qe *QuotaError
+	if !errors.As(err, &qe) || !qe.Cap || qe.Limit != 2 {
+		t.Fatalf("cap across metrics: %v %+v", err, qe)
+	}
+	if _, err := capped.Reserve(ctx, uid, MetricTTS); err != nil {
+		t.Fatalf("TTS under the AI cap: %v", err)
+	}
+	if n := env.used(uid, MetricAITotal, PeriodDay); n != 2 {
+		t.Fatalf("ai_total = %d, want 2", n)
+	}
+	if n := env.used(uid, MetricLessons, PeriodMonth); n != 0 {
+		t.Fatalf("refused lesson kept its plan unit: %d", n)
 	}
 	// Mock session: MockSessionMaxUses uses, then refused; foreign user refused; expiry.
 	sid, _, err := env.ent.StartMock(ctx, uid)
@@ -419,11 +436,23 @@ func TestDBGrantStacksAndIsGuarded(t *testing.T) {
 		t.Fatal(err)
 	}
 	amount := int64(149000)
-	s2, err := env.bill.Grant(ctx, oa, uid, GrantInput{Days: 10, Reason: "b", AmountVND: &amount, PaymentRef: "FT123"})
+	// Recording money is a payment: admin.billing.write (owner only), re-read from the DB.
+	if _, err := env.bill.Grant(ctx, oa, uid, GrantInput{Days: 10, Reason: "b", AmountVND: &amount, PaymentRef: "FT123"}); !errors.Is(err, ErrOutranked) {
+		t.Fatalf("admin grant with an amount: %v, want ErrOutranked", err)
+	}
+	// A disabled admin cannot grant even with the role in the request.
+	gone := env.user("goneadmin", "admin")
+	if _, err := env.pool.Exec(ctx, `UPDATE users SET disabled_at = now() WHERE id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.bill.Grant(ctx, &Actor{ID: gone, Role: rbac.Admin}, uid, GrantInput{Days: 1, Reason: "x"}); !errors.Is(err, ErrOutranked) {
+		t.Fatalf("disabled admin grants: %v", err)
+	}
+	s2, err := env.bill.Grant(ctx, oa, uid, GrantInput{Days: 10, Reason: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s2.StartsAt.Time.Equal(s1.EndsAt.Time) || s2.Source != "manual_payment" {
+	if !s2.StartsAt.Time.Equal(s1.EndsAt.Time) || s2.Source != "grant" {
 		t.Fatalf("second block %v..%v source %s, want to start at %v", s2.StartsAt.Time, s2.EndsAt.Time, s2.Source, s1.EndsAt.Time)
 	}
 	st, _, _ := env.ent.State(ctx, uid)
@@ -464,117 +493,6 @@ func TestDBGrantStacksAndIsGuarded(t *testing.T) {
 	}
 	if _, err := env.bill.ResetUsage(ctx, *aa, uid, "bogus"); !errors.Is(err, ErrBillingBadInput) {
 		t.Fatalf("bad metric: %v", err)
-	}
-}
-
-func TestDBOrdersMarkPaidIdempotent(t *testing.T) {
-	env := newBillingEnv(t)
-	ctx := context.Background()
-	owner := env.user("owner", "admin") // the DB allows one owner; Actor carries the role
-	uid := env.user("buyer", "learner")
-	o, created, err := env.bill.CreateOrder(ctx, uid, "premium_3m")
-	if err != nil || !created || o.AmountVnd != 379000 || !strings.HasPrefix(o.Code, "SPK") || len(o.Code) != 9 {
-		t.Fatalf("create: %+v %t %v", o, created, err)
-	}
-	// Same price again: the same open order (same memo).
-	o2, created2, err := env.bill.CreateOrder(ctx, uid, "premium_3m")
-	if err != nil || created2 || o2.ID != o.ID {
-		t.Fatalf("reuse: %v %t %v", o2, created2, err)
-	}
-	qr := env.bill.VietQRFor(*o)
-	if qr == nil || !strings.Contains(qr.ImageURL, "img.vietqr.io/image/970422-0123456789-compact2.png") ||
-		!strings.Contains(qr.ImageURL, "amount=379000") || !strings.Contains(qr.ImageURL, "addInfo="+o.Code) || qr.Content != o.Code {
-		t.Fatalf("vietqr = %+v", qr)
-	}
-	// Founding prices need a founding grant.
-	if _, _, err := env.bill.CreateOrder(ctx, uid, "founding_1m"); !errors.Is(err, ErrPriceUnavailable) {
-		t.Fatalf("founding without grant: %v", err)
-	}
-	if _, _, err := env.bill.CreateOrder(ctx, uid, "nope"); !errors.Is(err, ErrPriceUnavailable) {
-		t.Fatalf("unknown price: %v", err)
-	}
-	// Mark paid twice in parallel: one block, one audit; the other sees alreadyPaid.
-	oa := Actor{ID: owner, Role: rbac.Owner}
-	var wg sync.WaitGroup
-	var already atomic.Int32
-	for i := 0; i < 4; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, a, err := env.bill.MarkPaid(ctx, oa, o.ID, "FT999", "bank notification 10:02")
-			if err != nil {
-				t.Errorf("mark paid: %v", err)
-			}
-			if a {
-				already.Add(1)
-			}
-		}()
-	}
-	wg.Wait()
-	var blocks, audits int
-	_ = env.pool.QueryRow(ctx, `SELECT count(*) FROM subscriptions WHERE order_id = $1`, o.ID).Scan(&blocks)
-	_ = env.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'order.paid' AND target_id = $1`, o.ID.String()).Scan(&audits)
-	if blocks != 1 || audits != 1 || already.Load() != 3 {
-		t.Fatalf("blocks=%d audits=%d already=%d, want 1/1/3", blocks, audits, already.Load())
-	}
-	st, _, _ := env.ent.State(ctx, uid)
-	if st.Code != PlanPremium || !st.EndsAt.Equal(env.now.AddDate(0, 3, 0)) {
-		t.Fatalf("after paid: %+v", st)
-	}
-	// Cancel: a paid order cannot be canceled; a pending one can.
-	if _, err := env.bill.CancelOrder(ctx, oa, o.ID, "x"); !errors.Is(err, ErrOrderState) {
-		t.Fatalf("cancel paid: %v", err)
-	}
-	o3, _, _ := env.bill.CreateOrder(ctx, uid, "premium_1m")
-	if c, err := env.bill.CancelOrder(ctx, oa, o3.ID, "duplicate"); err != nil || c.Status != "canceled" {
-		t.Fatalf("cancel pending: %v", err)
-	}
-	if _, _, err := env.bill.MarkPaid(ctx, oa, uuid.New(), "", ""); !errors.Is(err, ErrOrderNotFound) {
-		t.Fatalf("unknown order: %v", err)
-	}
-	// Payments off: no orders.
-	off := NewBillingService(repository.NewBilling(env.pool), env.ent, BankConfig{}, DefaultCosts)
-	if _, _, err := off.CreateOrder(ctx, uid, "premium_1m"); !errors.Is(err, ErrPaymentsOff) {
-		t.Fatalf("payments off: %v", err)
-	}
-	// Revenue shows in the overview.
-	ov, err := env.bill.Overview(ctx)
-	if err != nil || ov.KPI.Revenue30dVnd < 379000 || ov.KPI.Payers30d < 1 {
-		t.Fatalf("overview: %+v %v", ov, err)
-	}
-}
-
-func TestDBFoundingGrantIdempotent(t *testing.T) {
-	env := newBillingEnv(t)
-	ctx := context.Background()
-	uid := env.user("founder", "learner")
-	res, err := env.bill.GrantFounding(ctx, 30, true)
-	if err != nil || res.Granted != 0 {
-		t.Fatalf("dry run: %+v %v", res, err)
-	}
-	if ok, _, _ := env.bill.FoundingEligible(ctx, uid); ok {
-		t.Fatal("eligible before the grant")
-	}
-	// Grant only this test's user: other tests' users may share the DB, so call Grant
-	// directly the way GrantFounding does.
-	if _, err := env.bill.Grant(ctx, nil, uid, GrantInput{Days: 30, Reason: "founding", Campaign: "founding"}); err != nil {
-		t.Fatal(err)
-	}
-	if ok, until, _ := env.bill.FoundingEligible(ctx, uid); !ok || until == nil {
-		t.Fatal("not eligible after the founding grant")
-	}
-	if _, _, err := env.bill.CreateOrder(ctx, uid, "founding_1m"); err != nil {
-		t.Fatalf("founding order: %v", err)
-	}
-	var cands int
-	_ = env.pool.QueryRow(ctx, `SELECT count(*) FROM users u WHERE u.email LIKE $1 AND NOT EXISTS
-		(SELECT 1 FROM subscriptions s WHERE s.user_id = u.id AND s.campaign = 'founding')`, "%@"+env.tag).Scan(&cands)
-	if cands != 0 {
-		t.Fatalf("founding candidates left = %d", cands)
-	}
-	env.set(env.now.Add(31 * 24 * time.Hour))
-	if ok, _, _ := env.bill.FoundingEligible(ctx, uid); ok {
-		t.Fatal("still eligible after 30 days without a paid founding order")
 	}
 }
 

@@ -9,6 +9,10 @@ import {
   formatVnd,
   heroPrice,
   isQuotaBody,
+  limitOf,
+  localDay,
+  mockTestHeader,
+  planCopyParams,
   meterRows,
   meterState,
   openOrder,
@@ -87,4 +91,38 @@ test("orders and dates", () => {
   const o = (id, status, expired) => ({ id, status, expired });
   assert.equal(openOrder([o("a", "paid", false), o("b", "pending", true), o("c", "pending", false)]).id, "c");
   assert.equal(openOrder([o("a", "canceled", false)]), null);
+});
+
+test("mock-test header only on the covered paths, and only while a test runs", () => {
+  assert.equal(mockTestHeader("/pronunciation/attempts", "abc"), "abc");
+  assert.equal(mockTestHeader("/ielts/followup", "abc"), "abc");
+  assert.equal(mockTestHeader("/pronunciation/word", "abc"), null);
+  assert.equal(mockTestHeader("/coach/sample", "abc"), null);
+  assert.equal(mockTestHeader("/pronunciation/attempts", null), null, "cleared after the test");
+});
+
+test("dismiss key uses the local date", () => {
+  // 23:30 local on 31 Dec is still 31 Dec, whatever the UTC date.
+  assert.equal(localDay(new Date(2026, 11, 31, 23, 30)), "2026-12-31");
+  assert.equal(localDay(new Date(2027, 0, 1, 0, 5)), "2027-01-01");
+});
+
+test("paywall and trial copy numbers come from the live limits", () => {
+  const limits = [
+    { plan: "premium", metric: "ielts_grading", period: "day", max: 25 },
+    { plan: "premium", metric: "speech_scoring", period: "day", max: 90 },
+    { plan: "premium", metric: "mock_tests", period: "month", max: 20 },
+    { plan: "premium", metric: "mock_tests", period: "day", max: 3 },
+    { plan: "trial", metric: "mock_tests", period: "total", max: 3 },
+  ];
+  assert.equal(limitOf(limits, "premium", "mock_tests", "day"), 3);
+  assert.equal(limitOf(limits, "free", "mock_tests", "day"), null);
+  const p = planCopyParams(limits);
+  assert.equal(p.speech, 90, "an admin change shows at once");
+  assert.equal(p.grading, 25);
+  assert.equal(p.mocks, 20);
+  assert.equal(p.trialMocks, 3);
+  assert.equal(p.trialDays, 7);
+  assert.equal(planCopyParams([{ plan: "premium", metric: "speech_scoring", period: "day", max: -1 }]).speech, "∞");
+  assert.equal(planCopyParams([]).grading, "?");
 });

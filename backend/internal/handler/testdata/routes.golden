@@ -41,6 +41,7 @@ POST /api/admin/users/:id/disable auth=true meter=- authRateLimit=false bodyLimi
 POST /api/admin/users/:id/enable auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
 POST /api/admin/users/:id/grant auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.grant
 POST /api/admin/users/:id/revoke-sessions auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
+POST /api/admin/users/:id/subscriptions/:sid/revoke auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
 POST /api/admin/users/:id/usage/reset auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
 POST /api/auth/forgot-password auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
 POST /api/auth/invite/check auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
@@ -60,6 +61,7 @@ POST /api/lessons auth=true meter=- authRateLimit=false bodyLimit32M=true perm=-
 POST /api/lessons/:id/dictation auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 POST /api/lessons/:id/progress auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 POST /api/lessons/generate auth=true meter=ai_lessons authRateLimit=false bodyLimit32M=false perm=-
+POST /api/me/accept-terms auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 POST /api/notebook auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
 POST /api/notebook/:id/sentences auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
 POST /api/notebook/sentences/:id/speak auth=true meter=speech_scoring authRateLimit=false bodyLimit32M=false perm=-

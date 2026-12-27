@@ -30,6 +30,12 @@ type AuditLog struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type BillingSetting struct {
+	Key       string             `json:"key"`
+	Value     string             `json:"value"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type DictationAttempt struct {
 	ID        uuid.UUID          `json:"id"`
 	UserID    uuid.UUID          `json:"user_id"`
@@ -304,6 +310,7 @@ type Subscription struct {
 	Reason     pgtype.Text        `json:"reason"`
 	CreatedBy  pgtype.UUID        `json:"created_by"`
 	CanceledAt pgtype.Timestamptz `json:"canceled_at"`
+	CanceledBy pgtype.UUID        `json:"canceled_by"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 

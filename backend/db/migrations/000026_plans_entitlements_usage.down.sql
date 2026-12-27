@@ -3,6 +3,7 @@
 -- records). Everyone is back on the env-based limits.
 BEGIN;
 
+DROP TABLE IF EXISTS billing_settings;
 DROP TABLE IF EXISTS mock_test_sessions;
 DROP TABLE IF EXISTS app_events;
 DROP TABLE IF EXISTS usage_events;

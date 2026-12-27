@@ -60,6 +60,15 @@ func Text(s string) pgtype.Text { return pgtype.Text{String: s, Valid: s != ""} 
 // UUIDParam is an optional uuid parameter (nil = NULL).
 func UUIDParam(id *uuid.UUID) pgtype.UUID { return optUUID(id) }
 
+// Int8Ptr is the value of a nullable bigint (nil = NULL).
+func Int8Ptr(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
+}
+
 // Int8 is an optional bigint parameter (nil = NULL).
 func Int8(v *int64) pgtype.Int8 {
 	if v == nil {

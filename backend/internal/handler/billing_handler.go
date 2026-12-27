@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/i18n"
@@ -28,6 +30,7 @@ func NewBillingHandler(ent *service.EntitlementService, bill *service.BillingSer
 
 func (h *BillingHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	api.GET("/me/entitlements", h.Entitlements, mw.RequireAuth)
+	api.POST("/me/accept-terms", h.AcceptTerms, mw.RequireAuth)
 	api.GET("/billing/plans", h.Plans, mw.RequireAuth)
 	api.GET("/billing/orders", h.MyOrders, mw.RequireAuth)
 	api.POST("/billing/orders", h.CreateOrder, mw.RequireAuth)
@@ -46,6 +49,7 @@ func (h *BillingHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	g.POST("/orders/:id/cancel", h.CancelOrder, guard(rbac.BillingWrite)...)
 	g.GET("/users/:id/billing", h.UserBilling, guard(rbac.UsersRead)...)
 	g.POST("/users/:id/grant", h.Grant, guard(rbac.UsersGrant)...)
+	g.POST("/users/:id/subscriptions/:sid/revoke", h.Revoke, guard(rbac.BillingWrite)...)
 	g.POST("/users/:id/usage/reset", h.ResetUsage, guard(rbac.UsersWrite)...)
 }
 
@@ -61,6 +65,18 @@ func billingError(c echo.Context, err error, what string) error {
 		return middleware.CodedError(http.StatusForbidden, middleware.CodeForbidden, i18n.T(lang, i18n.MsgForbidden))
 	case errors.Is(err, service.ErrBillingBadInput):
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid input")
+	case errors.Is(err, service.ErrAccountDisabled):
+		return middleware.CodedError(http.StatusForbidden, middleware.CodeAccountDisabled, i18n.T(lang, i18n.MsgAccountDisabled))
+	case errors.Is(err, service.ErrTermsRequired):
+		return middleware.CodedError(http.StatusForbidden, "terms_required", i18n.T(lang, i18n.MsgTermsRequired))
+	case errors.Is(err, service.ErrOrderMismatch):
+		return middleware.CodedError(http.StatusConflict, "mismatch", err.Error())
+	case errors.Is(err, service.ErrOrderClosed):
+		return middleware.CodedError(http.StatusConflict, "order_closed", err.Error())
+	case errors.Is(err, service.ErrSubscriptionNotFound):
+		return echo.NewHTTPError(http.StatusNotFound, "subscription not found")
+	case errors.Is(err, service.ErrEventRateLimited):
+		return middleware.CodedError(http.StatusTooManyRequests, "rate_limited", "too many events")
 	case errors.Is(err, service.ErrOrderState):
 		return middleware.CodedError(http.StatusConflict, "order_state", "the order cannot change in this state")
 	case errors.Is(err, service.ErrPaymentsOff):
@@ -131,8 +147,13 @@ func (h *BillingHandler) Plans(c echo.Context) error {
 		out.FoundingUntil = until
 	}
 	if b := h.bill.Bank(); b.Enabled() {
-		out.Bank = &bankJSON{BIN: b.BIN, AccountNo: b.AccountNo, AccountName: b.AccountName}
+		out.Bank = &bankJSON{BIN: b.BIN, AccountNo: b.AccountNo, AccountName: b.AccountName, BankName: b.BankName}
 	}
+	terms, err := h.bill.TermsAccepted(ctx, uid)
+	if err != nil {
+		return billingError(c, err, "load plans")
+	}
+	out.TermsAccepted, out.TermsVersion = terms, service.TermsVersion
 	for _, o := range orders {
 		out.Orders = append(out.Orders, toOrderJSON(o, now, h.bill.VietQRFor(o)))
 	}
@@ -196,13 +217,89 @@ func (h *BillingHandler) Event(c echo.Context) error {
 	if err := c.Bind(&req); err != nil || !service.ClientEvents[req.Name] {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown event")
 	}
-	if raw, _ := json.Marshal(req.Props); len(raw) > 1024 || len(req.Props) > 10 {
-		return echo.NewHTTPError(http.StatusBadRequest, "props too large")
+	if err := validEventProps(req.Props); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
-	if err := h.ent.Event(c.Request().Context(), &uid, req.Name, req.Props); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to record event").SetInternal(err)
+	if err := h.ent.ClientEvent(c.Request().Context(), uid, req.Name, req.Props); err != nil {
+		return billingError(c, err, "record the event")
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+var reEventKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,31}$`)
+
+// validEventProps: flat props only — at most 10 keys (letters, digits, _), values string
+// (≤ 100 chars), number or bool; no objects, arrays or null. ≤ 1 KB in all.
+func validEventProps(p map[string]any) error {
+	if len(p) > 10 {
+		return errors.New("too many props")
+	}
+	for k, v := range p {
+		if !reEventKey.MatchString(k) {
+			return errors.New("invalid prop name")
+		}
+		switch x := v.(type) {
+		case string:
+			if len(x) > 100 {
+				return errors.New("prop value too long")
+			}
+		case float64, bool:
+		default:
+			return errors.New("props must be flat (string, number or bool)")
+		}
+	}
+	if raw, _ := json.Marshal(p); len(raw) > 1024 {
+		return errors.New("props too large")
+	}
+	return nil
+}
+
+// AcceptTerms: POST /api/me/accept-terms {version}: the learner accepts the current terms
+// (needed before the first order). Stores the time and version; audited as the user's own
+// action.
+func (h *BillingHandler) AcceptTerms(c echo.Context) error {
+	uid, err := requireUserID(c)
+	if err != nil {
+		return err
+	}
+	var req struct {
+		Version string `json:"version"`
+	}
+	if err := c.Bind(&req); err != nil || req.Version != service.TermsVersion {
+		return middleware.CodedError(http.StatusBadRequest, "terms_version", "accept the current terms version")
+	}
+	if err := h.bill.AcceptTerms(c.Request().Context(), uid, req.Version, c.RealIP()); err != nil {
+		return billingError(c, err, "accept the terms")
+	}
+	return c.JSON(http.StatusOK, map[string]string{"termsVersion": req.Version})
+}
+
+// Revoke: POST /api/admin/users/:id/subscriptions/:sid/revoke {reason}. Owner only; the block
+// stops at once (no grace). Audited.
+func (h *BillingHandler) Revoke(c echo.Context) error {
+	a, err := actor(c)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(c)
+	if err != nil {
+		return err
+	}
+	sid, err := uuid.Parse(c.Param("sid"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid subscription id")
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	sub, err := h.bill.RevokeSubscription(c.Request().Context(), a, id, sid, req.Reason)
+	if err != nil {
+		return billingError(c, err, "revoke")
+	}
+	return c.JSON(http.StatusOK, toSubscriptionJSON(*sub))
 }
 
 // ---------- admin ----------
@@ -290,7 +387,7 @@ func (h *BillingHandler) AdminOrders(c echo.Context) error {
 	return c.JSON(http.StatusOK, toAdminOrderListJSON(rows, total, page, size, h.ent.Now()))
 }
 
-// MarkPaid: POST /api/admin/orders/:id/mark-paid {paymentRef, reason}. Owner only
+// MarkPaid: POST /api/admin/orders/:id/mark-paid {paymentRef, amountVnd, reason}. Owner only
 // (admin.billing.write). Idempotent: a paid order answers 200 alreadyPaid=true, no new block.
 func (h *BillingHandler) MarkPaid(c echo.Context) error {
 	a, err := actor(c)
@@ -303,12 +400,13 @@ func (h *BillingHandler) MarkPaid(c echo.Context) error {
 	}
 	var req struct {
 		PaymentRef string `json:"paymentRef"`
+		AmountVND  int64  `json:"amountVnd"`
 		Reason     string `json:"reason"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
-	o, already, err := h.bill.MarkPaid(c.Request().Context(), a, id, req.PaymentRef, req.Reason)
+	o, already, err := h.bill.MarkPaid(c.Request().Context(), a, id, req.PaymentRef, req.AmountVND, req.Reason)
 	if err != nil {
 		return billingError(c, err, "mark the order paid")
 	}

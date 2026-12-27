@@ -53,11 +53,12 @@ func TestResolvePlanAndBanner(t *testing.T) {
 
 func TestCapsAndCosts(t *testing.T) {
 	s := &EntitlementService{dayCap: 5, ttsCap: 100}
-	if l := s.capped(Limit{Metric: MetricSpeech, Period: PeriodDay, Max: 80}); l.Max != 5 {
-		t.Fatalf("day cap: %d", l.Max)
+	// The AI cap is a separate ai_total counter (Reserve), not a cap on each plan limit.
+	if l := s.capped(Limit{Metric: MetricSpeech, Period: PeriodDay, Max: 80}); l.Max != 80 {
+		t.Fatalf("plan limit changed by the AI cap: %d", l.Max)
 	}
-	if l := s.capped(Limit{Metric: MetricSpeech, Period: PeriodDay, Max: Unlimited}); l.Max != 5 {
-		t.Fatalf("day cap on unlimited: %d", l.Max)
+	if l := s.capped(Limit{Metric: MetricTTS, Period: PeriodDay, Max: Unlimited}); l.Max != 100 {
+		t.Fatalf("tts cap on unlimited: %d", l.Max)
 	}
 	if l := s.capped(Limit{Metric: MetricLessons, Period: PeriodMonth, Max: 10}); l.Max != 10 {
 		t.Fatalf("month not capped: %d", l.Max)

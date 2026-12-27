@@ -160,6 +160,9 @@ func (s *PronunciationService) SubmitAttempt(ctx context.Context, userID uuid.UU
 		return nil, fmt.Errorf("score pronunciation: %w", err)
 	}
 
+	// Azure answered (and billed): from here on the work is not stopped by the client going
+	// away, so the paid result is stored (SUB-001 P2 review).
+	ctx = context.WithoutCancel(ctx)
 	audioURL, err := s.storage.Save(ctx, audioWAV)
 	if err != nil {
 		return nil, fmt.Errorf("store audio: %w", err)
@@ -200,7 +203,7 @@ func (s *PronunciationService) SubmitAttempt(ctx context.Context, userID uuid.UU
 		log.Printf("speaking rubric: %v", err)
 	} else {
 		if task.GradingLocked {
-			lockCriteria(graded)
+			lockCriteria(graded, task.GradingLockReason)
 		}
 		applyRubric(attempt, graded, st.Segs)
 	}
@@ -281,12 +284,15 @@ func (s *PronunciationService) gradeInBackground(id uuid.UUID, in GradeInput, st
 	}()
 }
 
-// lockCriteria marks the LLM criteria of a quick-step result as locked by the plan limit
-// (they were left not assessed because the LLM is not called).
-func lockCriteria(res *rubric.Result) {
+// lockCriteria marks the LLM criteria not assessed with reason (default plan_limit: over the
+// plan's ielts_grading limit; grader_unavailable: the usage store failed, "try again").
+func lockCriteria(res *rubric.Result, reason string) {
+	if reason == "" {
+		reason = ReasonPlanLimit
+	}
 	for i, na := range res.NotAssessed {
 		if na.Reason == "grader_unavailable" {
-			res.NotAssessed[i].Reason = ReasonPlanLimit
+			res.NotAssessed[i].Reason = reason
 		}
 	}
 }

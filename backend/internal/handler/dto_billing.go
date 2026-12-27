@@ -128,12 +128,17 @@ type learnerPlansJSON struct {
 	Bank            *bankJSON         `json:"bank"`
 	Orders          []orderJSON       `json:"orders"`
 	Entitlements    *entitlementsJSON `json:"entitlements,omitempty"`
+	// TermsAccepted: the learner accepted the terms (needed before the first order);
+	// TermsVersion is the version to send to POST /api/me/accept-terms.
+	TermsAccepted bool   `json:"termsAccepted"`
+	TermsVersion  string `json:"termsVersion"`
 }
 
 type bankJSON struct {
 	BIN         string `json:"bin"`
 	AccountNo   string `json:"accountNo"`
 	AccountName string `json:"accountName"`
+	BankName    string `json:"bankName"`
 }
 
 // orderJSON: a manual order (learner and admin).
@@ -160,6 +165,7 @@ type vietQRJSON struct {
 	Amount      int64  `json:"amount"`
 	Content     string `json:"content"`
 	ImageURL    string `json:"imageUrl"`
+	BankName    string `json:"bankName"`
 }
 
 func textPtr(s string, valid bool) *string {
@@ -177,7 +183,7 @@ func toOrderJSON(o sqlcgen.PaymentOrder, now time.Time, qr *service.VietQR) orde
 		Expired: o.Status == "pending" && !now.Before(o.ExpiresAt.Time),
 	}
 	if qr != nil && o.Status == "pending" && !out.Expired {
-		out.VietQR = &vietQRJSON{BankBIN: qr.BankBIN, AccountNo: qr.AccountNo, AccountName: qr.AccountName, Amount: qr.Amount, Content: qr.Content, ImageURL: qr.ImageURL}
+		out.VietQR = &vietQRJSON{BankBIN: qr.BankBIN, AccountNo: qr.AccountNo, AccountName: qr.AccountName, Amount: qr.Amount, Content: qr.Content, ImageURL: qr.ImageURL, BankName: qr.BankName}
 	}
 	return out
 }

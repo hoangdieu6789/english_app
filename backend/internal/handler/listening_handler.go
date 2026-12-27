@@ -309,15 +309,17 @@ func (h *ListeningHandler) TTS(c echo.Context) error {
 				return resp
 			}
 			if err != nil {
-				return echo.NewHTTPError(http.StatusServiceUnavailable, "usage check failed").SetInternal(err)
+				return middleware.ReserveErrorResponse(c, h.ttsMisses, uid, err)
 			}
 			reserved = r
 		}
 	}
 	rel, err := h.tts.Path(c.Request().Context(), text, voice, slow)
 	if err != nil {
-		if reserved != nil {
-			h.ttsMisses.Release(c.Request().Context(), reserved) // failed: does not count
+		// Give the clip back when Azure was not billed: a text refused before the call, or a
+		// typed provider failure (not a client that went away after Azure answered).
+		if reserved != nil && (errors.Is(err, service.ErrTTSText) || service.IsUpstreamFailure(c.Request().Context(), err)) {
+			h.ttsMisses.Release(c.Request().Context(), reserved)
 		}
 		if errors.Is(err, service.ErrTTSText) {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())

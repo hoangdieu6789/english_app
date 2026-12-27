@@ -85,6 +85,7 @@ type Config struct {
 	// SUB-001 P2 manual payments: the bank account of the VietQR transfer page. Any of the
 	// three empty = the payment feature is off (the upgrade page says "not available yet").
 	BankBIN, BankAccountNo, BankAccountName string
+	BankName                                string // shown on /upgrade, e.g. "Vietcombank" (optional)
 	// Provider prices of the AI cost estimate, in VND (COST_*; business review defaults).
 	CostSpeechPerSecond, CostTTSPerChar, CostLLMFeedback, CostLLMGrading, CostLLMLesson float64
 }
@@ -182,6 +183,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		BankBIN:             strings.TrimSpace(getEnv("BANK_BIN", "")),
 		BankAccountNo:       strings.TrimSpace(getEnv("BANK_ACCOUNT_NO", "")),
 		BankAccountName:     strings.TrimSpace(getEnv("BANK_ACCOUNT_NAME", "")),
+		BankName:            strings.TrimSpace(getEnv("BANK_NAME", "")),
 		CostSpeechPerSecond: parseFloat("COST_SPEECH_VND_PER_SECOND", getenv("COST_SPEECH_VND_PER_SECOND"), 11.6),
 		CostTTSPerChar:      parseFloat("COST_TTS_VND_PER_CHAR", getenv("COST_TTS_VND_PER_CHAR"), 0.39),
 		CostLLMFeedback:     parseFloat("COST_LLM_FEEDBACK_VND", getenv("COST_LLM_FEEDBACK_VND"), 300),

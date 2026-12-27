@@ -28,7 +28,7 @@ export type Entitlements = {
 export type Price = { id: string; plan: string; months: number; priceVnd: number; founding: boolean; active: boolean };
 export type PlanLimit = { plan: string; metric: Metric; period: Period; max: number };
 
-export type VietQR = { bankBin: string; accountNo: string; accountName: string; amount: number; content: string; imageUrl: string };
+export type VietQR = { bankBin: string; accountNo: string; accountName: string; bankName: string; amount: number; content: string; imageUrl: string };
 
 export type Order = {
   id: string;
@@ -51,7 +51,10 @@ export type BillingPlans = {
   limits: PlanLimit[];
   paymentsEnabled: boolean;
   foundingUntil: string | null;
-  bank: { bin: string; accountNo: string; accountName: string } | null;
+  bank: { bin: string; accountNo: string; accountName: string; bankName: string } | null;
+  /** Accepted the terms (needed before the first order); termsVersion is what to accept. */
+  termsAccepted: boolean;
+  termsVersion: string;
   orders: Order[];
   entitlements?: Entitlements;
 };
@@ -120,10 +123,44 @@ export function bannerMessage(b: RenewalBanner | null): { key: string; params: R
   return null;
 }
 
-/** A banner dismissed today stays hidden until tomorrow (and comes back on the next milestone). */
+/** A banner dismissed today (the learner's local date) stays hidden until tomorrow (and comes back on the next milestone). */
 export function bannerDismissKey(b: RenewalBanner, today: string): string {
   return `speakup.banner.${b.kind}.${b.daysLeft}.${today}`;
 }
+
+/** The learner's local calendar date, YYYY-MM-DD (not UTC: a Vietnamese evening is the next UTC day only after 07:00). */
+export function localDay(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Paths a running mock test covers (backend MeterOrMock routes). */
+const MOCK_COVERED = ["/pronunciation/attempts", "/ielts/followup"];
+
+/** The X-Mock-Test-Id value for a request path, or null (only covered paths carry it). */
+export function mockTestHeader(path: string, id: string | null): string | null {
+  return id && MOCK_COVERED.includes(path) ? id : null;
+}
+
+/** One plan limit (max units) for a metric and period, or null when the plan has none. -1 = unlimited. */
+export function limitOf(limits: PlanLimit[], plan: string, metric: Metric, period: Period): number | null {
+  return limits.find((l) => l.plan === plan && l.metric === metric && l.period === period)?.max ?? null;
+}
+
+/** The numbers in the paywall and trial copy, from the live plan limits (admins can change them). */
+export function planCopyParams(limits: PlanLimit[]): Record<string, number | string> {
+  const n = (v: number | null) => (v == null ? "?" : v < 0 ? "∞" : v);
+  return {
+    grading: n(limitOf(limits, "premium", "ielts_grading", "day")),
+    speech: n(limitOf(limits, "premium", "speech_scoring", "day")),
+    mocks: n(limitOf(limits, "premium", "mock_tests", "month")),
+    trialMocks: n(limitOf(limits, "trial", "mock_tests", "total")),
+    trialDays: TRIAL_DAYS,
+  };
+}
+
+/** The reverse trial length (backend service.TrialDays). */
+export const TRIAL_DAYS = 7;
 
 /** 149000 → "149.000₫" (vi) / "₫149,000" (en). */
 export function formatVnd(n: number, locale: string): string {

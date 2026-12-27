@@ -94,7 +94,8 @@ type azurePhoneme struct {
 	AccuracyScore float32 `json:"AccuracyScore"`
 }
 
-func (s *AzurePronunciationScorer) Score(ctx context.Context, audioWAV []byte, referenceText string) (*ScoreResult, error) {
+func (s *AzurePronunciationScorer) Score(ctx context.Context, audioWAV []byte, referenceText string) (_ *ScoreResult, err error) {
+	defer func() { err = asUpstream(err) }()
 	// Miscue (omitted / inserted words) needs a reference text.
 	return s.score(ctx, audioWAV, referenceText, referenceText != "")
 }
