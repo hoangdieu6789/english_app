@@ -17,7 +17,7 @@ export const chunking = {
   "chunk.marks.wordMissing": "Nên dừng ngắn trước \"{word}\"",
   "chunk.marks.count": "{n} chỗ cần sửa",
 
-  "chunk.save": "Lưu vào sổ",
+  "chunk.save": "Lưu vào Sổ từ",
   "chunk.saved": "Đã lưu",
   "chunk.saveFailed": "Chưa lưu được, thử lại",
 

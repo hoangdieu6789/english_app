@@ -3,8 +3,6 @@
 // The steps and mistakes per sound are in lib/mouth-guide.ts.
 export const sounds = {
   "nav.sounds": "Khẩu hình",
-  "nav.short.sounds": "Khẩu hình",
-  "nav.title.sounds": "Khẩu hình",
   "nav.sub.sounds": "Cách đặt môi, răng và lưỡi cho từng âm tiếng Anh, lỗi người Việt hay gặp và cách sửa",
   "sounds.loadFailed": "Chưa tải được hướng dẫn. Kiểm tra kết nối mạng rồi tải lại trang nhé.",
   "sounds.search": "Tìm âm hoặc từ",
@@ -38,7 +36,7 @@ export const sounds = {
   "sounds.note": "Lưu ý",
   "sounds.listen": "Nghe {word}",
   "sounds.listenSlow": "Nghe chậm {word}",
-  "sounds.pairs": "Luyện với cặp âm",
+  "sounds.pairs": "Luyện ở trang Cặp âm",
   "sounds.pairLink": "Luyện cặp {pair}",
   "sounds.allSounds": "Tất cả các âm",
   "sounds.legend.air": "Luồng hơi",

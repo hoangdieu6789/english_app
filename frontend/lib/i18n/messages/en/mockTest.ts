@@ -71,7 +71,6 @@ export const mockTest: Record<keyof typeof source, string> = {
   "mock.report.missing": "No score yet for: {missing}. The band uses the other criteria only.",
   "mock.report.answered": "Answered: {n} of {total}",
   "mock.report.disclaimer": "This is an estimate from automatic scoring, not an official IELTS score.",
-  "mock.backToPractice": "Back to Practice",
   "mock.again": "New mock test",
   "mock.practiceLink.title": "Ready for all three parts?",
   "mock.practiceLink.text": "Mock test: Part 1, 2 and 3 in a row, with an estimated band.",

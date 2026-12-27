@@ -70,7 +70,6 @@ export const mockTest = {
   "mock.report.missing": "Chưa có điểm cho: {missing}. Band chỉ tính từ các tiêu chí còn lại.",
   "mock.report.answered": "Đã trả lời: {n}/{total}",
   "mock.report.disclaimer": "Đây là điểm ước tính do máy chấm, không phải điểm IELTS chính thức.",
-  "mock.backToPractice": "Về trang luyện nói",
   "mock.again": "Thi thử bài mới",
   "mock.practiceLink.title": "Sẵn sàng thi cả ba phần?",
   "mock.practiceLink.text": "Bài thi thử: Part 1, 2 và 3 liền nhau, có band ước tính.",

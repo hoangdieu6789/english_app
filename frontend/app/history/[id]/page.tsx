@@ -43,7 +43,7 @@ export default function AttemptPage() {
       <div className="fade" style={{ maxWidth: 860, display: "flex", flexDirection: "column", gap: 16 }}>
         <Link href="/history" className="ds-back">
           <Icon name="back" />
-          <span>{t("history.back")}</span>
+          <span>{t("nav.backTo")} {t("nav.history")}</span>
         </Link>
         {view.loading && (
           <Loading style={{ display: "flex", flexDirection: "column", gap: 16 }}>

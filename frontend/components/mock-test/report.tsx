@@ -143,7 +143,7 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
       <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
         <Link href="/practice" className="ds-btn ds-btn-outline">
           <Icon name="back" />
-          <span>{t("mock.backToPractice")}</span>
+          <span>{t("nav.backTo")} {t("nav.practice")}</span>
         </Link>
         <button onClick={onNew} className="ds-btn">
           <Icon name="refresh" />

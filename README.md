@@ -15,21 +15,24 @@ docs/       Plans and notes
 ### Refresh token: stored in the database, rotated on use
 Refresh tokens are stored in the `refresh_tokens` table (SHA-256 hash, never the raw token) instead of stateless JWTs, so they can be revoked early (logout, password change, suspected break-in). Every call to `/api/auth/refresh` revokes the old token at once and issues a new one (rotation). This blocks replay attacks when a stolen refresh token has already been used once. The revoke is one conditional `UPDATE ... WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() RETURNING ...` in the same transaction as the new token, so of two parallel refreshes with the same token exactly one wins and the other gets 401.
 
-**Reuse detection:** presenting a token that was already rotated (column `rotated`, migration `000021`) more than 30 s ago means a copy of it leaked, so every refresh token of that user is revoked and all their devices must sign in again. Inside the 30 s grace period (a second tab refreshing at the same moment) the token is only refused; the frontend then repeats the call once with the cookie the other tab got. Tokens revoked by logout or a password reset are only refused, they do not end other sessions. Password reset (use link → new hash → revoke sessions) also runs in one transaction.
+**Reuse detection:** presenting a token that was already rotated (column `rotated`, migration `000021`) more than 30 s ago means a copy of it leaked, so every refresh token of that user is revoked and all their devices must sign in again. Inside the 30 s grace period (a second tab refreshing at the same moment) the token is only refused; the frontend then repeats the call once with the cookie the other tab got. Tokens revoked by logout or a password reset are only refused, they do not end other sessions. Password reset (use link → new hash → revoke sessions) also runs in one transaction. An hourly job (`service.TokenCleanup`) deletes refresh tokens that expired or were revoked more than 7 days ago and reset links used or expired more than 1 day ago; recently rotated tokens stay, so reuse detection still sees them, and a deleted token is simply unknown (401).
 
 - Access token: JWT HS256, 15 minutes, signing method checked explicitly (prevents algorithm-confusion attacks).
 - Refresh token: random 256-bit hex, 30 days.
 
 ### Cookie transport (not localStorage)
-Access and refresh tokens are set as **httpOnly, SameSite=Lax cookies**. The access token uses path `/`; the refresh token is limited to path `/api/auth` to reduce exposure. JavaScript cannot read the tokens, which protects against XSS. CORS uses `AllowCredentials: true` with `AllowOrigins` set to the exact frontend domain (never `*`, which credentialed cookies do not allow).
+Access and refresh tokens are set as **httpOnly, SameSite=Lax cookies**. The access token uses path `/`; the refresh token is limited to path `/api/auth` to reduce exposure. JavaScript cannot read the tokens, which protects against XSS. CORS uses `AllowCredentials: true` with `AllowOrigins` set to the exact frontend domain (never `*`, which credentialed cookies do not allow). The cookies are `Secure` unless `COOKIE_SECURE=false` (plain-http setups: local dev, Compose, the k3s cluster on the Mac set it explicitly); the start-up log says which. The API refuses to start without a `JWT_ACCESS_SECRET` of at least 32 bytes, and `DATABASE_URL` has no default password (default `postgres://postgres@localhost:5432/english_app`).
 
 ### Stored audio (`/uploads/*`)
 Attempt recordings, lesson audio and cached TTS clips are served by `internal/handler/uploads_handler.go` to signed-in learners only (the access cookie; same site, so `<audio src>` sends it). A recording (`<uuid>.wav`, `pronunciation_attempts.audio_url`) is served only to the learner who made the attempt; lesson audio (`lessons/<uuid>.<ext>`, `lessons.audio_path`) to learners who may open the lesson (shared or their own, the same rule as `GET /api/lessons/:id`); TTS clips (`tts/<sha1>.mp3`) to any signed-in learner. Unknown files, other learners' files and deleted files are all 404. `Cache-Control: private, max-age=86400`; Range requests (seeking) work. A link copied out of the app no longer plays when signed out. The frontend reloads an `<audio>` once after renewing the session when the cookie expired while the page was open (`lib/media-reload.ts`).
 
 The middleware `internal/middleware/jwt_auth.go` reads the token in this order: the `Authorization: Bearer` header first (for a future mobile app), then the cookie (web). The same API serves web and mobile without backend changes.
 
+### Security headers (web)
+`frontend/proxy.ts` sets a Content-Security-Policy with a fresh nonce on every page request (`frontend/lib/csp.ts`): scripts only from the app itself plus the nonce (Next adds it to its inline scripts, `app/layout.tsx` to the theme boot script), `style-src 'unsafe-inline'` (React `style` attributes), images/audio from the app, the API origin (`NEXT_PUBLIC_API_BASE_URL`), `blob:` and `data:`, YouTube embeds as the only frames, `frame-ancestors 'none'`, no `upgrade-insecure-requests` (the cluster serves plain http). `next.config.ts` adds `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `Permissions-Policy: microphone=(self), camera=(), geolocation=(self)` (the "Sun" theme asks for the location) to every response. The API sends `nosniff` on `/uploads/*`. A new external host (fonts, analytics, another embed) must be added to `lib/csp.ts`.
+
 ### sqlc: queries grouped by domain
-`db/queries/{auth,pronunciation,practice,vocab,progress}.sql`: one file per domain, easy to maintain as features grow (especially the spaced-repetition and progress-snapshot queries of later phases). sqlc uses the `pgx/v5` driver (not `database/sql`) to match `pgxpool.Pool` directly. Nullable `TIMESTAMPTZ`/`TEXT` columns become `pgtype.Timestamptz`/`pgtype.Text`; the repository layer converts them to plain `*time.Time`/`*string` before returning `internal/domain` structs, so the service and handler layers do not depend on pgtype.
+`db/queries/{auth,pronunciation,practice,vocab,progress}.sql`: one file per domain, easy to maintain as features grow (especially the spaced-repetition and progress queries). sqlc uses the `pgx/v5` driver (not `database/sql`) to match `pgxpool.Pool` directly. Nullable `TIMESTAMPTZ`/`TEXT` columns become `pgtype.Timestamptz`/`pgtype.Text`; the repository layer converts them to plain `*time.Time`/`*string` before returning `internal/domain` structs, so the service and handler layers do not depend on pgtype.
 
 ### Clean Architecture
 `domain` (plain structs) ← `repository` (interface + sqlc implementation) ← `service` (business logic, no Echo import) ← `handler` (Echo, request/response parsing only). `internal/i18n` has no Echo either (services import it); handlers read the request language with `middleware.RequestLang` and pass it to services as a string. `internal/layering` tests that domain, repository, service and i18n never depend on Echo. Repositories can be mocked in service unit tests, and the service layer can be reused if gRPC or a CLI is added later.
@@ -39,7 +42,7 @@ The middleware `internal/middleware/jwt_auth.go` reads the token in this order: 
 ### Backend
 ```bash
 cd backend
-cp env.example .env   # fill in JWT_ACCESS_SECRET, JWT_REFRESH_PEPPER
+cp env.example .env   # JWT_ACCESS_SECRET (>= 32 bytes) and COOKIE_SECURE=false for http dev
 docker compose up -d
 migrate -database "$DATABASE_URL" -path db/migrations up
 go run cmd/api/main.go
@@ -56,7 +59,7 @@ npm run dev
 ```bash
 docker compose up -d --build
 ```
-Order: Postgres (5432) → `migrate` job (applies the schema, then exits) → backend (8080) → frontend (3000). Set `JWT_ACCESS_SECRET`/`JWT_REFRESH_PEPPER` in the environment first if you do not want the dev defaults. `backend/docker-compose.yml` (Postgres only) is kept for the local `go run` workflow without building images.
+Order: Postgres (5432) → `migrate` job (applies the schema, then exits) → backend (8080) → frontend (3000). Set `JWT_ACCESS_SECRET` (at least 32 bytes) in the environment first if you do not want the dev default. `backend/docker-compose.yml` (Postgres only) is kept for the local `go run` workflow without building images.
 
 ## Speaking assessment (speaking rubric)
 

@@ -967,6 +967,31 @@ a:hover {
 .navitem[aria-current="page"] .ds-icon {
   color: var(--ds-primary);
 }
+/* Sidebar nav: Home, then the groups (lib/nav.ts NAV_GROUPS), each with a small label line.
+   44px rows (not 48) and tight group labels: the whole sidebar (logo, nav, account card) is 763px
+   tall, so it fits a 768px-tall window with no scroll; shorter windows scroll the sidebar. */
+.app-nav {
+  padding: var(--ds-space-2) var(--ds-space-3) var(--ds-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.app-nav .navitem {
+  min-height: 44px;
+}
+.app-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+.app-nav-label {
+  padding: 4px 14px 0;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ds-text-muted);
+}
 
 /* Square icon button in the header (theme toggle, account on phones). */
 .app-iconbtn {
@@ -1544,7 +1569,7 @@ a:hover {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr); /* one column per page, however many there are */
-    column-gap: 2px;
+    column-gap: 0; /* six tabs at 320px: 52.6px each (TAB_WORD_MAX_PX, lib/nav.ts) */
     position: fixed;
     left: 0;
     right: 0;
@@ -1557,12 +1582,13 @@ a:hover {
   .app-bottomnav a,
   .app-bottomnav > button {
     min-width: 0;
-    white-space: nowrap;
     letter-spacing: -0.01em;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
+    /* Icons on one line whether a label takes one line or two. */
+    justify-content: flex-start;
+    padding-top: 4px;
     gap: 2px;
     min-height: 56px;
     border-radius: var(--ds-radius-lg);
@@ -1575,7 +1601,7 @@ a:hover {
   .app-bottomnav > button {
     border: none;
     background: none;
-    padding: 0;
+    padding: 4px 0 0;
     font-family: inherit;
     cursor: pointer;
   }
@@ -1589,13 +1615,23 @@ a:hover {
   .app-bottomnav > button[data-active="true"] .ds-icon {
     color: var(--ds-primary);
   }
-  /* Labels are at most SHORT_LABEL_MAX (7) letters (lib/nav.ts, scripts/nav.test.mjs): they fit
-     a 51px tab at 320px, and at 360px with a 112.5% root font (measured). A much wider system font
-     is cut with an ellipsis, not spilled over. */
+  /* The label is the page's name: a two-word name wraps onto two lines at the space when it is
+     wider than the tab. No word is wider than a tab at 320px (TAB_WORD_MAX_PX, lib/nav.ts, checked
+     by scripts/nav.test.mjs), also at 360px with a 112.5% root font. A much wider system font is
+     cut, not spilled over. */
   .app-bottomnav .app-tab-label {
     max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    /* Clip sideways only: Vietnamese marks above a letter may reach past the line box. */
+    overflow-x: clip;
+    text-align: center;
+    line-height: 1.15;
+  }
+  /* From 380px a little room on each side, so two long one-line names never touch ("Trang chủ"
+     next to "Luyện nói" at 390px wraps instead). Narrower, the names wrap anyway. */
+  @media (min-width: 380px) {
+    .app-bottomnav .app-tab-label {
+      padding-inline: 2px;
+    }
   }
   .app-menu-more {
     display: flex;

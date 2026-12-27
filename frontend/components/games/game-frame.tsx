@@ -505,7 +505,7 @@ function EndScreen({
           </button>
         )}
         <Link href="/games" className="ds-btn ds-btn-lg ds-btn-outline">
-          <Icon name="back" size="md" /> {t("games.backToGames")}
+          <Icon name="back" size="md" /> {t("nav.backTo")} {t("nav.games")}
         </Link>
       </div>
     </div>

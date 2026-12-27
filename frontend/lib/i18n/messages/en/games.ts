@@ -12,7 +12,7 @@ export const games: Record<keyof typeof source, string> = {
   "games.deck.band6": "Band 6",
   "games.deck.band7": "Band 7",
   "games.deck.band8": "Band 8",
-  "games.deck.mineHint": "Words you said wrongly and new words from Review; words you missed in games come first. With few words, words of your band are added.",
+  "games.deck.mineHint": "Words you saved, words you said wrongly and your new words; words you missed in games come first. With few words, words of your band are added.",
   "games.deck.bandHint": "Common words (NGSL/NAWL) at this band, in a random order.",
 
   "games.hud.score": "Score",
@@ -31,13 +31,12 @@ export const games: Record<keyof typeof source, string> = {
   "games.next": "Next",
   "games.again": "Play again",
   "games.changeDeck": "Change words",
-  "games.backToGames": "Back to the games",
 
   "games.end.correct": "{n}/{total} right",
   "games.end.best": "Best {n}",
   "games.end.newBest": "New best!",
   "games.end.learn": "{n, plural, one {# word to learn} other {# words to learn}}",
-  "games.end.reviewNote": "Words that are in Review come up for review now.",
+  "games.end.reviewNote": "Words that are in My words come up for review now.",
   "games.end.perfect": "No mistakes. Great!",
   "games.end.great": "Brilliant!",
   "games.end.good": "Nice work!",
