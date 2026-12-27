@@ -18,6 +18,8 @@ import { Loading, Skeleton } from "@/components/skeleton";
 import { isLang, useI18n } from "@/lib/i18n";
 import { NAV_GROUPS, NAV_ITEMS, OTHER_PAGES, PHONE_MORE, PHONE_QUERY, PHONE_TABS } from "@/lib/nav";
 import { isStaff } from "@/lib/roles";
+import { RenewalBanner } from "@/components/billing/renewal-banner";
+import { UpgradeDialog } from "@/components/billing/upgrade-dialog";
 
 function initials(email: string) {
   return email.split("@")[0].slice(0, 2).toUpperCase();
@@ -430,10 +432,12 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
                   <p>{pageSubtitle}</p>
                 </div>
               )}
+              {data && page !== "upgrade" && <RenewalBanner />}
               {children}
             </div>
           </div>
         </main>
+        {data && <UpgradeDialog />}
       </div>
 
       <div ref={moreRef}>

@@ -1,0 +1,114 @@
+// Plans, entitlements, orders and the admin billing screens (SUB-001 P2): the calls to
+// backend/internal/handler/billing_handler.go. Types in lib/billing.ts (pure, tested).
+import { postJSON, request } from "./http";
+import { queryKeys } from "./query-keys";
+import type { BillingPlans, Entitlements, Metric, Order, Period, PlanLimit, Price } from "./billing";
+
+export const entitlementsQuery = {
+  queryKey: queryKeys.entitlements(),
+  queryFn: () => request<Entitlements>("/me/entitlements"),
+  staleTime: 60_000,
+} as const;
+
+export const billingPlansQuery = {
+  queryKey: queryKeys.billingPlans(),
+  queryFn: () => request<BillingPlans>("/billing/plans"),
+} as const;
+
+export function createOrder(priceId: string) {
+  return postJSON<{ order: Order; created: boolean }>("/billing/orders", { priceId });
+}
+
+export type AppEvent = "paywall_shown" | "upgrade_clicked" | "renew_banner_clicked" | "checkout_viewed";
+
+/** A product event (funnel). Fire and forget: a failure never bothers the learner. */
+export function sendEvent(name: AppEvent, props: Record<string, string | number | boolean> = {}) {
+  postJSON("/events", { name, props }).catch(() => undefined);
+}
+
+// ---------- admin ----------
+
+export type Rate = { count: number; base: number; rate: number | null };
+export type CostlyUser = { userId: string; email: string; calls: number; costVnd: number };
+
+export type AdminOverview = {
+  signups30d: number;
+  signups7d: number;
+  activation: Rate;
+  d1: Rate;
+  d7: Rate;
+  d30: Rate;
+  active7d: number;
+  active30d: number;
+  trialToPaid: Rate;
+  renewal: Rate;
+  revenue30dVnd: number;
+  payers30d: number;
+  premiumNow: number;
+  trialNow: number;
+  paywallUsers7d: number;
+  paywallShown30d: number;
+  upgradeClicked30d: number;
+  ordersCreated30d: number;
+  ordersPaid30d: number;
+  ordersPending: number;
+  aiCost30dVnd: number;
+  costPerActiveVnd: number;
+  costAlerts: CostlyUser[];
+  costAlertVnd: number;
+};
+
+export type AdminCatalog = {
+  plans: { code: string; nameVi: string; nameEn: string; rank: number; sold: boolean; graceDays: number; active: boolean }[];
+  prices: Price[];
+  limits: PlanLimit[];
+};
+
+export type UsageReport = {
+  from: string;
+  days: { day: string; metric: Metric; calls: number; covered: number; costVnd: number }[];
+  totals: Record<string, number>;
+  totalVnd: number;
+  top: CostlyUser[];
+  costs: { speechPerSecond: number; ttsPerChar: number; llmFeedback: number; llmGrading: number; llmLesson: number };
+};
+
+export type AdminOrder = Order & { userId: string; email: string };
+export type AdminOrderList = { items: AdminOrder[]; total: number; page: number; pageSize: number };
+
+export type Subscription = {
+  id: string;
+  plan: string;
+  source: string;
+  campaign: string | null;
+  startsAt: string;
+  endsAt: string;
+  amountVnd: number | null;
+  paymentRef: string | null;
+  reason: string | null;
+  orderId: string | null;
+  canceledAt: string | null;
+  createdAt: string;
+};
+
+export type UserBilling = { entitlements: Entitlements; subscriptions: Subscription[]; orders: Order[]; costMonthVnd: number };
+
+export type LimitEdit = { plan: string; metric: Metric; period: Period; max: number | null };
+export type PriceEdit = { id: string; priceVnd: number; active: boolean };
+
+export const billingAdminApi = {
+  overview: () => request<AdminOverview>("/admin/overview"),
+  plans: () => request<AdminCatalog>("/admin/plans"),
+  savePlans: (limits: LimitEdit[], prices: PriceEdit[], reason: string) =>
+    request<AdminCatalog>("/admin/plans", { method: "PUT", body: JSON.stringify({ limits, prices, reason }) }),
+  usage: (days: number) => request<UsageReport>(`/admin/usage?days=${days}`),
+  orders: (f: { status: string; q: string; page: number }) =>
+    request<AdminOrderList>(`/admin/orders?${new URLSearchParams({ status: f.status, q: f.q, page: String(f.page) })}`),
+  markPaid: (id: string, paymentRef: string, reason: string) =>
+    postJSON<{ order: Order; alreadyPaid: boolean }>(`/admin/orders/${id}/mark-paid`, { paymentRef, reason }),
+  cancelOrder: (id: string, reason: string) => postJSON<Order>(`/admin/orders/${id}/cancel`, { reason }),
+  userBilling: (id: string) => request<UserBilling>(`/admin/users/${id}/billing`),
+  grant: (id: string, body: { plan: string; days: number; reason: string; amountVnd?: number; paymentRef?: string }) =>
+    postJSON<Subscription>(`/admin/users/${id}/grant`, body),
+  resetUsage: (id: string, metric: Metric) => postJSON<{ cleared: number }>(`/admin/users/${id}/usage/reset`, { metric }),
+};

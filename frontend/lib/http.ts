@@ -32,10 +32,22 @@ export function renewSession(): Promise<boolean> {
 
 const NO_REFRESH = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout", "/auth/forgot-password", "/auth/reset-password"];
 
+// The running mock test (POST /api/ielts/mock-tests id), or null.
+let mockTestId: string | null = null;
+const MOCK_COVERED = ["/pronunciation/attempts", "/ielts/followup"];
+
+/** Marks the calls of a running mock test (null when it ends). */
+export function setMockTestId(id: string | null) {
+  mockTestId = id;
+}
+
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   // The learner's language: backend messages, AI feedback and meanings follow it.
   const headers = new Headers(init.headers);
   headers.set("X-App-Lang", getCurrentLang());
+  // A running mock test covers its answers and follow-ups (SUB-001 P2): they don't use the
+  // learner's other limits.
+  if (mockTestId && MOCK_COVERED.includes(path)) headers.set("X-Mock-Test-Id", mockTestId);
   const call = () => fetch(`${API_BASE_URL}${path}`, { ...init, headers, credentials: "include" });
   let res = await call();
   if (res.status !== 401 || NO_REFRESH.includes(path)) return res;
@@ -63,18 +75,30 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 export class ApiError extends Error {
   status: number;
   code: string;
+  /** The parsed error body (e.g. the 429 quota_exceeded fields: metric, limit, resetsAt). */
+  data: unknown;
 
-  constructor(status: number, message: string, code = "") {
+  constructor(status: number, message: string, code = "", data: unknown = undefined) {
     super(message);
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
+
+/** Window event of a plan limit (SUB-001 P2): every failed call whose body is a 429
+ * quota_exceeded fires it once with the body as detail; components/upgrade-dialog.tsx shows
+ * the paywall. No caller needs to handle it. */
+export const QUOTA_EVENT = "speakup:quota";
 
 /** The ApiError for a non-2xx response: the backend's `message`, else fallback. */
 export async function errorFrom(res: Response, fallback: string): Promise<ApiError> {
   const body = await res.json().catch(() => ({ message: res.statusText }));
-  return new ApiError(res.status, body.message ?? fallback, typeof body.code === "string" ? body.code : "");
+  const code = typeof body.code === "string" ? body.code : "";
+  if (code === "quota_exceeded" && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(QUOTA_EVENT, { detail: body }));
+  }
+  return new ApiError(res.status, body.message ?? fallback, code, body);
 }
 
 /** A JSON call through apiFetch: sends Content-Type application/json, throws an ApiError

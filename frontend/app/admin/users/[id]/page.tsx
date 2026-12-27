@@ -14,6 +14,7 @@ import { RadioButtons } from "@/components/radio-buttons";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import { adminApi, type AdminUserDetail } from "@/lib/admin-api";
 import { meQuery } from "@/lib/auth-api";
+import { UserBillingCard } from "@/components/admin/admin-billing";
 import { useI18n } from "@/lib/i18n";
 import { LANGUAGES } from "@/lib/i18n/languages";
 import { queryKeys } from "@/lib/query-keys";
@@ -325,6 +326,13 @@ export default function AdminUserPage() {
           <>
             <Profile d={d} />
             <Usage d={d} />
+            <UserBillingCard
+              userId={d.user.id}
+              blocked={(() => {
+                const b = actBlock(me.data?.role, me.data?.id, d.user.role, d.user.id);
+                return b === "self" ? t("admin.block.self") : b === "rank" ? t("admin.block.rank") : null;
+              })()}
+            />
             {/* key: a fresh form after each change (the role picker starts at the saved role). */}
             <Actions key={`${d.user.role}-${d.user.status}`} d={d} myRole={me.data?.role} myId={me.data?.id} notices={notices} setNotices={setNotices} />
             <AdminAudit targetId={d.user.id} title={t("admin.user.history")} />

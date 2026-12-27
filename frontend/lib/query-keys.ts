@@ -32,4 +32,12 @@ export const queryKeys = {
   adminUser: <T>(id: T) => ["admin", "user", id] as const,
   adminAudit: <T>(filter: T) => ["admin", "audit", filter] as const,
   adminInvites: () => ["admin", "invites"] as const,
+  /** SUB-001 P2: the learner's plan and usage; the price list and orders. */
+  entitlements: () => ["entitlements"] as const,
+  billingPlans: () => ["billing-plans"] as const,
+  adminOverview: () => ["admin", "overview"] as const,
+  adminPlans: () => ["admin", "plans"] as const,
+  adminUsage: <T>(days: T) => ["admin", "usage", days] as const,
+  adminOrders: <T>(filter: T) => ["admin", "orders", filter] as const,
+  adminUserBilling: <T>(id: T) => ["admin", "user", id, "billing"] as const,
 };

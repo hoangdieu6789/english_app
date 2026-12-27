@@ -59,6 +59,8 @@ import {
   Contrast,
   Copy,
   LockKeyhole,
+  Crown,
+  Landmark,
   LockOpen,
   ShieldCheck,
   Users,
@@ -170,6 +172,9 @@ export const ICONS = {
   copy: Copy,
   disable: LockKeyhole,
   enable: LockOpen,
+  lock: LockKeyhole,
+  premium: Crown,
+  bank: Landmark,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

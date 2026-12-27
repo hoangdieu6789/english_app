@@ -7,13 +7,14 @@ import { AdminAudit } from "@/components/admin/admin-audit";
 import { AdminInvites } from "@/components/admin/admin-invites";
 import { AdminStats } from "@/components/admin/admin-stats";
 import { AdminUsers } from "@/components/admin/admin-users";
+import { AdminOrders, AdminOverviewKpis, AdminPlans, AdminUsage } from "@/components/admin/admin-billing";
 import { NotAllowed } from "@/components/admin/admin-ui";
 import { meQuery } from "@/lib/auth-api";
 import { useI18n } from "@/lib/i18n";
-import { isStaff } from "@/lib/roles";
+import { canSetRoles, isStaff } from "@/lib/roles";
 import { useTabs } from "@/lib/use-tabs";
 
-const TABS = ["users", "invites", "audit"] as const;
+const TABS = ["overview", "users", "orders", "plans", "usage", "invites", "audit"] as const;
 type Tab = (typeof TABS)[number];
 
 // The admin console (SUB-001 P1): overview, users, invites and the audit log. Only owners and
@@ -22,7 +23,7 @@ type Tab = (typeof TABS)[number];
 export default function AdminPage() {
   const { t } = useI18n();
   const me = useQuery(meQuery);
-  const [tab, setTab] = useState<Tab>("users");
+  const [tab, setTab] = useState<Tab>("overview");
   const tabs = useTabs({ tabs: TABS, selected: tab, onSelect: setTab, label: t("admin.tabs") });
   const role = me.data?.role;
 
@@ -33,7 +34,7 @@ export default function AdminPage() {
       ) : (
         <div className="fade" style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
           <AdminStats />
-          <div style={{ display: "flex", minWidth: 0 }}>
+          <div style={{ display: "flex", minWidth: 0, overflowX: "auto" }}>
             <div {...tabs.listProps} className="ds-tabs" style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
               {TABS.map((id) => (
                 <button
@@ -61,7 +62,11 @@ export default function AdminPage() {
             </div>
           </div>
           <div {...tabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+            {tab === "overview" && <AdminOverviewKpis />}
             {tab === "users" && <AdminUsers />}
+            {tab === "orders" && <AdminOrders canWrite={canSetRoles(role)} />}
+            {tab === "plans" && <AdminPlans canWrite={canSetRoles(role)} />}
+            {tab === "usage" && <AdminUsage />}
             {tab === "invites" && <AdminInvites myRole={role} />}
             {tab === "audit" && <AdminAudit title={t("admin.audit.title")} />}
           </div>

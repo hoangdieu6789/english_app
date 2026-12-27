@@ -1,0 +1,158 @@
+// Plans, limits and payments (SUB-001 P2): the types of /api/me/entitlements and
+// /api/billing/*, and the pure logic of the usage meter, the renewal banner and the price
+// cards. No imports, so scripts/billing.test.mjs can load it directly.
+
+export type Metric = "speech_scoring" | "ielts_grading" | "mock_tests" | "ai_feedback" | "ai_lessons" | "tts_clips";
+export type Period = "day" | "month" | "total";
+export type PlanCode = "free" | "trial" | "premium";
+
+export const METRICS: Metric[] = ["speech_scoring", "ielts_grading", "mock_tests", "ai_feedback", "ai_lessons", "tts_clips"];
+
+export type MetricUsage = { metric: Metric; period: Period; limit: number; used: number; resetsAt: string | null };
+
+export type RenewalBanner = { kind: "ends_soon" | "last_day" | "grace" | "trial_ends_soon" | "trial_last_day"; daysLeft: number; endsAt: string };
+
+export type Entitlements = {
+  plan: PlanCode;
+  startedAt: string | null;
+  endsAt: string | null;
+  inGrace: boolean;
+  graceEndsAt: string | null;
+  trialUsed: boolean;
+  lastPremiumEndedAt: string | null;
+  usage: MetricUsage[];
+  banner: RenewalBanner | null;
+  now: string;
+};
+
+export type Price = { id: string; plan: string; months: number; priceVnd: number; founding: boolean; active: boolean };
+export type PlanLimit = { plan: string; metric: Metric; period: Period; max: number };
+
+export type VietQR = { bankBin: string; accountNo: string; accountName: string; amount: number; content: string; imageUrl: string };
+
+export type Order = {
+  id: string;
+  code: string;
+  priceId: string;
+  plan: string;
+  months: number;
+  amountVnd: number;
+  status: "pending" | "paid" | "expired" | "canceled" | "refunded" | "mismatch";
+  paymentRef: string | null;
+  paidAt: string | null;
+  expiresAt: string;
+  createdAt: string;
+  expired: boolean;
+  vietqr?: VietQR;
+};
+
+export type BillingPlans = {
+  prices: Price[];
+  limits: PlanLimit[];
+  paymentsEnabled: boolean;
+  foundingUntil: string | null;
+  bank: { bin: string; accountNo: string; accountName: string } | null;
+  orders: Order[];
+  entitlements?: Entitlements;
+};
+
+/** The 429 body of a plan limit (backend middleware.QuotaBody). */
+export type QuotaBody = {
+  code: "quota_exceeded";
+  message: string;
+  metric: Metric;
+  period: Period;
+  limit: number;
+  plan: PlanCode;
+  resetsAt: string | null;
+  upgrade: boolean;
+};
+
+export function isQuotaBody(x: unknown): x is QuotaBody {
+  const b = x as Partial<QuotaBody> | null;
+  return !!b && b.code === "quota_exceeded" && typeof b.metric === "string";
+}
+
+/** The paywall dialog opens for every plan limit except new TTS clips: the app then uses the
+ * browser voice by itself, so a dialog would interrupt listening for nothing. */
+export function opensPaywall(b: QuotaBody): boolean {
+  return b.metric !== "tts_clips";
+}
+
+export type MeterState = { unlimited: boolean; left: number; pct: number; tone: "ok" | "warn" | "full" };
+
+/** The usage meter of one limit: share used (0..100), units left and a tone (warn from 80%). */
+export function meterState(u: Pick<MetricUsage, "limit" | "used">): MeterState {
+  if (u.limit < 0) return { unlimited: true, left: Infinity, pct: 0, tone: "ok" };
+  if (u.limit === 0) return { unlimited: false, left: 0, pct: 100, tone: "full" };
+  const used = Math.max(0, Math.min(u.used, u.limit));
+  const pct = Math.round((used / u.limit) * 100);
+  return { unlimited: false, left: u.limit - used, pct, tone: used >= u.limit ? "full" : pct >= 80 ? "warn" : "ok" };
+}
+
+/** The meter rows to show: one per metric, the shortest period first (the one learners hit);
+ * a metric with a day and a month limit shows the day one with the month as a note. */
+export function meterRows(usage: MetricUsage[]): { main: MetricUsage; also: MetricUsage[] }[] {
+  const order: Record<Period, number> = { day: 0, month: 1, total: 2 };
+  const out: { main: MetricUsage; also: MetricUsage[] }[] = [];
+  for (const m of METRICS) {
+    const rows = usage.filter((u) => u.metric === m).sort((a, b) => order[a.period] - order[b.period]);
+    if (rows.length) out.push({ main: rows[0], also: rows.slice(1) });
+  }
+  return out;
+}
+
+/** Message key + params of the renewal banner (null = no banner). */
+export function bannerMessage(b: RenewalBanner | null): { key: string; params: Record<string, number> } | null {
+  if (!b) return null;
+  switch (b.kind) {
+    case "ends_soon":
+      return { key: "billing.banner.endsSoon", params: { n: b.daysLeft } };
+    case "last_day":
+      return { key: "billing.banner.lastDay", params: {} };
+    case "grace":
+      return { key: "billing.banner.grace", params: { n: b.daysLeft } };
+    case "trial_ends_soon":
+      return { key: "billing.banner.trialEndsSoon", params: { n: b.daysLeft } };
+    case "trial_last_day":
+      return { key: "billing.banner.trialLastDay", params: {} };
+  }
+  return null;
+}
+
+/** A banner dismissed today stays hidden until tomorrow (and comes back on the next milestone). */
+export function bannerDismissKey(b: RenewalBanner, today: string): string {
+  return `speakup.banner.${b.kind}.${b.daysLeft}.${today}`;
+}
+
+/** 149000 → "149.000₫" (vi) / "₫149,000" (en). */
+export function formatVnd(n: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(n);
+}
+
+/** Price per day, rounded to 100₫ (a month = 30 days): 379000 / 3 months → 4200. */
+export function perDay(priceVnd: number, months: number): number {
+  return Math.round(priceVnd / (months * 30) / 100) * 100;
+}
+
+/** Saving against buying 1-month blocks, in whole percent (0 when none). */
+export function savePct(priceVnd: number, months: number, monthlyVnd: number): number {
+  if (months <= 1 || monthlyVnd <= 0) return 0;
+  return Math.max(0, Math.round((1 - priceVnd / (months * monthlyVnd)) * 100));
+}
+
+/** The hero card: the 3-month plan when sold (the business review's exam-sprint plan). */
+export function heroPrice(prices: Price[]): string | null {
+  return prices.find((p) => !p.founding && p.months === 3)?.id ?? prices[0]?.id ?? null;
+}
+
+/** Whole days from now to iso (at least 0, rounded up). */
+export function daysUntil(iso: string | null, now: Date): number {
+  if (!iso) return 0;
+  return Math.max(0, Math.ceil((new Date(iso).getTime() - now.getTime()) / 86_400_000));
+}
+
+/** The order the transfer page shows: the newest open (pending, not expired) one. */
+export function openOrder(orders: Order[]): Order | null {
+  return orders.find((o) => o.status === "pending" && !o.expired) ?? null;
+}

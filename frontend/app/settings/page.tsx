@@ -14,6 +14,7 @@ import { goalsQuery } from "@/lib/review-api";
 import { useSessionStore } from "@/lib/session-store";
 import { useLogout } from "@/lib/use-logout";
 import { Icon } from "@/components/icon";
+import { UsageMeter } from "@/components/billing/usage-meter";
 
 const WIDTH = 760;
 
@@ -77,6 +78,10 @@ export default function SettingsPage() {
               <Skeleton w="90%" h={14} />
             </Loading>
           )}
+        </Section>
+
+        <Section title={t("billing.meter.title")}>
+          <UsageMeter />
         </Section>
 
         <Section title={t("settings.account.title")}>
