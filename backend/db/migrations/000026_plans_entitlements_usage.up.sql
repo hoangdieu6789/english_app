@@ -127,11 +127,13 @@ CREATE TABLE app_events (
                                           'trial_started', 'renew_banner_clicked', 'quota_exceeded',
                                           'checkout_viewed')),
   props      JSONB NOT NULL DEFAULT '{}',
+  -- client = sent by the app (POST /api/events, rate limited); server = written by the API.
+  source     TEXT NOT NULL DEFAULT 'server' CHECK (source IN ('server', 'client')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_app_events_name ON app_events(name, created_at DESC);
 -- POST /api/events rate limit (per user per minute) and retention (90 days).
-CREATE INDEX idx_app_events_user ON app_events(user_id, created_at DESC);
+CREATE INDEX idx_app_events_user ON app_events(user_id, source, created_at DESC);
 CREATE INDEX idx_app_events_created ON app_events(created_at);
 
 -- A mock test reserves one mock_tests unit when it starts; its answers and follow-ups then

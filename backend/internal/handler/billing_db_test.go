@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/middleware"
@@ -21,6 +22,12 @@ import (
 )
 
 func newBillingAPIEnv(t *testing.T, bank service.BankConfig) *adminEnv {
+	return newBillingAPIEnvWith(t, bank, nil)
+}
+
+// newBillingAPIEnvWith lets a test plug real services into the router (with nil, the table
+// handlers: routes that need a service are only reached up to their middleware).
+func newBillingAPIEnvWith(t *testing.T, bank service.BankConfig, mutate func(h *Handlers, pool *pgxpool.Pool)) *adminEnv {
 	t.Helper()
 	env := newAdminEnv(t)
 	env.cfg.SignupAllowedEmails = "" // anyone may sign up (to see the reverse trial)
@@ -41,6 +48,9 @@ func newBillingAPIEnv(t *testing.T, bank service.BankConfig) *adminEnv {
 	h.Auth.SetSignupHook(func(ctx context.Context, id uuid.UUID) { _ = ent.StartTrial(ctx, id) })
 	h.Admin = NewAdminHandler(service.NewAdminService(adminRepo, adminTx, env.cfg))
 	h.Billing = NewBillingHandler(ent, bill)
+	if mutate != nil {
+		mutate(&h, pool)
+	}
 	e := echo.New()
 	e.HTTPErrorHandler = middleware.ErrorHandler(e, nil)
 	RegisterRoutes(e, jwtAuth, nil, h)

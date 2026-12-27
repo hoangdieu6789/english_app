@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"englishapp/backend/internal/repository"
 )
 
 func (env *billingEnv) disable(uid uuid.UUID) {
@@ -324,5 +326,83 @@ func TestIsUpstreamFailure(t *testing.T) {
 	}
 	if !strings.Contains(up.Error(), "azure 500") {
 		t.Fatal(up)
+	}
+}
+
+// S3: with the kill switch on, calls covered by a mock test count toward ai_total (without
+// using a plan metric); over it the session use is not taken; a failed call gives both back.
+func TestDBKillSwitchCountsMockCalls(t *testing.T) {
+	env := newBillingEnv(t)
+	ctx := context.Background()
+	uid := env.user("mockcap", "learner")
+	capped := NewEntitlementService(repository.NewBilling(env.pool), 2, 0)
+	capped.SetClock(env.clock)
+	sid, _, err := capped.StartMock(ctx, uid) // mock_tests unit: not an AI call of the cap
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if ok, err := capped.UseMock(ctx, uid, sid); !ok || err != nil {
+			t.Fatalf("use %d: %t %v", i, ok, err)
+		}
+	}
+	ok, err := capped.UseMock(ctx, uid, sid)
+	var qe *QuotaError
+	if ok || !errors.As(err, &qe) || !qe.Cap {
+		t.Fatalf("third covered call over the cap: %t %v", ok, err)
+	}
+	var uses int
+	_ = env.pool.QueryRow(ctx, `SELECT uses FROM mock_test_sessions WHERE id = $1`, sid).Scan(&uses)
+	if uses != 2 || env.used(uid, MetricAITotal, PeriodDay) != 2 || env.used(uid, MetricSpeech, PeriodDay) != 0 {
+		t.Fatalf("uses=%d ai_total=%d speech=%d, want 2/2/0", uses, env.used(uid, MetricAITotal, PeriodDay), env.used(uid, MetricSpeech, PeriodDay))
+	}
+	capped.ReleaseMock(ctx, uid, sid)
+	if env.used(uid, MetricAITotal, PeriodDay) != 1 {
+		t.Fatalf("ai_total after a refund = %d, want 1", env.used(uid, MetricAITotal, PeriodDay))
+	}
+}
+
+// Nit: the event limit is atomic under parallel requests, and server-side events do not count.
+func TestDBClientEventsAtomicAndServerEventsFree(t *testing.T) {
+	env := newBillingEnv(t)
+	ctx := context.Background()
+	uid := env.user("evpar", "learner")
+	env.set(time.Now())
+	for i := 0; i < 70; i++ { // server events (quota_exceeded …) are not the learner's
+		if err := env.ent.Event(ctx, &uid, EventQuotaExceeded, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	var okN, limited atomic.Int32
+	for i := 0; i < EventRatePerMinute+20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			switch err := env.ent.ClientEvent(ctx, uid, EventPaywallShown, nil); {
+			case err == nil:
+				okN.Add(1)
+			case errors.Is(err, ErrEventRateLimited):
+				limited.Add(1)
+			default:
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if okN.Load() != EventRatePerMinute || limited.Load() != 20 {
+		t.Fatalf("accepted=%d limited=%d, want %d/20", okN.Load(), limited.Load(), EventRatePerMinute)
+	}
+}
+
+func TestBankNameLengthInCharacters(t *testing.T) {
+	b := BankConfig{BIN: "970436", AccountNo: "0123456789", AccountName: "NGUYEN VAN A",
+		BankName: strings.Repeat("Ngân hàng Ngoại thương ", 2)} // > 40 bytes, < 60 characters
+	if err := b.Validate(); err != nil {
+		t.Fatalf("Vietnamese bank name: %v", err)
+	}
+	b.BankName = strings.Repeat("ạ", 61)
+	if b.Validate() == nil {
+		t.Fatal("61 characters accepted")
 	}
 }

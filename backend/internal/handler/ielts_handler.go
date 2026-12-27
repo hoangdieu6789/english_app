@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -44,7 +45,8 @@ func (h *IeltsHandler) StartMock(c echo.Context) error {
 	}
 	id, exp, err := h.mocks.StartMock(c.Request().Context(), uid)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to start the mock test").SetInternal(err)
+		// The mock_tests unit was taken by the meter: give it back (nothing was delivered).
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to start the mock test").SetInternal(fmt.Errorf("%w: %w", service.ErrNotDelivered, err))
 	}
 	return c.JSON(http.StatusCreated, mockSessionJSON{ID: id.String(), ExpiresAt: exp.UTC(), MaxUses: service.MockSessionMaxUses})
 }

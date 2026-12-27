@@ -114,6 +114,7 @@ function Prices({ data }: { data: BillingPlans }) {
   const [consent, setConsent] = useState(false);
   const [consentErr, setConsentErr] = useState(false);
   const consentRef = useRef<HTMLInputElement>(null);
+  const consentBoxRef = useRef<HTMLDivElement>(null);
   const needTerms = !data.termsAccepted;
   const order = useMutation({
     mutationFn: async (priceId: string) => {
@@ -163,7 +164,10 @@ function Prices({ data }: { data: BillingPlans }) {
                   onClick={() => {
                     if (needTerms && !consent) {
                       setConsentErr(true);
-                      consentRef.current?.focus();
+                      // Phones: the box sits below the price cards; bring the whole box (and its
+                      // error line) to the middle, clear of the bottom tab bar, then focus.
+                      consentBoxRef.current?.scrollIntoView({ block: "center" });
+                      consentRef.current?.focus({ preventScroll: true });
                       return;
                     }
                     setChosen(p.id);
@@ -178,7 +182,7 @@ function Prices({ data }: { data: BillingPlans }) {
           })}
         </div>
         {needTerms && data.paymentsEnabled && (
-          <div className="pay-consent">
+          <div className="pay-consent" ref={consentBoxRef}>
             <label className="auth-check">
               <input
                 ref={consentRef}

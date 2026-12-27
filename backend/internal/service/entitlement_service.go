@@ -465,17 +465,47 @@ func (s *EntitlementService) StartMock(ctx context.Context, userID uuid.UUID) (u
 // UseMock takes one use of the user's running mock test; false when it is not theirs, has
 // expired or is used up (the call is then metered normally).
 func (s *EntitlementService) UseMock(ctx context.Context, userID, sessionID uuid.UUID) (bool, error) {
-	_, err := s.db.UseMockSession(ctx, sqlcgen.UseMockSessionParams{ID: sessionID, UserID: userID, Now: repository.TS(s.now())})
-	if repository.IsNoRows(err) {
-		return false, nil
-	}
-	return err == nil, err
+	now := s.now()
+	used := false
+	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		_, err := tx.UseMockSession(ctx, sqlcgen.UseMockSessionParams{ID: sessionID, UserID: userID, Now: repository.TS(now)})
+		if repository.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// The kill switch counts covered calls too (without using a plan metric): over it the
+		// session use is rolled back with the transaction.
+		if s.dayCap > 0 {
+			_, err := tx.ReserveUsage(ctx, sqlcgen.ReserveUsageParams{
+				UserID: userID, Metric: MetricAITotal, Period: PeriodDay, PeriodStart: repository.Date(periodStart(PeriodDay, now, PlanState{})), MaxUnits: int32(s.dayCap),
+			})
+			if repository.IsNoRows(err) {
+				return &QuotaError{Metric: MetricMock, Period: PeriodDay, Limit: s.dayCap, ResetsAt: resetsAt(PeriodDay, now), Cap: true}
+			}
+			if err != nil {
+				return err
+			}
+		}
+		used = true
+		return nil
+	})
+	return used && err == nil, err
 }
 
-// ReleaseMock gives back a mock-test use whose call failed.
+// ReleaseMock gives back a mock-test use whose call failed (and its kill-switch unit).
 func (s *EntitlementService) ReleaseMock(ctx context.Context, userID, sessionID uuid.UUID) {
-	if err := s.db.ReleaseMockSession(context.WithoutCancel(ctx), sqlcgen.ReleaseMockSessionParams{ID: sessionID, UserID: userID}); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	if err := s.db.ReleaseMockSession(ctx, sqlcgen.ReleaseMockSessionParams{ID: sessionID, UserID: userID}); err != nil {
 		log.Printf("entitlements: release mock use: %v", err)
+	}
+	if s.dayCap > 0 {
+		if err := s.db.ReleaseUsage(ctx, sqlcgen.ReleaseUsageParams{
+			UserID: userID, Metric: MetricAITotal, Period: PeriodDay, PeriodStart: repository.Date(periodStart(PeriodDay, s.now(), PlanState{})),
+		}); err != nil {
+			log.Printf("entitlements: release ai_total: %v", err)
+		}
 	}
 }
 
@@ -507,17 +537,30 @@ func (s *EntitlementService) ClientEvent(ctx context.Context, userID uuid.UUID, 
 	if err != nil {
 		return err
 	}
-	n, err := s.db.CountRecentUserEvents(ctx, sqlcgen.CountRecentUserEventsParams{
-		UserID: repository.UUIDParam(&userID), Since: repository.TS(s.now().Add(-time.Minute)),
-	})
+	if props == nil {
+		props = map[string]any{}
+	}
+	raw, err := json.Marshal(props)
 	if err != nil {
 		return err
 	}
-	if n >= EventRatePerMinute {
-		return ErrEventRateLimited
-	}
-	uid := userID
-	return s.Event(ctx, &uid, name, props)
+	// Lock + count + insert in one transaction: atomic under parallel requests; only the
+	// learner's own client events count (server events such as quota_exceeded do not).
+	return s.db.InTx(ctx, func(tx *repository.Billing) error {
+		if err := tx.LockUserEvents(ctx, userID); err != nil {
+			return err
+		}
+		n, err := tx.InsertClientEvent(ctx, sqlcgen.InsertClientEventParams{
+			UserID: userID, Name: name, Props: raw, Since: repository.TS(s.now().Add(-time.Minute)), MaxEvents: EventRatePerMinute,
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrEventRateLimited
+		}
+		return nil
+	})
 }
 
 // Event records a product event (fixed names; props are small, no personal data).

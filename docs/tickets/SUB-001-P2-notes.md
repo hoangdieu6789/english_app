@@ -232,6 +232,33 @@ trial note, Admin → Orders amount field / 409 mismatch / closed-order hint, us
 `internal/handler/billing_review_db_test.go`, meter/TTS/founding unit tests,
 `scripts/billing.test.mjs` (header scope, local date, live-limit copy).
 
+## Re-review suggestions (round 3, 2026-12-28)
+
+- **S1 refunds on AI routes.** Coach (`/coach/sample`, improve) and examiner (`/ielts/followup`)
+  errors are now `<feature error>: <ErrUpstream>: <cause>` (`unavailable()`), so the meter sees
+  the typed provider failure; an unusable (unparseable) reply counts as a failed call too.
+  `/review/vocab` wraps the enricher's cause (`ErrVocabUnenriched: ErrUpstream: …`); a save
+  error after the call keeps the unit. "No AI provider configured" and a mock-test start that
+  fails after the meter took the unit are `ErrNotDelivered` and refunded too
+  (`service.IsRefundable`). A covered follow-up whose provider fails gives the session use back.
+  DB tests with a failing fake LLM / enricher on the real router: `/coach/sample`,
+  `/ielts/followup`, `/review/vocab` → 503 and `ai_feedback` stays 0 (also with no provider);
+  mock follow-up → session uses 0; mock start failure → `mock_tests` unit back.
+- **S2 /upgrade on phones.** A price tapped without the consent tick scrolls the consent box
+  to the middle (`scrollIntoView({block: "center"})`), then focuses the checkbox without a
+  second scroll. Checked at 390×844 vi: box 329–566 px, error line visible, tab bar from 773 px.
+- **S3 kill switch and mock tests.** With `AI_DAILY_LIMIT_PER_USER` set, each covered call takes
+  an `ai_total` unit in the same transaction as the session use (no plan metric); over the cap
+  → 429 without an upgrade hint and the session use is not taken; a refund gives both back.
+- **Nits.** Client events: advisory lock per learner + count-and-insert in one transaction
+  (`LockUserEvents` + `InsertClientEvent`), and only `source = 'client'` rows count (new
+  `app_events.source` column in 000026; server events such as `quota_exceeded` are free).
+  `BANK_NAME` length is counted in characters.
+
+Checks: `sqlc diff` clean, `go vet` clean, 000026 down/up, `go test -race -count=1 ./...` with
+`CI_REQUIRE_DB=1` green, govulncheck clean; frontend tsc, eslint, check-ui OK, `npm test`
+414/414, `next build` OK.
+
 ## Left for later / known gaps
 
 - payOS webhook (P3), e-mail reminders (P3), teachers / org plans (P4).

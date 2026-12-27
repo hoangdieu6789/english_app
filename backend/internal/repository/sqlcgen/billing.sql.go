@@ -179,23 +179,6 @@ func (q *Queries) CountOpenOrders(ctx context.Context, arg CountOpenOrdersParams
 	return count, err
 }
 
-const countRecentUserEvents = `-- name: CountRecentUserEvents :one
-SELECT count(*) FROM app_events WHERE user_id = $1 AND created_at > $2::timestamptz
-`
-
-type CountRecentUserEventsParams struct {
-	UserID pgtype.UUID        `json:"user_id"`
-	Since  pgtype.Timestamptz `json:"since"`
-}
-
-// POST /api/events rate limit.
-func (q *Queries) CountRecentUserEvents(ctx context.Context, arg CountRecentUserEventsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countRecentUserEvents, arg.UserID, arg.Since)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createMockSession = `-- name: CreateMockSession :one
 INSERT INTO mock_test_sessions (user_id, max_uses, expires_at) VALUES ($1, $2, $3) RETURNING id, user_id, uses, max_uses, expires_at, created_at
 `
@@ -449,6 +432,37 @@ type InsertAppEventParams struct {
 func (q *Queries) InsertAppEvent(ctx context.Context, arg InsertAppEventParams) error {
 	_, err := q.db.Exec(ctx, insertAppEvent, arg.Name, arg.Props, arg.UserID)
 	return err
+}
+
+const insertClientEvent = `-- name: InsertClientEvent :execrows
+INSERT INTO app_events (user_id, name, props, source)
+SELECT $1::uuid, $2, $3, 'client'
+WHERE (SELECT count(*) FROM app_events
+       WHERE user_id = $1::uuid AND source = 'client' AND created_at > $4::timestamptz) < $5::int
+`
+
+type InsertClientEventParams struct {
+	UserID    uuid.UUID          `json:"user_id"`
+	Name      string             `json:"name"`
+	Props     []byte             `json:"props"`
+	Since     pgtype.Timestamptz `json:"since"`
+	MaxEvents int32              `json:"max_events"`
+}
+
+// An app event, only while the learner sent fewer than max client events since `since`
+// (server-side events do not count). 0 rows = rate limited.
+func (q *Queries) InsertClientEvent(ctx context.Context, arg InsertClientEventParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertClientEvent,
+		arg.UserID,
+		arg.Name,
+		arg.Props,
+		arg.Since,
+		arg.MaxEvents,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertSubscription = `-- name: InsertSubscription :one
@@ -962,6 +976,17 @@ func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, er
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const lockUserEvents = `-- name: LockUserEvents :exec
+SELECT pg_advisory_xact_lock(hashtextextended('app_events:' || $1::uuid::text, 0))
+`
+
+// POST /api/events: serialises one learner's event inserts (transaction-scoped), so the
+// count-and-insert below holds under parallel requests.
+func (q *Queries) LockUserEvents(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockUserEvents, userID)
+	return err
 }
 
 const lockUserForBilling = `-- name: LockUserForBilling :one
