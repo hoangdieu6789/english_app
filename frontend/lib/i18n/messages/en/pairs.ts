@@ -4,7 +4,7 @@ export const pairs: Record<keyof typeof source, string> = {
   "nav.pairs": "Sound pairs",
   "nav.sub.pairs": "Hear and say words that differ in one sound (think / sink, ship / sheep...)",
   "pairs.listTitle": "Choose a sound pair",
-  "pairs.listWeak": "Ordered by the sounds you find hardest (from Stats).",
+  "pairs.listWeak": "Ordered by the sounds you find hardest (from Progress).",
   "pairs.listDefault": "Not enough data on your sounds yet: this is the suggested order for Vietnamese speakers.",
   "pairs.yourScore": "Your score for {sound}: {score}/100",
   "pairs.examples": "{n, plural, one {# pair} other {# pairs}}, e.g. {example}",

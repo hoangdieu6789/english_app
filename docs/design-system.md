@@ -215,7 +215,7 @@ Rules:
 
 - Sidebar (wide screens): logo + slogan, Home, then the pages in four groups by what the learner
   does (`NAV_GROUPS` in `lib/nav.ts`): Speaking (Practice, Mock test), Pronunciation (Mouth shapes,
-  Sound pairs), Listening and vocabulary (Listen, My words, Games), Your progress (Stats, History);
+  Sound pairs), Listening and vocabulary (Listen, My words, Games), Results (Progress, History);
   an account card at the bottom (email on one line, band) opens a small list (a disclosure):
   Settings, Sign out. A group is `role="group"` named by its visible label (`aria-labelledby`), not a
   heading (the sidebar comes before the page's `h1`). 44px rows and tight group labels: the whole
