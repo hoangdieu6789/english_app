@@ -69,7 +69,7 @@ export const listen = {
   "listen.fwd5": "Tiến 5 giây",
   "listen.position": "Vị trí trong bài",
   "listen.playLine": "Nghe câu này",
-  "listen.noTranscript": "Bài này chưa có lời bài, nên chỉ nghe được. Thêm lời bài để chép chính tả và lưu từ.",
+  "listen.noTranscript": "Bài này chưa có lời, nên chỉ nghe được. Thêm lời bài để chép chính tả và lưu từ.",
   "listen.save.hint": "Bôi đen một từ hoặc cụm từ trong lời bài (hoặc chạm vào một từ) để lưu vào Sổ từ.",
   "listen.save.button": "Lưu “{text}” vào Sổ từ",
   "listen.save.saving": "Đang lưu và tra nghĩa…",
