@@ -173,6 +173,9 @@ type ReviewResult struct {
 	Phonemes []domain.PhonemeScore
 }
 
+// Passed: the review counts as remembered (SM-2 quality 3 or more).
+func (r *ReviewResult) Passed() bool { return r.Quality >= 3 }
+
 // CleanupMisrecognised removes pronunciation words that are not English words (queued
 // before the dictionary check). It returns how many were removed.
 func (s *ReviewService) CleanupMisrecognised(ctx context.Context) (int, error) {
@@ -227,11 +230,7 @@ func (s *ReviewService) Review(ctx context.Context, userID, wordID uuid.UUID, au
 	score := res.OverallScore
 	for _, ws := range res.WordScores {
 		if normWordKey(ws.Word) == w.Word {
-			if ws.ErrorType == "omission" {
-				score = 0
-			} else {
-				score = ws.AccuracyScore
-			}
+			score = WordAccuracy(ws)
 			break
 		}
 	}

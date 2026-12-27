@@ -165,7 +165,7 @@ func (h *GameHandler) Save(c echo.Context) error {
 		log.Printf("games save: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the game").SetInternal(err)
 	}
-	resp := map[string]any{"best": best, "newBest": best == req.Score && req.Score > 0}
+	resp := map[string]any{"best": best, "newBest": service.IsNewBest(best, req.Score)}
 	if req.Level > 0 {
 		band, err := h.svc.LevelBandOf(c.Request().Context(), req.Level)
 		if err == nil {

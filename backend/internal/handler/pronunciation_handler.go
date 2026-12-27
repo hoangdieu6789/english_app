@@ -167,16 +167,11 @@ func (h *PronunciationHandler) questionSetID(c echo.Context, taskType string) (*
 	if err != nil {
 		return nil, echo.NewHTTPError(http.StatusBadRequest, "invalid questionSetId")
 	}
-	kind, err := service.QuestionKindForPart(taskType)
-	if err != nil {
-		return nil, echo.NewHTTPError(http.StatusBadRequest, "questionSetId needs taskType part1, part2 or part3")
-	}
-	set, err := h.questions.Get(c.Request().Context(), id)
-	if err != nil {
+	switch err := h.questions.CheckSetForTask(c.Request().Context(), id, taskType); {
+	case errors.Is(err, service.ErrQuestionSetNeedsPart), errors.Is(err, service.ErrQuestionSetForTask):
+		return nil, echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	case err != nil:
 		return nil, echo.NewHTTPError(http.StatusInternalServerError, "failed to load question set").SetInternal(err)
-	}
-	if set == nil || set.Kind != kind {
-		return nil, echo.NewHTTPError(http.StatusBadRequest, "unknown questionSetId for this taskType")
 	}
 	return &id, nil
 }
@@ -278,17 +273,7 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 		log.Printf("score word: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(middleware.RequestLang(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
-	score, phonemes := res.OverallScore, res.PhonemeScores
-	if len(res.WordScores) > 0 {
-		score, phonemes = res.WordScores[0].AccuracyScore, res.WordScores[0].Phonemes
-		if res.WordScores[0].ErrorType == "omission" {
-			score = 0
-		}
-	}
-	if phonemes == nil {
-		phonemes = []domain.PhonemeScore{}
-	}
-	return c.JSON(http.StatusOK, map[string]any{"word": word, "score": score, "heard": res.RecognizedText, "phonemes": phonemes})
+	return c.JSON(http.StatusOK, map[string]any{"word": word, "score": res.Score, "heard": res.Heard, "phonemes": res.Phonemes})
 }
 
 // attemptLang: the "lang" form field, else the request language header.

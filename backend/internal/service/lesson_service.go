@@ -99,6 +99,14 @@ func (s *LessonService) Get(ctx context.Context, userID, id uuid.UUID) (*domain.
 	return l, nil
 }
 
+// CanDeleteLesson reports whether the learner may delete the lesson (the API's "mine" and
+// "canDelete"): their own lesson, or a failed AI lesson they asked for. DeleteLesson
+// (db/queries/listening.sql) applies the same rule in its WHERE clause.
+func CanDeleteLesson(l *domain.Lesson, userID uuid.UUID) bool {
+	return (l.OwnerID != nil && *l.OwnerID == userID) ||
+		(l.CreatedBy != nil && *l.CreatedBy == userID && l.Status == domain.LessonFailed)
+}
+
 func (s *LessonService) Delete(ctx context.Context, userID, id uuid.UUID) error {
 	path, err := s.repo.Delete(ctx, id, userID)
 	if err != nil {

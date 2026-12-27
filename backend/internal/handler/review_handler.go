@@ -265,7 +265,7 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 		"word":     reviewWordJSON(res.Word),
 		"score":    res.Score,
 		"quality":  res.Quality,
-		"passed":   res.Quality >= 3,
+		"passed":   res.Passed(),
 		"heard":    res.Heard,
 		"phonemes": phonemes,
 	})

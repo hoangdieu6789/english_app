@@ -281,6 +281,9 @@ func (s *GameService) LevelBandOf(ctx context.Context, level int) (float32, erro
 }
 
 // Save checks and saves a finished game. A review card answered wrongly becomes due now.
+// IsNewBest: the play just saved with score set the game's best (a zero score never does).
+func IsNewBest(best, score int) bool { return best == score && score > 0 }
+
 func (s *GameService) Save(ctx context.Context, p *domain.GamePlay) (best int, err error) {
 	if !gameNames[p.Game] {
 		return 0, ErrUnknownGame

@@ -76,8 +76,8 @@ func (h *ListeningHandler) lessonJSON(l *domain.Lesson, full bool, uid uuid.UUID
 		"id": l.ID, "source": l.Source, "kind": l.Kind, "title": l.Title, "topic": l.Topic, "band": l.Band,
 		"durationSec": l.DurationSec, "status": l.Status, "error": l.Error, "credit": l.Credit,
 		"lines": l.Lines, "createdAt": l.CreatedAt, "progress": progressJSON(l.Progress),
-		"mine":      (l.OwnerID != nil && *l.OwnerID == uid) || (l.CreatedBy != nil && *l.CreatedBy == uid && l.Status == domain.LessonFailed),
-		"canDelete": (l.OwnerID != nil && *l.OwnerID == uid) || (l.CreatedBy != nil && *l.CreatedBy == uid && l.Status == domain.LessonFailed),
+		"mine":      service.CanDeleteLesson(l, uid),
+		"canDelete": service.CanDeleteLesson(l, uid),
 	}
 	if full {
 		segs := l.Segments
@@ -345,7 +345,7 @@ func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) e
 	case errors.Is(err, repository.ErrNotFound):
 		return echo.NewHTTPError(http.StatusNotFound, "not found")
 	case errors.Is(err, service.ErrNotebookInput):
-		if strings.Contains(err.Error(), "sentence") {
+		if errors.Is(err, service.ErrSentenceInput) {
 			return echo.NewHTTPError(http.StatusBadRequest, i18n.T(lang, i18n.MsgSentenceInvalid))
 		}
 		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(lang, i18n.MsgSavedInvalid))
@@ -357,7 +357,7 @@ func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) e
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(lang, i18n.MsgNoSpeech))
 	}
 	log.Printf("notebook: %s: %v", what, err)
-	if strings.Contains(err.Error(), "grade sentence") {
+	if errors.Is(err, service.ErrSentenceGrading) {
 		return echo.NewHTTPError(http.StatusBadGateway, i18n.T(lang, i18n.MsgLLMFailed)).SetInternal(err)
 	}
 	return echo.NewHTTPError(http.StatusInternalServerError, "failed to "+what).SetInternal(err)
