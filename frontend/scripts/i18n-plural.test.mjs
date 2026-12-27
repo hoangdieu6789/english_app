@@ -20,10 +20,24 @@ test("a number given as a string still picks the form", () => {
   assert.equal(formatMessage(CARDS, { n: "3" }, "en-US"), "3 cards due");
 });
 
-test("Vietnamese has only 'other', so a block always takes it", () => {
-  assert.equal(formatMessage("{n, plural, one {# thẻ A} other {# thẻ}}", { n: 1 }, "vi-VN"), "1 thẻ");
+// Vietnamese plural categories depend on the ICU/CLDR inside the JS engine: CLDR 48 (Node
+// <= 26.12, ICU 78) gives only "other"; CLDR 49 (Node 26.15, ICU 79) gives "one" for 1 too.
+// So this test follows Intl instead of pinning one CLDR's data, and the next one makes sure no
+// vi message depends on it.
+test("Vietnamese: the form is whatever Intl.PluralRules picks (CLDR 48 'other', CLDR 49 'one')", () => {
+  const block = "{n, plural, one {# thẻ (one)} other {# thẻ}}";
+  for (const n of [0, 1, 2, 5]) {
+    const cat = new Intl.PluralRules("vi-VN").select(n);
+    assert.equal(formatMessage(block, { n }, "vi-VN"), cat === "one" ? `${n} thẻ (one)` : `${n} thẻ`, `n=${n} (${cat})`);
+  }
   // A plain vi message (the normal case) is only placeholder substitution.
   assert.equal(formatMessage("{n} thẻ cần ôn", { n: 1 }, "vi-VN"), "1 thẻ cần ôn");
+});
+
+test("no Vietnamese message uses a plural block (vi does not inflect; CLDR changes can't touch it)", async () => {
+  const vi = await load("vi");
+  const withBlocks = Object.keys(vi).filter((k) => /\{\s*\w+\s*,\s*plural\s*,/.test(vi[k]));
+  assert.deepEqual(withBlocks, []);
 });
 
 test("text around the block, other placeholders inside and outside a form", () => {
