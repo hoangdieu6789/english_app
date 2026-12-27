@@ -18,7 +18,14 @@ type User struct {
 	DailyGoal    int    // recorded answers per day for the dashboard ring (5–50; 0 = not loaded, use the default)
 	SampleVoice  string // Azure voice for sample sentences ("" = the default voice)
 	CreatedAt    time.Time
+	// Role is users.role (rbac.Role: owner, admin, teacher, learner); "" from test fakes = learner.
+	Role       string
+	DisabledAt *time.Time // set = the account is disabled: no sign-in, no refresh, no admin routes
+	LastSeenAt *time.Time // last sign-in or refresh
 }
+
+// Disabled reports whether the account is disabled.
+func (u *User) Disabled() bool { return u.DisabledAt != nil }
 
 type RefreshToken struct {
 	ID        uuid.UUID

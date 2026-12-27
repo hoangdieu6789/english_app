@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -147,5 +148,17 @@ func toDomainUser(row sqlcgen.User) *domain.User {
 	if row.SampleVoice.Valid {
 		u.SampleVoice = row.SampleVoice.String
 	}
+	u.Role = row.Role
+	u.DisabledAt = timePtr(row.DisabledAt)
+	u.LastSeenAt = timePtr(row.LastSeenAt)
 	return u
+}
+
+// timePtr is a nullable timestamptz as a *time.Time (nil when NULL).
+func timePtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
 }

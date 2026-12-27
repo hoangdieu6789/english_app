@@ -1,0 +1,126 @@
+-- name: GetUserAccess :one
+-- RequirePermission: the role and status of the signed-in user, read on every admin request.
+SELECT role, disabled_at FROM users WHERE id = $1;
+
+-- name: TouchUserLastSeen :exec
+UPDATE users SET last_seen_at = now() WHERE id = $1;
+
+-- name: CreateUserWithRole :one
+-- Sign-up with an invite (the invite's role).
+INSERT INTO users (email, password_hash, role)
+VALUES ($1, $2, $3)
+RETURNING *;
+
+-- name: AdminListUsers :many
+-- q is matched as a substring of the e-mail; the caller escapes % _ and \ (ESCAPE '\').
+SELECT u.id, u.email, u.role, u.disabled_at, u.last_seen_at, u.created_at,
+  (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = u.id)::bigint AS attempts
+FROM users u
+WHERE (sqlc.narg(q)::text IS NULL OR u.email ILIKE '%' || sqlc.narg(q)::text || '%' ESCAPE '\')
+  AND (sqlc.narg(role)::text IS NULL OR u.role = sqlc.narg(role)::text)
+  AND (sqlc.narg(disabled)::boolean IS NULL OR (u.disabled_at IS NOT NULL) = sqlc.narg(disabled)::boolean)
+ORDER BY u.created_at DESC, u.id
+LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(page_offset);
+
+-- name: AdminCountUsers :one
+SELECT count(*) FROM users u
+WHERE (sqlc.narg(q)::text IS NULL OR u.email ILIKE '%' || sqlc.narg(q)::text || '%' ESCAPE '\')
+  AND (sqlc.narg(role)::text IS NULL OR u.role = sqlc.narg(role)::text)
+  AND (sqlc.narg(disabled)::boolean IS NULL OR (u.disabled_at IS NOT NULL) = sqlc.narg(disabled)::boolean);
+
+-- name: AdminLockUser :one
+-- Role and status changes lock the target row, so two admins cannot race the rules.
+SELECT id, email, role, disabled_at FROM users WHERE id = $1 FOR UPDATE;
+
+-- name: AdminLockUserByEmail :one
+-- The owner bootstrap command (api set-owner) finds the account by e-mail.
+SELECT id, email, role, disabled_at FROM users WHERE lower(email) = lower($1) FOR UPDATE;
+
+-- name: AdminListOwners :many
+SELECT id, email FROM users WHERE role = 'owner' ORDER BY created_at;
+
+-- name: AdminSetUserRole :exec
+UPDATE users SET role = $2 WHERE id = $1;
+
+-- name: AdminSetUserDisabled :exec
+UPDATE users
+SET disabled_at = CASE WHEN sqlc.arg(disabled)::boolean THEN now() ELSE NULL END
+WHERE id = $1;
+
+-- name: AdminUserStats :one
+-- Usage of one learner from the existing tables (no new counters in P1).
+SELECT
+  (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = $1)::bigint AS attempts_total,
+  (SELECT count(*) FROM pronunciation_attempts a WHERE a.user_id = $1 AND a.created_at > now() - interval '7 days')::bigint AS attempts_7d,
+  (SELECT max(a.created_at) FROM pronunciation_attempts a WHERE a.user_id = $1)::timestamptz AS last_attempt_at,
+  (SELECT count(*) FROM lessons l WHERE l.owner_id = $1)::bigint AS lessons,
+  (SELECT count(*) FROM review_words r WHERE r.user_id = $1)::bigint AS review_words,
+  (SELECT count(*) FROM game_plays g WHERE g.user_id = $1)::bigint AS game_plays,
+  (SELECT count(*) FROM refresh_tokens t WHERE t.user_id = $1 AND t.revoked_at IS NULL AND t.expires_at > now())::bigint AS live_sessions;
+
+-- name: AdminOverviewStats :one
+SELECT
+  (SELECT count(*) FROM users)::bigint AS users_total,
+  (SELECT count(*) FROM users WHERE role IN ('owner', 'admin'))::bigint AS admins,
+  (SELECT count(*) FROM users WHERE disabled_at IS NOT NULL)::bigint AS disabled,
+  (SELECT count(*) FROM users WHERE created_at > now() - interval '7 days')::bigint AS new_7d,
+  (SELECT count(*) FROM users WHERE last_seen_at > now() - interval '7 days')::bigint AS active_7d,
+  (SELECT count(*) FROM pronunciation_attempts WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')::bigint AS attempts_today,
+  (SELECT count(*) FROM pronunciation_attempts WHERE created_at > now() - interval '7 days')::bigint AS attempts_7d,
+  (SELECT count(*) FROM lessons WHERE owner_id IS NOT NULL AND created_at > now() - interval '7 days')::bigint AS lessons_7d;
+
+-- name: InsertAudit :one
+-- The only write to audit_log (append-only: no UPDATE or DELETE query exists).
+INSERT INTO audit_log (actor_id, action, target_type, target_id, detail, ip)
+VALUES (sqlc.narg(actor_id), $1, $2, $3, $4, sqlc.narg(ip))
+RETURNING id;
+
+-- name: ListAudit :many
+SELECT l.id, l.actor_id, au.email AS actor_email, l.action, l.target_type, l.target_id,
+  tu.email AS target_email, l.detail, l.created_at
+FROM audit_log l
+LEFT JOIN users au ON au.id = l.actor_id
+LEFT JOIN users tu ON l.target_type = 'user' AND tu.id::text = l.target_id
+WHERE (sqlc.narg(actor_id)::uuid IS NULL OR l.actor_id = sqlc.narg(actor_id)::uuid)
+  AND (sqlc.narg(target_type)::text IS NULL OR l.target_type = sqlc.narg(target_type)::text)
+  AND (sqlc.narg(target_id)::text IS NULL OR l.target_id = sqlc.narg(target_id)::text)
+  AND (sqlc.narg(action)::text IS NULL OR l.action = sqlc.narg(action)::text)
+ORDER BY l.created_at DESC, l.id DESC
+LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(page_offset);
+
+-- name: CountAudit :one
+SELECT count(*) FROM audit_log l
+WHERE (sqlc.narg(actor_id)::uuid IS NULL OR l.actor_id = sqlc.narg(actor_id)::uuid)
+  AND (sqlc.narg(target_type)::text IS NULL OR l.target_type = sqlc.narg(target_type)::text)
+  AND (sqlc.narg(target_id)::text IS NULL OR l.target_id = sqlc.narg(target_id)::text)
+  AND (sqlc.narg(action)::text IS NULL OR l.action = sqlc.narg(action)::text);
+
+-- name: CreateInvite :one
+INSERT INTO invites (token_hash, email, role, max_uses, note, created_by, expires_at)
+VALUES ($1, sqlc.narg(email), $2, $3, $4, $5, $6)
+RETURNING *;
+
+-- name: ListInvites :many
+SELECT i.id, i.email, i.role, i.max_uses, i.uses, i.note, i.created_by, cu.email AS created_by_email,
+  i.expires_at, i.revoked_at, i.created_at
+FROM invites i
+LEFT JOIN users cu ON cu.id = i.created_by
+ORDER BY i.created_at DESC
+LIMIT 200;
+
+-- name: RevokeInvite :one
+-- No row when the invite is unknown or already revoked.
+UPDATE invites SET revoked_at = now()
+WHERE id = $1 AND revoked_at IS NULL
+RETURNING id, email, role;
+
+-- name: GetInviteByHash :one
+SELECT * FROM invites WHERE token_hash = $1;
+
+-- name: RedeemInvite :one
+-- Uses one invite, in one statement: of two parallel sign-ups on the last use only one gets
+-- the row. No row when unknown, revoked, expired, used up or bound to another e-mail.
+UPDATE invites SET uses = uses + 1
+WHERE token_hash = sqlc.arg(token_hash) AND revoked_at IS NULL AND expires_at > now()
+  AND uses < max_uses AND (email IS NULL OR email = sqlc.arg(email)::text)
+RETURNING *;

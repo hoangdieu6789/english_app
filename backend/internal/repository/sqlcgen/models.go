@@ -5,9 +5,22 @@
 package sqlcgen
 
 import (
+	"net/netip"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type AuditLog struct {
+	ID         int64              `json:"id"`
+	ActorID    pgtype.UUID        `json:"actor_id"`
+	Action     string             `json:"action"`
+	TargetType string             `json:"target_type"`
+	TargetID   string             `json:"target_id"`
+	Detail     []byte             `json:"detail"`
+	Ip         *netip.Addr        `json:"ip"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
 
 type DictationAttempt struct {
 	ID        uuid.UUID          `json:"id"`
@@ -49,6 +62,20 @@ type IeltsQuestionSet struct {
 	Points    []byte             `json:"points"`
 	Questions []byte             `json:"questions"`
 	Source    string             `json:"source"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type Invite struct {
+	ID        uuid.UUID          `json:"id"`
+	TokenHash string             `json:"token_hash"`
+	Email     pgtype.Text        `json:"email"`
+	Role      string             `json:"role"`
+	MaxUses   int32              `json:"max_uses"`
+	Uses      int32              `json:"uses"`
+	Note      string             `json:"note"`
+	CreatedBy pgtype.UUID        `json:"created_by"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -214,6 +241,9 @@ type User struct {
 	VocabLevel   pgtype.Int2        `json:"vocab_level"`
 	DailyGoal    int32              `json:"daily_goal"`
 	SampleVoice  pgtype.Text        `json:"sample_voice"`
+	Role         string             `json:"role"`
+	DisabledAt   pgtype.Timestamptz `json:"disabled_at"`
+	LastSeenAt   pgtype.Timestamptz `json:"last_seen_at"`
 }
 
 type VocabTranslation struct {
