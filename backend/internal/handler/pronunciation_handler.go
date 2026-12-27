@@ -1,17 +1,20 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
+	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
 	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
@@ -22,6 +25,7 @@ const maxAudioUploadBytes = 10 << 20 // 10 MB
 type PronunciationHandler struct {
 	svc       *service.PronunciationService
 	questions *service.IeltsQuestionService
+	meter     middleware.Metering // ielts_grading (nil: not metered)
 }
 
 func NewPronunciationHandler(svc *service.PronunciationService, questions *service.IeltsQuestionService) *PronunciationHandler {
@@ -30,9 +34,9 @@ func NewPronunciationHandler(svc *service.PronunciationService, questions *servi
 
 func (h *PronunciationHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	pron := api.Group("/pronunciation")
-	pron.POST("/attempts", h.SubmitAttempt, mw.RequireAuth, mw.AIQuota)
+	pron.POST("/attempts", h.SubmitAttempt, mw.RequireAuth, mw.MeterOrMock(service.MetricSpeech))
 	pron.GET("/attempts", h.History, mw.RequireAuth)
-	pron.POST("/word", h.ScoreWord, mw.RequireAuth, mw.AIQuota)
+	pron.POST("/word", h.ScoreWord, mw.RequireAuth, mw.Meter(service.MetricSpeech))
 	pron.GET("/attempts/:id", h.GetAttempt, mw.RequireAuth)
 }
 
@@ -93,8 +97,13 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 		QuestionSetID: questionSetID,
 		FeedbackLang:  attemptLang(c),
 	}
+	if secs, _, ok := service.AudioLevel(audioBytes); ok {
+		c.Set(middleware.ContextKeyUsageUnits, service.UsageUnits{Provider: "azure_speech", Unit: "seconds", Units: secs})
+	}
+	grading := h.reserveGrading(c, uid, &task)
 	attempt, err := h.svc.SubmitAttempt(c.Request().Context(), uid, audioBytes, referenceText, task)
 	if err != nil {
+		grading.release()
 		log.Printf("submit attempt: user=%s task=%s: %v", uid, taskType, err)
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {
@@ -103,8 +112,71 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(middleware.RequestLang(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
+	if attempt.GradingStatus != domain.GradingPending {
+		grading.release() // the LLM step did not start (no LLM, rubric error): nothing to count
+	}
 
 	return c.JSON(http.StatusCreated, toAttemptJSON(attempt))
+}
+
+// UseEntitlements meters the LLM step of IELTS answers (ielts_grading, SUB-001 P2). nil =
+// not metered.
+func (h *PronunciationHandler) UseEntitlements(m middleware.Metering) { h.meter = m }
+
+// gradingUnit is the ielts_grading unit an answer took (zero value: none).
+type gradingUnit struct {
+	m    middleware.Metering
+	r    *service.Reservation
+	once *sync.Once
+}
+
+func (g gradingUnit) release() {
+	if g.r == nil {
+		return
+	}
+	g.once.Do(func() { g.m.Release(context.Background(), g.r) })
+}
+
+// reserveGrading takes one ielts_grading unit for an IELTS answer the LLM will grade. Over
+// the plan limit the answer is still scored: the task is marked GradingLocked, so it keeps
+// its Pronunciation band and fluency stats and the LLM criteria come back not_assessed with
+// reason plan_limit (the UI shows them locked with an upgrade CTA) — no 429. An answer
+// inside a running mock test is covered by the test. A failed LLM step gives the unit back.
+func (h *PronunciationHandler) reserveGrading(c echo.Context, uid uuid.UUID, task *service.SpeakingTask) gradingUnit {
+	if h.meter == nil || task.Type == service.TaskShadowing || !h.svc.NeedsLLM(task.Type) {
+		return gradingUnit{}
+	}
+	ctx := c.Request().Context()
+	if _, covered := middleware.MockSession(c); covered {
+		task.OnGraded = func(ok bool) {
+			if ok {
+				h.meter.RecordUsage(context.Background(), uid, service.MetricGrading, service.UsageUnits{}, "mock_test")
+			}
+		}
+		return gradingUnit{}
+	}
+	r, err := h.meter.Reserve(ctx, uid, service.MetricGrading)
+	var qe *service.QuotaError
+	if errors.As(err, &qe) {
+		task.GradingLocked = true
+		_ = h.meter.Event(ctx, &uid, service.EventQuotaExceeded, map[string]any{"metric": qe.Metric, "period": qe.Period, "plan": qe.Plan})
+		return gradingUnit{}
+	}
+	if err != nil {
+		// The usage store failed: score the answer but do not spend LLM calls unmetered.
+		log.Printf("ielts grading meter: %v", err)
+		task.GradingLocked = true
+		return gradingUnit{}
+	}
+	g := gradingUnit{m: h.meter, r: r, once: &sync.Once{}}
+	task.OnGraded = func(ok bool) {
+		if ok {
+			h.meter.RecordUsage(context.Background(), uid, service.MetricGrading, service.UsageUnits{}, "")
+		} else {
+			g.release() // failed grading does not count
+		}
+	}
+	return g
 }
 
 // GetAttempt returns one of the learner's attempts. While gradingStatus is "pending" the
@@ -206,6 +278,9 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 	audio, err := io.ReadAll(file)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file").SetInternal(err)
+	}
+	if secs, _, ok := service.AudioLevel(audio); ok {
+		c.Set(middleware.ContextKeyUsageUnits, service.UsageUnits{Provider: "azure_speech", Unit: "seconds", Units: secs})
 	}
 	res, err := h.svc.ScoreWord(c.Request().Context(), audio, word)
 	if err != nil {

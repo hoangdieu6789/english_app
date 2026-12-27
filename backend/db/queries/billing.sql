@@ -63,7 +63,7 @@ WHERE user_id = $1 AND campaign = 'founding' AND canceled_at IS NULL;
 
 -- name: LockUserForBilling :one
 -- Serialises the plan writes of one user (grant, mark paid) inside a transaction.
-SELECT id FROM users WHERE id = $1 FOR UPDATE;
+SELECT id, role FROM users WHERE id = $1 FOR UPDATE;
 
 -- name: ReserveUsage :one
 -- The atomic check-and-increment: one statement, so of N parallel requests at limit-1 only

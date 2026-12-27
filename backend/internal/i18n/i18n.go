@@ -103,6 +103,13 @@ const (
 	MsgInviteInvalid   = "invite_invalid"
 	MsgInviteEmail     = "invite_email"
 	MsgTermsRequired   = "terms_required"
+	// SUB-001 P2 plan limits. %[1]d: the limit, %[2]s: the feature (feature_<metric>).
+	MsgQuotaDay        = "quota_day"
+	MsgQuotaMonth      = "quota_month"
+	MsgQuotaTotal      = "quota_total"
+	MsgPaymentsOff     = "payments_off"
+	MsgPriceNotForYou  = "price_not_for_you"
+	MsgTooManyOrders   = "too_many_orders"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -129,6 +136,18 @@ var backendMessages = map[string]map[string]string{
 		MsgExaminerBusy:    "Giám khảo AI đang bận, chưa đặt được câu hỏi tiếp. Thử lại sau ít phút.",
 		MsgPasswordTooLong: "Mật khẩu quá dài: tối đa %d byte (khoảng 72 chữ không dấu, ít hơn nếu có dấu).",
 		MsgForbidden:       "Bạn không có quyền làm việc này.",
+		MsgQuotaDay:        "Hôm nay bạn đã dùng hết %[1]d lượt %[2]s. Lượt mới có lại lúc 7 giờ sáng (giờ Việt Nam).",
+		MsgQuotaMonth:      "Tháng này bạn đã dùng hết %[1]d lượt %[2]s. Lượt mới có lại vào ngày 1 tháng sau.",
+		MsgQuotaTotal:      "Gói dùng thử có %[1]d lượt %[2]s và bạn đã dùng hết.",
+		MsgPaymentsOff:     "Chưa nhận thanh toán chuyển khoản.",
+		MsgPriceNotForYou:  "Giá này không áp dụng cho tài khoản của bạn.",
+		MsgTooManyOrders:   "Bạn đang có vài đơn chưa thanh toán. Hãy thanh toán hoặc đợi một đơn hết hạn.",
+		"feature_speech_scoring": "chấm phát âm",
+		"feature_ielts_grading":  "báo cáo band AI đầy đủ",
+		"feature_mock_tests":     "thi thử",
+		"feature_ai_feedback":    "góp ý AI",
+		"feature_ai_lessons":     "bài nghe AI",
+		"feature_tts_clips":      "câu đọc mới bằng giọng Azure",
 		MsgAccountDisabled: "Tài khoản này đã bị khoá. Hãy liên hệ người quản lý.",
 		MsgInviteInvalid:   "Lời mời không hợp lệ, đã hết hạn hoặc đã được dùng hết.",
 		MsgInviteEmail:     "Lời mời này dành cho một email khác.",
@@ -164,6 +183,18 @@ var backendMessages = map[string]map[string]string{
 		MsgInviteInvalid:   "The invite is not valid, has expired or has been used up.",
 		MsgInviteEmail:     "This invite is for a different e-mail.",
 		MsgTermsRequired:   "Please accept the Terms and the Privacy notice and confirm you are 16 or older or have a parent's or guardian's consent.",
+		MsgQuotaDay:        "You have used all %[1]d %[2]s for today. New ones come at 07:00 Vietnam time (00:00 UTC).",
+		MsgQuotaMonth:      "You have used all %[1]d %[2]s for this month. New ones come on the 1st of next month.",
+		MsgQuotaTotal:      "Your trial includes %[1]d %[2]s and you have used them all.",
+		MsgPaymentsOff:     "Bank transfer payment is not available yet.",
+		MsgPriceNotForYou:  "This price is not available for your account.",
+		MsgTooManyOrders:   "You already have several open orders. Pay or wait for one of them first.",
+		"feature_speech_scoring": "pronunciation scorings",
+		"feature_ielts_grading":  "full AI band reports",
+		"feature_mock_tests":     "mock tests",
+		"feature_ai_feedback":    "AI feedback requests",
+		"feature_ai_lessons":     "AI listening lessons",
+		"feature_tts_clips":      "new Azure voice clips",
 		MsgResetBody: "Hello,\n\nYou (or someone else) asked to reset the Boltwise password for %[1]s.\n" +
 			"Open this link within 30 minutes to set a new password:\n\n%[2]s\n\n" +
 			"If you did not ask for this, ignore this email; your current password still works.\n",

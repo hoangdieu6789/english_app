@@ -27,10 +27,10 @@ func NewReviewHandler(svc *service.ReviewService, vocab *service.VocabService) *
 func (h *ReviewHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	r := api.Group("/review")
 	r.GET("", h.Queue, mw.RequireAuth)
-	r.POST("/words/:id/attempt", h.Attempt, mw.RequireAuth, mw.AIQuota)
+	r.POST("/words/:id/attempt", h.Attempt, mw.RequireAuth, mw.Meter(service.MetricSpeech))
 	r.POST("/words/:id/grade", h.Grade, mw.RequireAuth)
 	r.DELETE("/words/:id", h.Remove, mw.RequireAuth)
-	r.POST("/vocab", h.AddVocab, mw.RequireAuth, mw.AIQuota)
+	r.POST("/vocab", h.AddVocab, mw.RequireAuth, mw.Meter(service.MetricFeedback))
 }
 
 type gradeRequest struct {

@@ -129,6 +129,12 @@ func (s *PronunciationService) HasTask(taskType string) bool {
 	return s.grader.HasTask(taskType)
 }
 
+// NeedsLLM reports whether an attempt of taskType gets the LLM criteria (an IELTS part with
+// an LLM configured): the step metered as ielts_grading.
+func (s *PronunciationService) NeedsLLM(taskType string) bool {
+	return s.grader.NeedsLLM(taskType)
+}
+
 // SubmitAttempt scores the recording with the pronunciation provider, then grades it with the
 // speaking rubric. referenceText is the sentence to read (shadowing); it is empty for free
 // speaking tasks. A rubric failure is logged and the attempt is still saved without it.
@@ -193,15 +199,20 @@ func (s *PronunciationService) SubmitAttempt(ctx context.Context, userID uuid.UU
 	if err != nil {
 		log.Printf("speaking rubric: %v", err)
 	} else {
+		if task.GradingLocked {
+			lockCriteria(graded)
+		}
 		applyRubric(attempt, graded, st.Segs)
 	}
-	pending := err == nil && s.grader.NeedsLLM(task.Type)
+	pending := err == nil && s.grader.NeedsLLM(task.Type) && !task.GradingLocked
 	attempt.GradingStatus = domain.GradingDone
-	if pending {
-		attempt.GradingStatus = domain.GradingPending
+	if pending || (task.GradingLocked && task.Type != TaskShadowing) {
 		// The overall band waits for the LLM criteria: a Pronunciation-only band would skew
 		// the learner's progress if it were stored as the attempt's band.
 		attempt.RubricScore, attempt.CEFRLevel = nil, nil
+	}
+	if pending {
+		attempt.GradingStatus = domain.GradingPending
 	}
 
 	saved, err := s.repo.Create(ctx, attempt)
@@ -251,16 +262,33 @@ func (s *PronunciationService) gradeInBackground(id uuid.UUID, in GradeInput, st
 			if r := recover(); r != nil {
 				log.Printf("speaking rubric: background grading of %s panicked: %v", id, r)
 				_ = s.repo.SetGradingStatus(context.Background(), id, domain.GradingFailed)
+				if in.Task.OnGraded != nil {
+					in.Task.OnGraded(false)
+				}
 			}
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), s.bgTimeout)
 		defer cancel()
 		ctx, source := WithLLMSource(ctx)
-		res, _ := s.grader.GradeTranscriptCriteria(ctx, in, st)
+		res, ok := s.grader.GradeTranscriptCriteria(ctx, in, st)
 		if err := s.repo.UpdateGrading(context.Background(), id, gradingUpdate(res, source)); err != nil {
 			log.Printf("speaking rubric: save background grading of %s: %v", id, err)
 		}
+		if in.Task.OnGraded != nil {
+			in.Task.OnGraded(ok)
+			in.Task.OnGraded = nil
+		}
 	}()
+}
+
+// lockCriteria marks the LLM criteria of a quick-step result as locked by the plan limit
+// (they were left not assessed because the LLM is not called).
+func lockCriteria(res *rubric.Result) {
+	for i, na := range res.NotAssessed {
+		if na.Reason == "grader_unavailable" {
+			res.NotAssessed[i].Reason = ReasonPlanLimit
+		}
+	}
 }
 
 // ResumePending restarts the LLM step of attempts left pending (e.g. the API restarted while

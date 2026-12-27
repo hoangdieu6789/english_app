@@ -846,15 +846,20 @@ func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, er
 }
 
 const lockUserForBilling = `-- name: LockUserForBilling :one
-SELECT id FROM users WHERE id = $1 FOR UPDATE
+SELECT id, role FROM users WHERE id = $1 FOR UPDATE
 `
 
+type LockUserForBillingRow struct {
+	ID   uuid.UUID `json:"id"`
+	Role string    `json:"role"`
+}
+
 // Serialises the plan writes of one user (grant, mark paid) inside a transaction.
-func (q *Queries) LockUserForBilling(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+func (q *Queries) LockUserForBilling(ctx context.Context, id uuid.UUID) (LockUserForBillingRow, error) {
 	row := q.db.QueryRow(ctx, lockUserForBilling, id)
-	var id_2 uuid.UUID
-	err := row.Scan(&id_2)
-	return id_2, err
+	var i LockUserForBillingRow
+	err := row.Scan(&i.ID, &i.Role)
+	return i, err
 }
 
 const markOrderPaid = `-- name: MarkOrderPaid :one

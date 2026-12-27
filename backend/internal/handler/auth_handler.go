@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/i18n"
@@ -33,11 +35,17 @@ func passwordTooLong(c echo.Context, password string) error {
 type AuthHandler struct {
 	svc *service.AuthService
 	cfg *config.Config
+	// onSignup runs after a successful sign-up (SUB-001 P2: the reverse trial); nil = none.
+	onSignup func(ctx context.Context, userID uuid.UUID)
 }
 
 func NewAuthHandler(svc *service.AuthService, cfg *config.Config) *AuthHandler {
 	return &AuthHandler{svc: svc, cfg: cfg}
 }
+
+// SetSignupHook sets what runs after each new account (both sign-up paths). It must not
+// fail the sign-up: it logs its own errors.
+func (h *AuthHandler) SetSignupHook(f func(ctx context.Context, userID uuid.UUID)) { h.onSignup = f }
 
 // Routes adds the auth routes. The routes that take a password or an e-mail have the auth
 // rate limit (password guessing, sign-up and reset spam).
@@ -101,6 +109,9 @@ func (h *AuthHandler) Register(c echo.Context) error {
 			return middleware.CodedError(http.StatusForbidden, codeInviteEmail, i18n.T(middleware.RequestLang(c), i18n.MsgInviteEmail))
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to register").SetInternal(err)
+	}
+	if h.onSignup != nil {
+		h.onSignup(c.Request().Context(), user.ID)
 	}
 
 	h.setAuthCookies(c, tokens) // signed in right away

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
@@ -83,9 +84,25 @@ func main() {
 	authHandler := handler.NewAuthHandler(authService, cfg)
 	jwtAuth := middleware.NewJWTAuth(cfg)
 	jwtAuth.SetAccessLookup(repository.NewAccessRepository(pool))
+	// SUB-001 P2: plans, limits and usage counters in Postgres (replace the in-memory AI quota
+	// and TTS limit: CODE-29). AI_DAILY_LIMIT_PER_USER / TTS_DAILY_MISS_LIMIT stay as
+	// emergency caps on every per-day plan limit (0 = none).
+	billingDB := repository.NewBilling(pool)
+	entitlements := service.NewEntitlementService(billingDB, cfg.AIDailyLimitPerUser, cfg.TTSDailyMissLimit)
+	billingService := service.NewBillingService(billingDB, entitlements, bankConfig(cfg), costConfig(cfg))
+	jwtAuth.SetMetering(entitlements)
+	authHandler.SetSignupHook(func(ctx context.Context, id uuid.UUID) {
+		if err := entitlements.StartTrial(ctx, id); err != nil {
+			log.Printf("reverse trial: %v", err)
+		}
+	})
 	if cfg.AIDailyLimitPerUser > 0 {
-		jwtAuth.SetAIQuota(middleware.NewDailyQuota(cfg.AIDailyLimitPerUser))
-		log.Printf("ai quota: %d requests per learner per day", cfg.AIDailyLimitPerUser)
+		log.Printf("ai quota: emergency cap of %d per metric per learner per day on top of the plans", cfg.AIDailyLimitPerUser)
+	}
+	if bankConfig(cfg).Enabled() {
+		log.Printf("payments: manual VietQR transfer on (bank %s)", cfg.BankBIN)
+	} else {
+		log.Printf("payments: BANK_BIN/BANK_ACCOUNT_NO/BANK_ACCOUNT_NAME not set; the upgrade page says \"not available yet\"")
 	}
 	if cfg.SignupAllowedEmails != "" {
 		log.Printf("sign-up: limited by SIGNUP_ALLOWED_EMAILS")
@@ -262,10 +279,11 @@ func main() {
 	}
 	notebookService := service.NewNotebookService(repository.NewNotebookRepository(pool), notebookLLM, pronunciationScorer)
 	listeningHandler := handler.NewListeningHandler(lessonService, notebookService, ttsCache, cfg.AudioPublicURLPrefix)
-	if cfg.TTSDailyMissLimit > 0 {
-		listeningHandler.LimitTTSMisses(middleware.NewDailyQuota(cfg.TTSDailyMissLimit))
-		log.Printf("tts: %d new Azure clips per learner per day", cfg.TTSDailyMissLimit)
-	}
+	listeningHandler.LimitTTSMisses(entitlements) // tts_clips per plan (cache misses only)
+	pronunciationHandler.UseEntitlements(entitlements)
+	ieltsHandler.UseMockSessions(entitlements)
+	// Usage counters older than 90 days and usage events older than 180 days: once a day.
+	safego.Go(nil, "usage clean-up", func() { entitlements.RunCleanup(bgCtx, 24*time.Hour) })
 	// Model answers and improved answers at the learner's target band.
 	coachHandler := handler.NewCoachHandler(service.NewCoachService(graderLLM, repository.NewCoachRepository(pool), pronunciationRepo, vocabService))
 
@@ -306,6 +324,7 @@ func main() {
 		Listening:    listeningHandler,
 		ClientErrors: handler.NewClientErrorHandler(nil),
 		Admin:        adminHandler,
+		Billing:      handler.NewBillingHandler(entitlements, billingService),
 	})
 
 	// Liveness: no DB (a DB outage must not restart the pod). Readiness with a DB ping is

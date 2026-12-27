@@ -26,14 +26,14 @@ type ListeningHandler struct {
 	lessons     *service.LessonService
 	notebook    *service.NotebookService
 	tts         *service.TTSCache      // nil: no text to speech
-	ttsMisses   *middleware.DailyQuota // Azure clips made per learner per day (nil: no limit)
+	ttsMisses   middleware.Metering // tts_clips per plan (nil: no limit)
 	audioPrefix string                 // public URL prefix of the audio storage
 }
 
 // LimitTTSMisses limits how many new clips (Azure TTS cache misses) one learner may have made
 // per day; cached clips never count. It is not the AI quota: listening and chunk practice
 // play many clips and would use up the grading requests.
-func (h *ListeningHandler) LimitTTSMisses(q *middleware.DailyQuota) { h.ttsMisses = q }
+func (h *ListeningHandler) LimitTTSMisses(m middleware.Metering) { h.ttsMisses = m }
 
 func NewListeningHandler(lessons *service.LessonService, notebook *service.NotebookService, tts *service.TTSCache, audioPrefix string) *ListeningHandler {
 	return &ListeningHandler{lessons: lessons, notebook: notebook, tts: tts, audioPrefix: strings.TrimRight(audioPrefix, "/")}
@@ -43,7 +43,7 @@ func (h *ListeningHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	l := api.Group("/lessons", mw.RequireAuth)
 	l.GET("", h.List)
 	l.POST("", h.Import, echomw.BodyLimit("32M"))
-	l.POST("/generate", h.Generate, mw.AIQuota)
+	l.POST("/generate", h.Generate, mw.Meter(service.MetricLessons))
 	l.GET("/:id", h.Get)
 	l.DELETE("/:id", h.Delete)
 	l.POST("/:id/progress", h.Progress)
@@ -51,10 +51,10 @@ func (h *ListeningHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	api.GET("/tts", h.TTS, mw.RequireAuth)
 	n := api.Group("/notebook", mw.RequireAuth)
 	n.GET("", h.Notebook)
-	n.POST("", h.Save, mw.AIQuota)
+	n.POST("", h.Save, mw.Meter(service.MetricFeedback))
 	n.GET("/:id/sentences", h.Sentences)
-	n.POST("/:id/sentences", h.Grade, mw.AIQuota)
-	n.POST("/sentences/:id/speak", h.Speak, mw.AIQuota)
+	n.POST("/:id/sentences", h.Grade, mw.Meter(service.MetricFeedback))
+	n.POST("/sentences/:id/speak", h.Speak, mw.Meter(service.MetricSpeech))
 }
 
 func (h *ListeningHandler) audioURL(rel string) string {
@@ -290,29 +290,44 @@ func (h *ListeningHandler) TTS(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
-	var reserved *uuid.UUID // the learner whose daily TTS limit this miss was counted on
+	var reserved *service.Reservation // the tts_clips unit this miss took
 	if !cached {
 		// A cache miss is a paid Azure call: count it against the learner's daily TTS limit.
 		uid, err := requireUserID(c)
 		if err != nil {
 			return err
 		}
-		if !h.ttsMisses.Reserve(uid) {
-			msg := fmt.Sprintf(i18n.T(middleware.RequestLang(c), i18n.MsgTTSDailyLimit), h.ttsMisses.Max())
-			return echo.NewHTTPError(http.StatusTooManyRequests, msg)
+		if h.ttsMisses != nil {
+			r, err := h.ttsMisses.Reserve(c.Request().Context(), uid, service.MetricTTS)
+			var qe *service.QuotaError
+			if errors.As(err, &qe) {
+				// Same text as before (the app falls back to the browser voice) + the code.
+				resp := middleware.QuotaErrorResponse(c, h.ttsMisses, uid, qe)
+				body := resp.Message.(middleware.QuotaBody)
+				body.Message = fmt.Sprintf(i18n.T(middleware.RequestLang(c), i18n.MsgTTSDailyLimit), qe.Limit)
+				resp.Message = body
+				return resp
+			}
+			if err != nil {
+				return echo.NewHTTPError(http.StatusServiceUnavailable, "usage check failed").SetInternal(err)
+			}
+			reserved = r
 		}
-		reserved = &uid
 	}
 	rel, err := h.tts.Path(c.Request().Context(), text, voice, slow)
 	if err != nil {
 		if reserved != nil {
-			h.ttsMisses.Release(*reserved) // failed: does not count
+			h.ttsMisses.Release(c.Request().Context(), reserved) // failed: does not count
 		}
 		if errors.Is(err, service.ErrTTSText) {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
 		log.Printf("tts: %v", err)
 		return echo.NewHTTPError(http.StatusBadGateway, "text to speech failed").SetInternal(err)
+	}
+	if reserved != nil {
+		h.ttsMisses.RecordUsage(c.Request().Context(), reserved.UserID, service.MetricTTS,
+			service.UsageUnits{Provider: "azure_tts", Unit: "chars", Units: float64(len([]rune(text)))}, "")
 	}
 	c.Response().Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	return c.File(h.tts.Full(rel))

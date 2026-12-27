@@ -28,17 +28,26 @@ const (
 	AuditRead Permission = "admin.audit.read"
 	// InvitesWrite: list, create and revoke invites.
 	InvitesWrite Permission = "admin.invites.write"
+	// UsersGrant (P2): give plan days (grants, manual-payment grants).
+	UsersGrant Permission = "admin.users.grant"
+	// PlansWrite (P2): edit plan limits and prices.
+	PlansWrite Permission = "admin.plans.write"
+	// BillingRead (P2): orders, usage & cost, the KPI overview.
+	BillingRead Permission = "admin.billing.read"
+	// BillingWrite (P2): mark an order paid by hand, cancel an order.
+	BillingWrite Permission = "admin.billing.write"
 )
 
 // permissions is the whole matrix. A role or permission that is not here has nothing.
 var permissions = map[Role]map[Permission]bool{
-	Owner: {UsersRead: true, UsersWrite: true, RolesWrite: true, AuditRead: true, InvitesWrite: true},
-	Admin: {UsersRead: true, UsersWrite: true, AuditRead: true, InvitesWrite: true},
+	Owner: {UsersRead: true, UsersWrite: true, RolesWrite: true, AuditRead: true, InvitesWrite: true,
+		UsersGrant: true, PlansWrite: true, BillingRead: true, BillingWrite: true},
+	Admin: {UsersRead: true, UsersWrite: true, AuditRead: true, InvitesWrite: true, UsersGrant: true, BillingRead: true},
 }
 
 // All lists every permission (for tests and docs).
 func All() []Permission {
-	return []Permission{UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite}
+	return []Permission{UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite, UsersGrant, PlansWrite, BillingRead, BillingWrite}
 }
 
 // Can reports whether role has p. Unknown roles have nothing.

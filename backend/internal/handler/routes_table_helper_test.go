@@ -13,6 +13,21 @@ import (
 // guards in this header and answers 403 before the handler.
 const permProbeHeader = "X-Route-Perm"
 
+// meterProbeHeader: the stand-in for Meter / MeterOrMock names the metric (and "+mock") and
+// lets the request go on.
+const meterProbeHeader = "X-Route-Meter"
+
+func probeMeter(suffix string) func(metric string) echo.MiddlewareFunc {
+	return func(metric string) echo.MiddlewareFunc {
+		return func(next echo.HandlerFunc) echo.HandlerFunc {
+			return func(c echo.Context) error {
+				c.Response().Header().Set(meterProbeHeader, metric+suffix)
+				return next(c)
+			}
+		}
+	}
+}
+
 func probePerm(p rbac.Permission) echo.MiddlewareFunc {
 	return func(echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
@@ -39,6 +54,7 @@ func handlersForTable() Handlers {
 		Listening:     &ListeningHandler{},
 		ClientErrors:  NewClientErrorHandler(nil),
 		Admin:         &AdminHandler{},
+		Billing:       &BillingHandler{},
 	}
 }
 
@@ -49,5 +65,6 @@ func handlersForTable() Handlers {
 func registerRoutesForTable(e *echo.Echo, jwtAuth *middleware.JWTAuth, limit echo.MiddlewareFunc) {
 	mw := newRouteMiddleware(jwtAuth, limit)
 	mw.Perm = probePerm
+	mw.Meter, mw.MeterOrMock = probeMeter(""), probeMeter("+mock")
 	registerRoutes(e, mw, handlersForTable())
 }

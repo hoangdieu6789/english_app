@@ -81,6 +81,12 @@ type Config struct {
 	// AuthRateLimitPerMinute: login / sign-up / password-reset requests per client IP per minute.
 	// 0 = no limit.
 	AuthRateLimitPerMinute int
+
+	// SUB-001 P2 manual payments: the bank account of the VietQR transfer page. Any of the
+	// three empty = the payment feature is off (the upgrade page says "not available yet").
+	BankBIN, BankAccountNo, BankAccountName string
+	// Provider prices of the AI cost estimate, in VND (COST_*; business review defaults).
+	CostSpeechPerSecond, CostTTSPerChar, CostLLMFeedback, CostLLMGrading, CostLLMLesson float64
 }
 
 // MinAccessSecretBytes is the shortest JWT_ACCESS_SECRET the API accepts (HS256 key).
@@ -172,7 +178,28 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		AIDailyLimitPerUser:    getEnvInt("AI_DAILY_LIMIT_PER_USER", 0),
 		TTSDailyMissLimit:      getEnvInt("TTS_DAILY_MISS_LIMIT", 300),
 		AuthRateLimitPerMinute: getEnvInt("AUTH_RATE_LIMIT_PER_MINUTE", 20),
+
+		BankBIN:             strings.TrimSpace(getEnv("BANK_BIN", "")),
+		BankAccountNo:       strings.TrimSpace(getEnv("BANK_ACCOUNT_NO", "")),
+		BankAccountName:     strings.TrimSpace(getEnv("BANK_ACCOUNT_NAME", "")),
+		CostSpeechPerSecond: parseFloat("COST_SPEECH_VND_PER_SECOND", getenv("COST_SPEECH_VND_PER_SECOND"), 11.6),
+		CostTTSPerChar:      parseFloat("COST_TTS_VND_PER_CHAR", getenv("COST_TTS_VND_PER_CHAR"), 0.39),
+		CostLLMFeedback:     parseFloat("COST_LLM_FEEDBACK_VND", getenv("COST_LLM_FEEDBACK_VND"), 300),
+		CostLLMGrading:      parseFloat("COST_LLM_GRADING_VND", getenv("COST_LLM_GRADING_VND"), 550),
+		CostLLMLesson:       parseFloat("COST_LLM_LESSON_VND", getenv("COST_LLM_LESSON_VND"), 1500),
 	}, nil
+}
+
+func parseFloat(key, v string, fallback float64) float64 {
+	if v == "" {
+		return fallback
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || f < 0 {
+		log.Printf("config: %s=%q is not a positive number; using %g", key, v, fallback)
+		return fallback
+	}
+	return f
 }
 
 // parseCookieSecure: unset = true (safe default); "true"/"false" (also 1/0, case-insensitive)

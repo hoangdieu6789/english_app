@@ -14,7 +14,10 @@ import (
 // /readyz (DB readiness) has no auth and no rate limit, like /healthz.
 // Today every /api route except the sign-in ones (/auth/register|login|refresh|logout|
 // forgot-password|reset-password, GET /auth/invite/:token) has RequireAuth, every route that
-// calls a paid AI service has AIQuota, and the stored audio needs a signed-in learner too.
+// calls a paid AI service has Meter(metric) (SUB-001 P2: per-plan limits counted in
+// Postgres), and the stored audio needs a signed-in learner too. Two metrics are taken inside
+// handlers because only some requests use them: tts_clips (GET /api/tts cache misses) and
+// ielts_grading (the LLM step of an IELTS answer in POST /api/pronunciation/attempts).
 // POST /api/client-errors (browser error reports) works signed out: OptionalAuth + its own
 // per-IP rate limit. Every /api/admin route has RequireAuth + Perm(permission) (SUB-001 P1:
 // the role is read from the database per request; the route table fails without it).
@@ -22,7 +25,11 @@ import (
 // RouteMiddleware is the route middleware handlers put on their routes.
 type RouteMiddleware struct {
 	RequireAuth echo.MiddlewareFunc // a signed-in learner (access token)
-	AIQuota     echo.MiddlewareFunc // the daily AI limit; after RequireAuth
+	// Meter takes one unit of a plan metric (SUB-001 P2; Postgres counters, replaces the
+	// in-memory AIQuota); after RequireAuth. MeterOrMock also accepts the uses of a running
+	// mock test (X-Mock-Test-Id) instead of a unit.
+	Meter       func(metric string) echo.MiddlewareFunc
+	MeterOrMock func(metric string) echo.MiddlewareFunc
 	// AuthLimit guards the routes that take a password or an e-mail (per client IP);
 	// nil = no limit.
 	AuthLimit echo.MiddlewareFunc
@@ -60,13 +67,14 @@ type Handlers struct {
 	Listening     *ListeningHandler
 	ClientErrors  *ClientErrorHandler // POST /api/client-errors
 	Admin         *AdminHandler       // /api/admin/* (SUB-001 P1)
+	Billing       *BillingHandler     // /api/me/entitlements, /api/billing/*, /api/events, /api/admin billing (P2)
 }
 
 // newRouteMiddleware is the route middleware of the real API: jwtAuth's guards and the auth
 // rate limit (may be nil).
 func newRouteMiddleware(jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFunc) RouteMiddleware {
 	return RouteMiddleware{
-		RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota, AuthLimit: authLimit,
+		RequireAuth: jwtAuth.RequireAuth, Meter: jwtAuth.Meter, MeterOrMock: jwtAuth.MeterOrMock, AuthLimit: authLimit,
 		OptionalAuth:     jwtAuth.OptionalAuth,
 		ClientErrorLimit: middleware.NewAuthRateLimit(ClientErrorsPerMinute),
 		Perm:             jwtAuth.RequirePermission,
@@ -95,4 +103,5 @@ func registerRoutes(e *echo.Echo, mw RouteMiddleware, h Handlers) {
 	h.Listening.Routes(api, mw)
 	h.ClientErrors.Routes(api, mw)
 	h.Admin.Routes(api, mw)
+	h.Billing.Routes(api, mw)
 }

@@ -1,0 +1,384 @@
+package handler
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+
+	"englishapp/backend/internal/repository"
+	"englishapp/backend/internal/repository/sqlcgen"
+	"englishapp/backend/internal/service"
+)
+
+// Typed response bodies of SUB-001 P2 (plans, entitlements, orders, admin billing). Same
+// rules as dto.go: lists start as make(..., 0); nil pointers stay null.
+
+// mockSessionJSON: POST /api/ielts/mock-tests.
+type mockSessionJSON struct {
+	ID        string    `json:"id"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	MaxUses   int       `json:"maxUses"`
+}
+
+// metricUsageJSON is one limit of the plan with its use. limit -1 = unlimited; resetsAt
+// null = does not reset by itself (a trial's total).
+type metricUsageJSON struct {
+	Metric   string     `json:"metric"`
+	Period   string     `json:"period"`
+	Limit    int        `json:"limit"`
+	Used     int        `json:"used"`
+	ResetsAt *time.Time `json:"resetsAt"`
+}
+
+// bannerJSON is the renewal banner (null = none).
+type bannerJSON struct {
+	Kind     string    `json:"kind"`
+	DaysLeft int       `json:"daysLeft"`
+	EndsAt   time.Time `json:"endsAt"`
+}
+
+// entitlementsJSON: GET /api/me/entitlements.
+type entitlementsJSON struct {
+	Plan        string            `json:"plan"`
+	StartedAt   *time.Time        `json:"startedAt"`
+	EndsAt      *time.Time        `json:"endsAt"`
+	InGrace     bool              `json:"inGrace"`
+	GraceEndsAt *time.Time        `json:"graceEndsAt"`
+	TrialUsed   bool              `json:"trialUsed"`
+	LastPremium *time.Time        `json:"lastPremiumEndedAt"`
+	Usage       []metricUsageJSON `json:"usage"`
+	Banner      *bannerJSON       `json:"banner"`
+	Now         time.Time         `json:"now"`
+}
+
+func toEntitlementsJSON(e *service.Entitlements) entitlementsJSON {
+	out := entitlementsJSON{
+		Plan: e.Plan.Code, StartedAt: e.Plan.StartedAt, EndsAt: e.Plan.EndsAt, InGrace: e.Plan.InGrace,
+		GraceEndsAt: e.Plan.GraceEndsAt, TrialUsed: e.Plan.TrialUsed, LastPremium: e.Plan.LastPremium,
+		Usage: make([]metricUsageJSON, 0, len(e.Usage)), Now: e.Now.UTC(),
+	}
+	for _, u := range e.Usage {
+		out.Usage = append(out.Usage, metricUsageJSON{Metric: u.Metric, Period: u.Period, Limit: u.Limit, Used: u.Used, ResetsAt: u.ResetsAt})
+	}
+	if b := e.Banner; b != nil {
+		out.Banner = &bannerJSON{Kind: b.Kind, DaysLeft: b.DaysLeft, EndsAt: b.EndsAt.UTC()}
+	}
+	return out
+}
+
+// planJSON, priceJSON, limitJSON: the catalog.
+type planJSON struct {
+	Code      string `json:"code"`
+	NameVi    string `json:"nameVi"`
+	NameEn    string `json:"nameEn"`
+	Rank      int32  `json:"rank"`
+	Sold      bool   `json:"sold"`
+	GraceDays int32  `json:"graceDays"`
+	Active    bool   `json:"active"`
+}
+
+type priceJSON struct {
+	ID       string `json:"id"`
+	Plan     string `json:"plan"`
+	Months   int32  `json:"months"`
+	PriceVND int64  `json:"priceVnd"`
+	Founding bool   `json:"founding"`
+	Active   bool   `json:"active"`
+}
+
+type limitJSON struct {
+	Plan   string `json:"plan"`
+	Metric string `json:"metric"`
+	Period string `json:"period"`
+	Max    int32  `json:"max"`
+}
+
+// catalogJSON: GET /api/admin/plans and (prices only for the learner) GET /api/billing/plans.
+type catalogJSON struct {
+	Plans  []planJSON  `json:"plans"`
+	Prices []priceJSON `json:"prices"`
+	Limits []limitJSON `json:"limits"`
+}
+
+func toPriceJSON(p sqlcgen.PlanPrice) priceJSON {
+	return priceJSON{ID: p.ID, Plan: p.PlanCode, Months: p.Months, PriceVND: p.PriceVnd, Founding: p.Founding, Active: p.Active}
+}
+
+func toCatalogJSON(c *service.Catalog) catalogJSON {
+	out := catalogJSON{Plans: make([]planJSON, 0, len(c.Plans)), Prices: make([]priceJSON, 0, len(c.Prices)), Limits: make([]limitJSON, 0, len(c.Limits))}
+	for _, p := range c.Plans {
+		out.Plans = append(out.Plans, planJSON{Code: p.Code, NameVi: p.NameVi, NameEn: p.NameEn, Rank: p.Rank, Sold: p.Sold, GraceDays: p.GraceDays, Active: p.Active})
+	}
+	for _, p := range c.Prices {
+		out.Prices = append(out.Prices, toPriceJSON(p))
+	}
+	for _, l := range c.Limits {
+		out.Limits = append(out.Limits, limitJSON{Plan: l.PlanCode, Metric: l.Metric, Period: l.Period, Max: l.MaxUnits})
+	}
+	return out
+}
+
+// learnerPlansJSON: GET /api/billing/plans. Only active prices; founding prices only when
+// the learner may buy them (foundingUntil = the last day of the founding price).
+type learnerPlansJSON struct {
+	Prices          []priceJSON       `json:"prices"`
+	Limits          []limitJSON       `json:"limits"`
+	PaymentsEnabled bool              `json:"paymentsEnabled"`
+	FoundingUntil   *time.Time        `json:"foundingUntil"`
+	Bank            *bankJSON         `json:"bank"`
+	Orders          []orderJSON       `json:"orders"`
+	Entitlements    *entitlementsJSON `json:"entitlements,omitempty"`
+}
+
+type bankJSON struct {
+	BIN         string `json:"bin"`
+	AccountNo   string `json:"accountNo"`
+	AccountName string `json:"accountName"`
+}
+
+// orderJSON: a manual order (learner and admin).
+type orderJSON struct {
+	ID         uuid.UUID  `json:"id"`
+	Code       string     `json:"code"`
+	PriceID    string     `json:"priceId"`
+	Plan       string     `json:"plan"`
+	Months     int32      `json:"months"`
+	AmountVND  int64      `json:"amountVnd"`
+	Status     string     `json:"status"`
+	PaymentRef *string    `json:"paymentRef"`
+	PaidAt     *time.Time `json:"paidAt"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	Expired    bool       `json:"expired"`
+	VietQR     *vietQRJSON `json:"vietqr,omitempty"`
+}
+
+type vietQRJSON struct {
+	BankBIN     string `json:"bankBin"`
+	AccountNo   string `json:"accountNo"`
+	AccountName string `json:"accountName"`
+	Amount      int64  `json:"amount"`
+	Content     string `json:"content"`
+	ImageURL    string `json:"imageUrl"`
+}
+
+func textPtr(s string, valid bool) *string {
+	if !valid {
+		return nil
+	}
+	return &s
+}
+
+func toOrderJSON(o sqlcgen.PaymentOrder, now time.Time, qr *service.VietQR) orderJSON {
+	out := orderJSON{
+		ID: o.ID, Code: o.Code, PriceID: o.PriceID, Plan: o.PlanCode, Months: o.Months, AmountVND: o.AmountVnd,
+		Status: o.Status, PaymentRef: textPtr(o.PaymentRef.String, o.PaymentRef.Valid), PaidAt: repository.TimePtr(o.PaidAt),
+		ExpiresAt: o.ExpiresAt.Time.UTC(), CreatedAt: o.CreatedAt.Time.UTC(),
+		Expired: o.Status == "pending" && !now.Before(o.ExpiresAt.Time),
+	}
+	if qr != nil && o.Status == "pending" && !out.Expired {
+		out.VietQR = &vietQRJSON{BankBIN: qr.BankBIN, AccountNo: qr.AccountNo, AccountName: qr.AccountName, Amount: qr.Amount, Content: qr.Content, ImageURL: qr.ImageURL}
+	}
+	return out
+}
+
+// createdOrderJSON: POST /api/billing/orders.
+type createdOrderJSON struct {
+	Order   orderJSON `json:"order"`
+	Created bool      `json:"created"` // false = the open order for this price was reused
+}
+
+// adminOrderJSON: GET /api/admin/orders rows.
+type adminOrderJSON struct {
+	orderJSON
+	UserID uuid.UUID `json:"userId"`
+	Email  string    `json:"email"`
+}
+
+type adminOrderListJSON struct {
+	Items    []adminOrderJSON `json:"items"`
+	Total    int64            `json:"total"`
+	Page     int              `json:"page"`
+	PageSize int              `json:"pageSize"`
+}
+
+func toAdminOrderListJSON(rows []sqlcgen.AdminListOrdersRow, total int64, page, size int, now time.Time) adminOrderListJSON {
+	out := adminOrderListJSON{Items: make([]adminOrderJSON, 0, len(rows)), Total: total, Page: page, PageSize: size}
+	for _, r := range rows {
+		o := sqlcgen.PaymentOrder{ID: r.ID, Code: r.Code, UserID: r.UserID, PriceID: r.PriceID, PlanCode: r.PlanCode, Months: r.Months,
+			AmountVnd: r.AmountVnd, Provider: r.Provider, Status: r.Status, PaymentRef: r.PaymentRef, PaidAt: r.PaidAt, PaidBy: r.PaidBy,
+			ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt}
+		out.Items = append(out.Items, adminOrderJSON{orderJSON: toOrderJSON(o, now, nil), UserID: r.UserID, Email: r.Email})
+	}
+	return out
+}
+
+// markPaidJSON: POST /api/admin/orders/:id/mark-paid.
+type markPaidJSON struct {
+	Order       orderJSON `json:"order"`
+	AlreadyPaid bool      `json:"alreadyPaid"`
+}
+
+// subscriptionJSON: one block (admin user billing, grant answer).
+type subscriptionJSON struct {
+	ID         uuid.UUID  `json:"id"`
+	Plan       string     `json:"plan"`
+	Source     string     `json:"source"`
+	Campaign   *string    `json:"campaign"`
+	StartsAt   time.Time  `json:"startsAt"`
+	EndsAt     time.Time  `json:"endsAt"`
+	AmountVND  *int64     `json:"amountVnd"`
+	PaymentRef *string    `json:"paymentRef"`
+	Reason     *string    `json:"reason"`
+	OrderID    *uuid.UUID `json:"orderId"`
+	CanceledAt *time.Time `json:"canceledAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
+}
+
+func toSubscriptionJSON(s sqlcgen.Subscription) subscriptionJSON {
+	var amount *int64
+	if s.AmountVnd.Valid {
+		v := s.AmountVnd.Int64
+		amount = &v
+	}
+	return subscriptionJSON{
+		ID: s.ID, Plan: s.PlanCode, Source: s.Source, Campaign: textPtr(s.Campaign.String, s.Campaign.Valid),
+		StartsAt: s.StartsAt.Time.UTC(), EndsAt: s.EndsAt.Time.UTC(), AmountVND: amount,
+		PaymentRef: textPtr(s.PaymentRef.String, s.PaymentRef.Valid), Reason: textPtr(s.Reason.String, s.Reason.Valid),
+		OrderID: repository.UUIDPtr(s.OrderID), CanceledAt: repository.TimePtr(s.CanceledAt), CreatedAt: s.CreatedAt.Time.UTC(),
+	}
+}
+
+// adminUserBillingJSON: GET /api/admin/users/:id/billing.
+type adminUserBillingJSON struct {
+	Entitlements  entitlementsJSON   `json:"entitlements"`
+	Subscriptions []subscriptionJSON `json:"subscriptions"`
+	Orders        []orderJSON        `json:"orders"`
+	CostMonthVND  float64            `json:"costMonthVnd"`
+}
+
+func toAdminUserBillingJSON(b *service.UserBilling) adminUserBillingJSON {
+	out := adminUserBillingJSON{Entitlements: toEntitlementsJSON(b.Entitlements), Subscriptions: make([]subscriptionJSON, 0, len(b.Subscriptions)),
+		Orders: make([]orderJSON, 0, len(b.Orders)), CostMonthVND: roundVND(b.CostMonthVND)}
+	for _, s := range b.Subscriptions {
+		out.Subscriptions = append(out.Subscriptions, toSubscriptionJSON(s))
+	}
+	for _, o := range b.Orders {
+		out.Orders = append(out.Orders, toOrderJSON(o, b.Entitlements.Now, nil))
+	}
+	return out
+}
+
+func roundVND(f float64) float64 { return float64(int64(f + 0.5)) }
+
+// usageReportJSON: GET /api/admin/usage.
+type usageDayJSON struct {
+	Day     string  `json:"day"`
+	Metric  string  `json:"metric"`
+	Calls   int64   `json:"calls"`
+	Covered int64   `json:"covered"`
+	CostVND float64 `json:"costVnd"`
+}
+
+type costlyUserJSON struct {
+	UserID  uuid.UUID `json:"userId"`
+	Email   string    `json:"email"`
+	Calls   int64     `json:"calls"`
+	CostVND float64   `json:"costVnd"`
+}
+
+type costsJSON struct {
+	SpeechPerSecond float64 `json:"speechPerSecond"`
+	TTSPerChar      float64 `json:"ttsPerChar"`
+	LLMFeedback     float64 `json:"llmFeedback"`
+	LLMGrading      float64 `json:"llmGrading"`
+	LLMLesson       float64 `json:"llmLesson"`
+}
+
+type usageReportJSON struct {
+	From     string             `json:"from"`
+	Days     []usageDayJSON     `json:"days"`
+	Totals   map[string]float64 `json:"totals"`
+	TotalVND float64            `json:"totalVnd"`
+	Top      []costlyUserJSON   `json:"top"`
+	Costs    costsJSON          `json:"costs"`
+}
+
+func toCostlyUsersJSON(us []service.CostlyUser) []costlyUserJSON {
+	out := make([]costlyUserJSON, 0, len(us))
+	for _, u := range us {
+		out = append(out, costlyUserJSON{UserID: u.UserID, Email: u.Email, Calls: u.Calls, CostVND: roundVND(u.CostVND)})
+	}
+	return out
+}
+
+func toUsageReportJSON(r *service.UsageReport) usageReportJSON {
+	out := usageReportJSON{From: r.From.Format(time.DateOnly), Days: make([]usageDayJSON, 0, len(r.Days)), Totals: map[string]float64{},
+		TotalVND: roundVND(r.TotalVND), Top: toCostlyUsersJSON(r.Top),
+		Costs: costsJSON{SpeechPerSecond: r.Costs.SpeechPerSecond, TTSPerChar: r.Costs.TTSPerChar, LLMFeedback: r.Costs.LLMFeedback,
+			LLMGrading: r.Costs.LLMGrading, LLMLesson: r.Costs.LLMLesson}}
+	for _, d := range r.Days {
+		out.Days = append(out.Days, usageDayJSON{Day: d.Day.Format(time.DateOnly), Metric: d.Metric, Calls: d.Calls, Covered: d.Covered, CostVND: roundVND(d.CostVND)})
+	}
+	for k, v := range r.Totals {
+		out.Totals[k] = roundVND(v)
+	}
+	return out
+}
+
+// overviewJSON: GET /api/admin/overview. Rates are 0..1 (null when the base is 0).
+type rateJSON struct {
+	Count int64    `json:"count"`
+	Base  int64    `json:"base"`
+	Rate  *float64 `json:"rate"`
+}
+
+func rate(n, base int64) rateJSON {
+	r := rateJSON{Count: n, Base: base}
+	if base > 0 {
+		v := float64(n) / float64(base)
+		r.Rate = &v
+	}
+	return r
+}
+
+type overviewJSON struct {
+	Signups30d        int64            `json:"signups30d"`
+	Signups7d         int64            `json:"signups7d"`
+	Activation        rateJSON         `json:"activation"`
+	D1                rateJSON         `json:"d1"`
+	D7                rateJSON         `json:"d7"`
+	D30               rateJSON         `json:"d30"`
+	Active7d          int64            `json:"active7d"`
+	Active30d         int64            `json:"active30d"`
+	TrialToPaid       rateJSON         `json:"trialToPaid"`
+	Renewal           rateJSON         `json:"renewal"`
+	Revenue30dVND     int64            `json:"revenue30dVnd"`
+	Payers30d         int64            `json:"payers30d"`
+	PremiumNow        int64            `json:"premiumNow"`
+	TrialNow          int64            `json:"trialNow"`
+	PaywallUsers7d    int64            `json:"paywallUsers7d"`
+	PaywallShown30d   int64            `json:"paywallShown30d"`
+	UpgradeClicked30d int64            `json:"upgradeClicked30d"`
+	OrdersCreated30d  int64            `json:"ordersCreated30d"`
+	OrdersPaid30d     int64            `json:"ordersPaid30d"`
+	OrdersPending     int64            `json:"ordersPending"`
+	AICost30dVND      float64          `json:"aiCost30dVnd"`
+	CostPerActiveVND  float64          `json:"costPerActiveVnd"`
+	CostAlerts        []costlyUserJSON `json:"costAlerts"`
+	CostAlertVND      int              `json:"costAlertVnd"`
+}
+
+func toOverviewJSON(o *service.Overview) overviewJSON {
+	k := o.KPI
+	return overviewJSON{
+		Signups30d: k.Signups30d, Signups7d: k.Signups7d, Activation: rate(k.Activated, k.ActivationBase),
+		D1: rate(k.D1Retained, k.D1Base), D7: rate(k.D7Retained, k.D7Base), D30: rate(k.D30Retained, k.D30Base),
+		Active7d: k.Active7d, Active30d: k.Active30d, TrialToPaid: rate(k.TrialsConverted, k.TrialsEnded), Renewal: rate(k.Renewed, k.RenewalsDue),
+		Revenue30dVND: k.Revenue30dVnd, Payers30d: k.Payers30d, PremiumNow: k.PremiumNow, TrialNow: k.TrialNow,
+		PaywallUsers7d: k.PaywallUsers7d, PaywallShown30d: k.PaywallShown30d, UpgradeClicked30d: k.UpgradeClicked30d,
+		OrdersCreated30d: k.OrdersCreated30d, OrdersPaid30d: k.OrdersPaid30d, OrdersPending: k.OrdersPending,
+		AICost30dVND: roundVND(o.AICost30dVND), CostPerActiveVND: roundVND(o.CostPerActiveVND), CostAlerts: toCostlyUsersJSON(o.CostAlerts),
+		CostAlertVND: service.CostAlertVND,
+	}
+}

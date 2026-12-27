@@ -6,8 +6,8 @@ import "testing"
 // change this table too (reviewed in the diff).
 func TestPermissionMatrix(t *testing.T) {
 	want := map[Role][]Permission{
-		Owner:   {UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite},
-		Admin:   {UsersRead, UsersWrite, AuditRead, InvitesWrite},
+		Owner:   {UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite, UsersGrant, PlansWrite, BillingRead, BillingWrite},
+		Admin:   {UsersRead, UsersWrite, AuditRead, InvitesWrite, UsersGrant, BillingRead},
 		Teacher: nil,
 		Learner: nil,
 		"":      nil,

@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -17,6 +19,34 @@ import (
 type IeltsHandler struct {
 	svc      *service.IeltsQuestionService
 	examiner *service.ExaminerService
+	mocks    MockStarter // nil: mock tests are not metered (the start answers a session anyway)
+}
+
+// MockStarter starts a mock-test session (service.EntitlementService).
+type MockStarter interface {
+	StartMock(ctx context.Context, userID uuid.UUID) (uuid.UUID, time.Time, error)
+}
+
+// UseMockSessions turns on mock-test sessions (SUB-001 P2).
+func (h *IeltsHandler) UseMockSessions(m MockStarter) { h.mocks = m }
+
+// StartMock: POST /api/ielts/mock-tests. Meter(mock_tests) took the unit before this runs
+// (429 quota_exceeded when the plan has none left: the second mock test of a Free month).
+// The answer is {id, expiresAt, maxUses}: send the id as X-Mock-Test-Id with the test's
+// answers and follow-ups so they do not count against the other limits.
+func (h *IeltsHandler) StartMock(c echo.Context) error {
+	uid, err := requireUserID(c)
+	if err != nil {
+		return err
+	}
+	if h.mocks == nil {
+		return c.JSON(http.StatusCreated, mockSessionJSON{ID: uuid.Nil.String(), ExpiresAt: time.Now().Add(service.MockSessionTTL).UTC(), MaxUses: service.MockSessionMaxUses})
+	}
+	id, exp, err := h.mocks.StartMock(c.Request().Context(), uid)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to start the mock test").SetInternal(err)
+	}
+	return c.JSON(http.StatusCreated, mockSessionJSON{ID: id.String(), ExpiresAt: exp.UTC(), MaxUses: service.MockSessionMaxUses})
 }
 
 func NewIeltsHandler(svc *service.IeltsQuestionService, examiner *service.ExaminerService) *IeltsHandler {
@@ -27,7 +57,8 @@ func (h *IeltsHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	ielts := api.Group("/ielts")
 	ielts.GET("/next", h.Next, mw.RequireAuth)
 	ielts.GET("/sets", h.List, mw.RequireAuth)
-	ielts.POST("/followup", h.Followup, mw.RequireAuth, mw.AIQuota)
+	ielts.POST("/followup", h.Followup, mw.RequireAuth, mw.MeterOrMock(service.MetricFeedback))
+	ielts.POST("/mock-tests", h.StartMock, mw.RequireAuth, mw.Meter(service.MetricMock))
 }
 
 // Followup asks the AI examiner for one question that builds on the learner's last answer.

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -31,6 +32,42 @@ func (f *countingTTS) Synthesize(context.Context, string, string, bool) ([]byte,
 	return []byte("ID3fake-mp3"), nil
 }
 
+// memMeter is an in-memory middleware.Metering with one limit per metric for everyone (the
+// real one is service.EntitlementService on Postgres; see the DB tests).
+type memMeter struct {
+	mu       sync.Mutex
+	limit    int
+	used     map[string]int
+	recorded []service.UsageUnits
+}
+
+func newMemMeter(limit int) *memMeter { return &memMeter{limit: limit, used: map[string]int{}} }
+
+func (m *memMeter) Reserve(_ context.Context, uid uuid.UUID, metric string) (*service.Reservation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.used[uid.String()+metric] >= m.limit {
+		return nil, &service.QuotaError{Metric: metric, Period: service.PeriodDay, Limit: m.limit, Plan: service.PlanFree}
+	}
+	m.used[uid.String()+metric]++
+	return &service.Reservation{UserID: uid, Metric: metric}, nil
+}
+
+func (m *memMeter) Release(_ context.Context, r *service.Reservation) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.used[r.UserID.String()+r.Metric]--
+}
+
+func (m *memMeter) UseMock(context.Context, uuid.UUID, uuid.UUID) (bool, error) { return false, nil }
+func (m *memMeter) ReleaseMock(context.Context, uuid.UUID, uuid.UUID)           {}
+func (m *memMeter) RecordUsage(_ context.Context, _ uuid.UUID, _ string, u service.UsageUnits, _ string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.recorded = append(m.recorded, u)
+}
+func (m *memMeter) Event(context.Context, *uuid.UUID, string, map[string]any) error { return nil }
+
 func getTTS(h *ListeningHandler, uid uuid.UUID, text string) *httptest.ResponseRecorder {
 	e := echo.New()
 	req := httptest.NewRequest(http.MethodGet, "/api/tts?text="+url.QueryEscape(text), nil)
@@ -47,7 +84,8 @@ func getTTS(h *ListeningHandler, uid uuid.UUID, text string) *httptest.ResponseR
 func TestTTSDailyMissLimit(t *testing.T) {
 	azure := &countingTTS{}
 	h := NewListeningHandler(nil, nil, service.NewTTSCache(azure, t.TempDir()), "/uploads")
-	h.LimitTTSMisses(middleware.NewDailyQuota(2))
+	meter := newMemMeter(2)
+	h.LimitTTSMisses(meter)
 	alice, bob := uuid.New(), uuid.New()
 
 	for _, text := range []string{"one", "two"} {
@@ -56,11 +94,16 @@ func TestTTSDailyMissLimit(t *testing.T) {
 		}
 	}
 	rec := getTTS(h, alice, "three")
-	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "2 new Azure voice clips") {
-		t.Fatalf("third miss: %d %s, want 429 with the limit", rec.Code, rec.Body.String())
+	body := rec.Body.String()
+	if rec.Code != http.StatusTooManyRequests || !strings.Contains(body, "2 new Azure voice clips") ||
+		!strings.Contains(body, `"code":"quota_exceeded"`) || !strings.Contains(body, `"upgrade":true`) {
+		t.Fatalf("third miss: %d %s, want 429 quota_exceeded with the limit", rec.Code, body)
 	}
 	if got := azure.calls.Load(); got != 2 {
 		t.Fatalf("azure calls = %d, want 2 (no call over the limit)", got)
+	}
+	if len(meter.recorded) != 2 || meter.recorded[0].Unit != "chars" || meter.recorded[0].Units != 3 {
+		t.Fatalf("usage recorded = %+v, want 2 events in chars", meter.recorded)
 	}
 	// Cached clips are free, also over the limit.
 	if rec := getTTS(h, alice, "one"); rec.Code != http.StatusOK {
@@ -82,7 +125,7 @@ func TestTTSDailyMissLimit(t *testing.T) {
 func TestTTSFailedMissDoesNotCount(t *testing.T) {
 	azure := &countingTTS{}
 	h := NewListeningHandler(nil, nil, service.NewTTSCache(azure, t.TempDir()), "/uploads")
-	h.LimitTTSMisses(middleware.NewDailyQuota(1))
+	h.LimitTTSMisses(newMemMeter(1))
 	uid := uuid.New()
 	azure.fail.Store(true)
 	if rec := getTTS(h, uid, "hello"); rec.Code != http.StatusBadGateway {

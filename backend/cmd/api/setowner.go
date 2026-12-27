@@ -32,6 +32,9 @@ const setOwnerUsage = "usage: api set-owner <email>"
 // runCommand runs a one-off command named in args (os.Args[1:]); handled=false when args
 // name none (start the API server).
 func runCommand(args []string, out io.Writer) (handled bool, err error) {
+	if len(args) > 0 && args[0] == "grant-founding" {
+		return true, runGrantFounding(args[1:], out)
+	}
 	if len(args) == 0 || args[0] != "set-owner" {
 		return false, nil
 	}
