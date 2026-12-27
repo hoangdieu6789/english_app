@@ -165,15 +165,81 @@ per active user, users above 200,000₫ AI cost this month) are SQL.
   (focus on "Later", event sent), locked criteria on /history/a1 390 vi, admin Overview /
   Orders / Plans at 1280 en, user plan card 390 vi. No horizontal overflow at 390.
 
+## Review fixes (round 2, 2026-12-28)
+
+Merged `feat/sub-p1-rbac` twice (c10f65b, then a4773a2): single-owner index, append-only
+audit trigger (actor clear only via the FK), invite token in POST/fragment, actor re-check
+FOR SHARE. DB tests create at most one owner and never update audit rows.
+
+- **Disabled accounts (CRIT 1).** `Reserve` reads `users.disabled_at` inside its transaction →
+  `ErrAccountDisabled` → 403 `account_disabled` (middleware `ReserveErrorResponse`), also for
+  the in-handler TTS and IELTS-grading reserves, `POST /ielts/mock-tests`, `UseMock` (the
+  session query joins users), `CreateOrder` (user row FOR UPDATE), `POST /events`,
+  `POST /me/accept-terms`. Live test on the real router: every metered route of the golden
+  answers 403 for a disabled learner with a valid token, even with a running mock-test id;
+  no counter moves.
+- **Terms before paying (CRIT 2).** `CreateOrder` refuses with 403 `terms_required` while
+  `users.terms_accepted_at` is NULL. `POST /api/me/accept-terms {version}` (must equal
+  `TermsVersion`) stores time + version and writes a `terms.accept` audit row with the learner
+  as actor. `/billing/plans` returns `termsAccepted`/`termsVersion`; /upgrade shows the consent
+  box (links outside the label, as at sign-up) only when needed and accepts before the order.
+- **(a) Refunds.** Only a typed provider failure (`service.ErrUpstream`, wrapped by Azure
+  scoring/TTS and the LLM completers) on a request that is not canceled gives the unit back
+  (`service.IsUpstreamFailure`). Kept: Azure "no speech" 422 (billed), a client gone after the
+  provider answered, save errors after the call, plain 4xx. The save step runs on
+  `context.WithoutCancel`.
+- **(b) Mock tests.** One session covers 14 calls (9 answers + 2 follow-ups + 3 retries) for
+  3 h, and only IELTS answers (`taskType` part1/part2/part3/full_test) and `/ielts/followup`;
+  a shadowing drill with the header is metered normally. The frontend sends the header only
+  on those paths (`mockTestHeader`) and clears the id when the report shows (after the last
+  upload) and on unmount.
+- **(c)** A grant with `amountVnd > 0` needs `admin.billing.write` (owner); the admin UI shows
+  the amount/reference fields to the owner only.
+- **(d) Mark paid** needs `paymentRef` and `amountVnd == order.amount_vnd`, else 409 `mismatch`
+  with a committed `order.mismatch` audit row. Canceled/expired orders → 409 `order_closed`;
+  the owner records the transfer as a grant with the amount (hint in Admin → Orders).
+- **(e) Revoke** `POST /api/admin/users/:id/subscriptions/:sid/revoke {reason}` (owner):
+  `canceled_at` now, no grace, audited `subscription.revoke`; button on the user page.
+- **(f) Orders** are created in one transaction with the user row FOR UPDATE: 20 parallel
+  requests → one pending order per price, never more than `MaxOpenOrders`.
+- **(g) Events:** allowed names only, flat props (≤ 10 keys, string ≤ 100 / number / bool,
+  ≤ 1 KB), 60 per learner per minute (429 `rate_limited`); funnel KPIs count distinct users;
+  the locked-criteria card sends `paywall_shown` once per browser session. Product events are
+  kept 90 days, deleted by the hourly clean-up (now hourly, was daily), which also deletes
+  mock-test sessions expired for a day.
+- **(h) Kill switch:** `AI_DAILY_LIMIT_PER_USER` is one `ai_total` counter per learner per UTC
+  day across all AI metrics (not TTS), checked in the same transaction; over it → 429 with
+  `upgrade: false`. `TTS_DAILY_MISS_LIMIT` still caps the TTS plan limit.
+- **(i) grant-founding:** refused once a founding grant exists unless `--again`; the first real
+  run stores `--created-before` (default now) in `billing_settings.founding_cutoff` and every
+  later run uses the stored cutoff.
+- **(j) BANK_*** validated at start-up (BIN 6 digits, account 4–19 digits, name A–Z/space/dot
+  capitals ≤ 50, `BANK_NAME` ≤ 60); invalid → payments off and a log line with the reason.
+  `BANK_NAME` is shown on /upgrade and in the VietQR data.
+- **(k)** Paywall and trial copy take their numbers from the live plan limits
+  (`planCopyParams`).
+- **Nits:** banner dismiss key uses the local date; a grading lock caused by a usage-store
+  error says "couldn't check your plan — try again in a moment" (`usage_unavailable`);
+  `usage_counters.metric` has a CHECK (incl. `ai_total`).
+
+Checks after the second P1 merge: migrations 24→26 down/up and 26 down/up on the throwaway DB;
+`sqlc diff` clean; `go vet` clean; `go test -race -count=1 ./...` with `CI_REQUIRE_DB=1` all
+green; govulncheck: no vulnerabilities; frontend tsc, eslint, check-ui OK, `npm test`
+414/414, `next build` OK. Browser (mock): consent box on /upgrade (390 vi, 1280 en; focus and
+`aria-invalid` on a missing tick; accept-terms then order), paywall copy with live numbers,
+trial note, Admin → Orders amount field / 409 mismatch / closed-order hint, user page revoke
+(owner) and no money fields for an admin. New tests: `internal/service/billing_review_db_test.go`,
+`internal/handler/billing_review_db_test.go`, meter/TTS/founding unit tests,
+`scripts/billing.test.mjs` (header scope, local date, live-limit copy).
+
 ## Left for later / known gaps
 
 - payOS webhook (P3), e-mail reminders (P3), teachers / org plans (P4).
-- Existing accounts have NULL terms consent; they must accept before the first paid order
-  (plan §13) — the order API does not yet enforce it.
 - Order expiry is computed on read (`expired`); no job flips the status.
 - `ai_lessons` trial limit is 2 in total (the defaults table gave none for trial).
-- The P1 security review may change P1 files; P2 only added the signup hook to `AuthHandler`
-  and replaced the quota field in `JWTAuth`.
+- Answers retried after the mock-test report shows are metered normally (the id is cleared).
+- Disabled-account checks live in the metering/ordering paths; non-metered routes still rely
+  on P1's token rules.
 
 ## Decisions for David
 
@@ -182,5 +248,7 @@ per active user, users above 200,000₫ AI cost this month) are SQL.
 3. Admins may grant Premium days and reset counters; only the owner edits plans/prices and
    marks orders paid. OK?
 4. Metering fails closed (503 when Postgres can't count). OK, or fail open for paid users?
-5. Emergency caps kept (`AI_DAILY_LIMIT_PER_USER` 0, `TTS_DAILY_MISS_LIMIT` 300).
+5. Kill switches kept: `AI_DAILY_LIMIT_PER_USER` (total AI calls/day, 0 = off) and `TTS_DAILY_MISS_LIMIT` 300.
 6. Trial `ai_lessons` = 2 total; Premium mock tests 3/day + 20/month.
+7. Terms version `2026-12-draft` is what existing users accept before paying; bump it when the legal text is final.
+8. Closed (canceled/expired) orders cannot be marked paid: the owner records a late transfer as a grant with the amount. OK?
