@@ -17,6 +17,7 @@ import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import { ErrorState } from "@/components/error-state";
 import { isClientError, queryView } from "@/lib/query-state";
+import { StoredAudio } from "@/components/stored-audio";
 
 const IELTS = ["part1", "part2", "part3"];
 
@@ -82,7 +83,7 @@ export default function AttemptPage() {
             <div className="ds-card ds-section">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                 <h2 className="ds-section-title">{t("common.youSaid")}</h2>
-                <audio controls src={resolveAudioUrl(a.audioUrl)} style={{ height: 32 }} />
+                <StoredAudio controls src={resolveAudioUrl(a.audioUrl)} style={{ height: 32 }} />
               </div>
               <div style={{ fontSize: "var(--text-base)", lineHeight: 1.7 }}>{a.recognizedText || t("common.notRecognized")}</div>
               <div style={{ display: "flex", gap: 18, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", flexWrap: "wrap" }}>

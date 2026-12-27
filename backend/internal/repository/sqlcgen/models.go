@@ -179,6 +179,7 @@ type RefreshToken struct {
 	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	Remember  bool               `json:"remember"`
+	Rotated   bool               `json:"rotated"`
 }
 
 type ReviewWord struct {

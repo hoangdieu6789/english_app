@@ -232,6 +232,26 @@ func (q *Queries) GetLessonProgress(ctx context.Context, arg GetLessonProgressPa
 	return i, err
 }
 
+const lessonAudioVisible = `-- name: LessonAudioVisible :one
+SELECT EXISTS (
+  SELECT 1 FROM lessons
+  WHERE audio_path = $1 AND (owner_id IS NULL OR owner_id = $2)
+)
+`
+
+type LessonAudioVisibleParams struct {
+	AudioPath string      `json:"audio_path"`
+	UserID    pgtype.UUID `json:"user_id"`
+}
+
+// GET /uploads/lessons/<file>: the same rule as GetLesson (shared, or the learner's own).
+func (q *Queries) LessonAudioVisible(ctx context.Context, arg LessonAudioVisibleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, lessonAudioVisible, arg.AudioPath, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listLessons = `-- name: ListLessons :many
 SELECT l.id, l.owner_id, l.source, l.kind, l.title, l.topic, l.band, l.duration_sec, l.status,
        l.error, l.credit, l.created_by, l.created_at,

@@ -135,17 +135,39 @@ func NewTTSCache(tts TTS, dir string) *TTSCache { return &TTSCache{tts: tts, dir
 // MaxTTSChars is the longest text the cache will read (a word, an example or a line).
 const MaxTTSChars = 300
 
-// Path returns the file of the clip (relative to the audio storage), making it when missing.
-func (c *TTSCache) Path(ctx context.Context, text, voice string, slow bool) (string, error) {
+// ErrTTSText: the text is empty or longer than MaxTTSChars.
+var ErrTTSText = fmt.Errorf("tts: text must be 1-%d characters", MaxTTSChars)
+
+// clip returns the normalised text, the voice and the clip's file (relative to the storage).
+func (c *TTSCache) clip(text, voice string, slow bool) (string, string, string, error) {
 	text = strings.Join(strings.Fields(text), " ")
 	if text == "" || len([]rune(text)) > MaxTTSChars {
-		return "", fmt.Errorf("tts: text must be 1-%d characters", MaxTTSChars)
+		return "", "", "", ErrTTSText
 	}
 	if voice == "" {
 		voice = TTSDefaultVoice
 	}
 	sum := sha1.Sum([]byte(fmt.Sprintf("%s|%v|%s", voice, slow, text)))
-	rel := filepath.Join("tts", hex.EncodeToString(sum[:])+".mp3")
+	return text, voice, filepath.Join("tts", hex.EncodeToString(sum[:])+".mp3"), nil
+}
+
+// Cached reports whether the clip is already on disk (no Azure call needed); ErrTTSText for
+// a bad text.
+func (c *TTSCache) Cached(text, voice string, slow bool) (bool, error) {
+	_, _, rel, err := c.clip(text, voice, slow)
+	if err != nil {
+		return false, err
+	}
+	st, err := os.Stat(filepath.Join(c.dir, rel))
+	return err == nil && st.Size() > 0, nil
+}
+
+// Path returns the file of the clip (relative to the audio storage), making it when missing.
+func (c *TTSCache) Path(ctx context.Context, text, voice string, slow bool) (string, error) {
+	text, voice, rel, err := c.clip(text, voice, slow)
+	if err != nil {
+		return "", err
+	}
 	full := filepath.Join(c.dir, rel)
 	if st, err := os.Stat(full); err == nil && st.Size() > 0 {
 		return rel, nil
@@ -157,11 +179,31 @@ func (c *TTSCache) Path(ctx context.Context, text, voice string, slow bool) (str
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err
 	}
-	tmp := full + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	// A unique temp name per writer: parallel misses for the same clip used to share "<clip>.tmp",
+	// so one writer's rename removed the other's file (500 after a billed Azure call).
+	f, err := os.CreateTemp(filepath.Dir(full), ".clip-*.tmp")
+	if err != nil {
 		return "", err
 	}
-	return rel, os.Rename(tmp, full)
+	tmp := f.Name()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, full); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	return rel, nil
 }
 
 // Full returns the absolute path of a file under the audio storage.

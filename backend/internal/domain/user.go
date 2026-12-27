@@ -28,4 +28,5 @@ type RefreshToken struct {
 	RevokedAt *time.Time
 	CreatedAt time.Time
 	Remember  bool // false: session cookie, short TTL ("remember me" unticked)
+	Rotated   bool // revoked because it was exchanged for a new token (refresh)
 }

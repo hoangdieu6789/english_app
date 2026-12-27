@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
+import { reloadAfterRenew } from "@/lib/stored-audio";
 
 // The lesson audio: one <audio> element, its time and speed, and playing one line (start to
 // end) for dictation. The range end is checked every 30 ms (timeupdate fires only ~4 times a
@@ -61,7 +62,13 @@ export function useLessonAudio(ref: React.RefObject<HTMLAudioElement | null>, on
       setPlaying(false);
       stopRange();
     };
-    const onErr = () => setError(true);
+    // A 401 (the access cookie expired while the page was open) is fixed by renewing the
+    // session and loading again; only a second failure is shown as an error.
+    const onErr = () => {
+      void reloadAfterRenew(a).then((retrying) => {
+        if (!retrying) setError(true);
+      });
+    };
     a.addEventListener("timeupdate", onT);
     a.addEventListener("seeked", onT);
     a.addEventListener("loadedmetadata", onMeta);

@@ -6,7 +6,8 @@ import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
 import { compare, hint, type DictationResult } from "@/lib/dictation";
-import { playTts, saveDictation, saveToNotebook, type Lesson } from "@/lib/listening-api";
+import { saveDictation, saveToNotebook, type Lesson } from "@/lib/listening-api";
+import { speakNaturalDone } from "@/lib/text-to-speech";
 import type { LessonAudio } from "./lesson-audio";
 
 // Dictation: line by line, the learner hears the line (the lesson audio for timed lessons,
@@ -40,7 +41,9 @@ export function Dictation({ lesson, audio }: { lesson: Lesson; audio: LessonAudi
     setBusy(true);
     try {
       if (timed) await audio!.playRange(line.start!, line.end!, slow ? 0.75 : 1);
-      else await playTts(line.text, { slow, voice: lesson.speakers?.find((s) => s.name === line.speaker)?.voice });
+      // The Azure voice of the line's speaker ("" = the default voice); when no clip can be made
+      // (daily TTS limit, Azure down) speakNatural says it with the browser voice, no error.
+      else await speakNaturalDone(line.text, { slow, voice: lesson.speakers?.find((s) => s.name === line.speaker)?.voice ?? "" });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("listen.err.tts"));
     } finally {

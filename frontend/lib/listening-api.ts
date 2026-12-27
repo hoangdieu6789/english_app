@@ -4,6 +4,7 @@ import { getLang, translate, type MessageKey } from "@/lib/i18n";
 import { createClipSlot, type ClipTurn, type Pausable } from "./clip-slot";
 import { interruptSpeech } from "./chunk-player";
 import { resolveAudioUrl, type WordScore } from "./pronunciation-api";
+import { createTtsPause, TTS_ERROR_PAUSE_MS, ttsPauseMs } from "./tts-pause";
 
 // Listening lessons, dictation, text to speech and the word notebook (backend: /api/lessons,
 // /api/tts, /api/notebook; docs/tickets/LISTEN-001-listening-notebook-plan.md).
@@ -141,6 +142,9 @@ export function ttsSrc(text: string, opts: { slow?: boolean; voice?: string } = 
   let p = ttsBlobs.get(path);
   if (!p) {
     p = apiFetch(path).then(async (res) => {
+      // Daily TTS limit: stop asking for clips at once (prefetches too); callers fall back to
+      // the browser voice.
+      if (res.status === 429) markTtsDown(ttsPauseMs(429));
       if (!res.ok) throw await errorFrom(res, t("listen.err.tts"));
       return URL.createObjectURL(await res.blob());
     });
@@ -268,14 +272,14 @@ export function prefetchTts(texts: string[], opts: { slow?: boolean; voice?: str
   for (const text of texts) if (text.trim()) ttsSrc(text, opts).catch(() => {});
 }
 
-// When the backend can't make clips (Azure down, quota used, TTS off), the app uses the browser
-// voice for a minute instead of asking again for every chunk.
-let ttsDownUntil = 0;
-export function markTtsDown(ms = 60_000): void {
-  ttsDownUntil = Date.now() + ms;
+// When the backend can't make clips (Azure down, daily TTS limit, TTS off), the app uses the
+// browser voice for a while instead of asking again for every chunk (lib/tts-pause.ts).
+const ttsPause = createTtsPause();
+export function markTtsDown(ms = TTS_ERROR_PAUSE_MS): void {
+  ttsPause.mark(ms);
 }
 export function ttsIsDown(): boolean {
-  return Date.now() < ttsDownUntil;
+  return ttsPause.isDown();
 }
 
 // ---------- notebook ----------

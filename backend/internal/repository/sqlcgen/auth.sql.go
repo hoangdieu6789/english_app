@@ -44,7 +44,7 @@ func (q *Queries) CreatePasswordResetToken(ctx context.Context, arg CreatePasswo
 const createRefreshToken = `-- name: CreateRefreshToken :one
 INSERT INTO refresh_tokens (user_id, token_hash, expires_at, remember)
 VALUES ($1, $2, $3, $4)
-RETURNING id, user_id, token_hash, expires_at, revoked_at, created_at, remember
+RETURNING id, user_id, token_hash, expires_at, revoked_at, created_at, remember, rotated
 `
 
 type CreateRefreshTokenParams struct {
@@ -70,6 +70,7 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.Remember,
+		&i.Rotated,
 	)
 	return i, err
 }
@@ -106,7 +107,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 }
 
 const getRefreshTokenByHash = `-- name: GetRefreshTokenByHash :one
-SELECT id, user_id, token_hash, expires_at, revoked_at, created_at, remember FROM refresh_tokens
+SELECT id, user_id, token_hash, expires_at, revoked_at, created_at, remember, rotated FROM refresh_tokens
 WHERE token_hash = $1
 `
 
@@ -121,6 +122,7 @@ func (q *Queries) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.Remember,
+		&i.Rotated,
 	)
 	return i, err
 }
@@ -187,15 +189,70 @@ func (q *Queries) RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UU
 	return err
 }
 
+const revokeRefreshFamilyOnReuse = `-- name: RevokeRefreshFamilyOnReuse :execrows
+UPDATE refresh_tokens
+SET revoked_at = now()
+WHERE revoked_at IS NULL
+  AND user_id = (
+    SELECT r.user_id FROM refresh_tokens r
+    WHERE r.token_hash = $1 AND r.rotated
+      AND r.revoked_at < now() - make_interval(secs => $2::float8)
+    LIMIT 1)
+`
+
+type RevokeRefreshFamilyOnReuseParams struct {
+	TokenHash    string  `json:"token_hash"`
+	GraceSeconds float64 `json:"grace_seconds"`
+}
+
+// Reuse detection: when the presented token was already rotated more than grace_seconds ago,
+// every live refresh token of its user is revoked. The grace period lets a parallel refresh
+// from a second tab fail without signing the learner out everywhere.
+func (q *Queries) RevokeRefreshFamilyOnReuse(ctx context.Context, arg RevokeRefreshFamilyOnReuseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeRefreshFamilyOnReuse, arg.TokenHash, arg.GraceSeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeRefreshToken = `-- name: RevokeRefreshToken :exec
 UPDATE refresh_tokens
 SET revoked_at = now()
-WHERE id = $1
+WHERE id = $1 AND revoked_at IS NULL
 `
 
+// Only a live token: logout with an already rotated token must not reset revoked_at (that would
+// keep a stolen token inside the reuse-detection grace window).
 func (q *Queries) RevokeRefreshToken(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeRefreshToken, id)
 	return err
+}
+
+const rotateRefreshToken = `-- name: RotateRefreshToken :one
+UPDATE refresh_tokens
+SET revoked_at = now(), rotated = true
+WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+RETURNING id, user_id, token_hash, expires_at, revoked_at, created_at, remember, rotated
+`
+
+// Revokes a valid refresh token and returns it, in one statement: of two parallel refreshes
+// with the same token only one gets the row (the other waits for the row lock, then finds
+// revoked_at set). No row when the token is unknown, expired or already revoked.
+func (q *Queries) RotateRefreshToken(ctx context.Context, tokenHash string) (RefreshToken, error) {
+	row := q.db.QueryRow(ctx, rotateRefreshToken, tokenHash)
+	var i RefreshToken
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TokenHash,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+		&i.Remember,
+		&i.Rotated,
+	)
+	return i, err
 }
 
 const updateUserPassword = `-- name: UpdateUserPassword :exec
