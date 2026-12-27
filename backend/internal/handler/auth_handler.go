@@ -42,6 +42,20 @@ func NewAuthHandler(svc *service.AuthService, cfg *config.Config) *AuthHandler {
 	return &AuthHandler{svc: svc, cfg: cfg}
 }
 
+// Routes adds the auth routes. The routes that take a password or an e-mail have the auth
+// rate limit (password guessing, sign-up and reset spam).
+func (h *AuthHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	guard := mw.authLimit()
+	auth := api.Group("/auth")
+	auth.POST("/register", h.Register, guard...)
+	auth.POST("/login", h.Login, guard...)
+	auth.POST("/refresh", h.Refresh)
+	auth.POST("/logout", h.Logout)
+	auth.POST("/forgot-password", h.ForgotPassword, guard...)
+	auth.POST("/reset-password", h.ResetPassword, guard...)
+	auth.GET("/me", h.Me, mw.RequireAuth)
+}
+
 type registerRequest struct {
 	Email    string `json:"email" validate:"required,email"`
 	Password string `json:"password" validate:"required,min=8"`

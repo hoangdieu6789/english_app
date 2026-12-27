@@ -12,8 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
-
-	"englishapp/backend/internal/middleware"
 )
 
 // AudioAccess tells who may play a stored audio file (repository.AudioAccessRepository).
@@ -43,18 +41,20 @@ const uploadsCacheControl = "private, max-age=86400"
 // tell whether a file exists. Range requests work (audio seeking): http.ServeContent.
 type UploadsHandler struct {
 	dir    string
+	prefix string // URL prefix, e.g. /uploads
 	access AudioAccess
 }
 
-func NewUploadsHandler(dir string, access AudioAccess) *UploadsHandler {
-	return &UploadsHandler{dir: dir, access: access}
+// NewUploadsHandler serves the files of dir at the URL prefix (AUDIO_PUBLIC_URL_PREFIX).
+func NewUploadsHandler(dir, prefix string, access AudioAccess) *UploadsHandler {
+	return &UploadsHandler{dir: dir, prefix: strings.TrimRight(prefix, "/"), access: access}
 }
 
-// RegisterUploadRoutes puts the audio storage at prefix (e.g. /uploads) behind RequireAuth.
-// The access cookie has path "/" and SameSite=Lax, so <audio src> on the app's own site
-// sends it.
-func RegisterUploadRoutes(e *echo.Echo, prefix string, h *UploadsHandler, jwtAuth *middleware.JWTAuth) {
-	e.GET(strings.TrimRight(prefix, "/")+"/*", h.Serve, jwtAuth.RequireAuth)
+// Routes puts the audio storage at the prefix behind RequireAuth (root: the group of the
+// server root). The access cookie has path "/" and SameSite=Lax, so <audio src> on the app's
+// own site sends it.
+func (h *UploadsHandler) Routes(root *echo.Group, mw RouteMiddleware) {
+	root.GET(h.prefix+"/*", h.Serve, mw.RequireAuth)
 }
 
 func (h *UploadsHandler) Serve(c echo.Context) error {

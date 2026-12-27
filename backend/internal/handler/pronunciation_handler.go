@@ -30,6 +30,14 @@ func NewPronunciationHandler(svc *service.PronunciationService, questions *servi
 	return &PronunciationHandler{svc: svc, questions: questions}
 }
 
+func (h *PronunciationHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	pron := api.Group("/pronunciation")
+	pron.POST("/attempts", h.SubmitAttempt, mw.RequireAuth, mw.AIQuota)
+	pron.GET("/attempts", h.History, mw.RequireAuth)
+	pron.POST("/word", h.ScoreWord, mw.RequireAuth, mw.AIQuota)
+	pron.GET("/attempts/:id", h.GetAttempt, mw.RequireAuth)
+}
+
 // SubmitAttempt accepts multipart form fields:
 //
 //	audio          WAV file (16 kHz mono PCM)

@@ -24,8 +24,8 @@ func NewGameHandler(svc *service.GameService) *GameHandler {
 	return &GameHandler{svc: svc}
 }
 
-func RegisterGameRoutes(api *echo.Group, h *GameHandler, jwtAuth *middleware.JWTAuth) {
-	g := api.Group("/games", jwtAuth.RequireAuth)
+func (h *GameHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	g := api.Group("/games", mw.RequireAuth)
 	g.GET("", h.Summary)
 	g.GET("/deck", h.Deck)
 	g.GET("/level", h.Level)

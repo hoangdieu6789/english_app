@@ -39,22 +39,22 @@ func NewListeningHandler(lessons *service.LessonService, notebook *service.Noteb
 	return &ListeningHandler{lessons: lessons, notebook: notebook, tts: tts, audioPrefix: strings.TrimRight(audioPrefix, "/")}
 }
 
-func RegisterListeningRoutes(api *echo.Group, h *ListeningHandler, jwtAuth *middleware.JWTAuth) {
-	l := api.Group("/lessons", jwtAuth.RequireAuth)
+func (h *ListeningHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	l := api.Group("/lessons", mw.RequireAuth)
 	l.GET("", h.List)
 	l.POST("", h.Import, echomw.BodyLimit("32M"))
-	l.POST("/generate", h.Generate, jwtAuth.AIQuota)
+	l.POST("/generate", h.Generate, mw.AIQuota)
 	l.GET("/:id", h.Get)
 	l.DELETE("/:id", h.Delete)
 	l.POST("/:id/progress", h.Progress)
 	l.POST("/:id/dictation", h.Dictation)
-	api.GET("/tts", h.TTS, jwtAuth.RequireAuth)
-	n := api.Group("/notebook", jwtAuth.RequireAuth)
+	api.GET("/tts", h.TTS, mw.RequireAuth)
+	n := api.Group("/notebook", mw.RequireAuth)
 	n.GET("", h.Notebook)
-	n.POST("", h.Save, jwtAuth.AIQuota)
+	n.POST("", h.Save, mw.AIQuota)
 	n.GET("/:id/sentences", h.Sentences)
-	n.POST("/:id/sentences", h.Grade, jwtAuth.AIQuota)
-	n.POST("/sentences/:id/speak", h.Speak, jwtAuth.AIQuota)
+	n.POST("/:id/sentences", h.Grade, mw.AIQuota)
+	n.POST("/sentences/:id/speak", h.Speak, mw.AIQuota)
 }
 
 func (h *ListeningHandler) audioURL(rel string) string {

@@ -25,16 +25,13 @@ func NewReviewHandler(svc *service.ReviewService, vocab *service.VocabService) *
 	return &ReviewHandler{svc: svc, vocab: vocab}
 }
 
-func RegisterReviewRoutes(api *echo.Group, h *ReviewHandler, jwtAuth *middleware.JWTAuth) {
+func (h *ReviewHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	r := api.Group("/review")
-	r.GET("", h.Queue, jwtAuth.RequireAuth)
-	r.POST("/words/:id/attempt", h.Attempt, jwtAuth.RequireAuth, jwtAuth.AIQuota)
-	r.POST("/words/:id/grade", h.Grade, jwtAuth.RequireAuth)
-	r.DELETE("/words/:id", h.Remove, jwtAuth.RequireAuth)
-	r.POST("/vocab", h.AddVocab, jwtAuth.RequireAuth, jwtAuth.AIQuota)
-	api.GET("/goals", h.Goals, jwtAuth.RequireAuth)
-	api.PUT("/goals", h.SetGoals, jwtAuth.RequireAuth)
-	api.PUT("/settings/lang", h.SetLang, jwtAuth.RequireAuth)
+	r.GET("", h.Queue, mw.RequireAuth)
+	r.POST("/words/:id/attempt", h.Attempt, mw.RequireAuth, mw.AIQuota)
+	r.POST("/words/:id/grade", h.Grade, mw.RequireAuth)
+	r.DELETE("/words/:id", h.Remove, mw.RequireAuth)
+	r.POST("/vocab", h.AddVocab, mw.RequireAuth, mw.AIQuota)
 }
 
 func reviewWordJSON(w *domain.ReviewWord) map[string]any {
@@ -88,62 +85,6 @@ func (h *ReviewHandler) Grade(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the rating").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, reviewWordJSON(w))
-}
-
-func goalsJSON(g *service.Goals) map[string]any {
-	return map[string]any{
-		"measuredBand": g.MeasuredBand,
-		"selfBand":     g.SelfBand,
-		"targetBand":   g.TargetBand,
-		"lang":         g.Lang,
-		"currentBand":  g.CurrentBand,
-		"bandFrom":     g.BandFrom,
-		"bandTo":       g.BandTo,
-		"remaining":    g.Remaining,
-	}
-}
-
-// Goals returns the learner's bands and the band range of new words.
-func (h *ReviewHandler) Goals(c echo.Context) error {
-	uid, err := requireUserID(c)
-	if err != nil {
-		return err
-	}
-	g, err := h.vocab.Goals(c.Request().Context(), uid)
-	if err != nil {
-		log.Printf("goals: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals").SetInternal(err)
-	}
-	return c.JSON(http.StatusOK, goalsJSON(g))
-}
-
-type goalsRequest struct {
-	SelfBand   *float32 `json:"selfBand"`
-	TargetBand *float32 `json:"targetBand"`
-}
-
-// SetGoals saves the self-estimated and target bands (null clears one).
-func (h *ReviewHandler) SetGoals(c echo.Context) error {
-	uid, err := requireUserID(c)
-	if err != nil {
-		return err
-	}
-	var req goalsRequest
-	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
-	}
-	ctx := c.Request().Context()
-	if err := h.vocab.SetGoals(ctx, uid, req.SelfBand, req.TargetBand); err != nil {
-		if errors.Is(err, service.ErrInvalidBand) {
-			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save goals").SetInternal(err)
-	}
-	g, err := h.vocab.Goals(ctx, uid)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals").SetInternal(err)
-	}
-	return c.JSON(http.StatusOK, goalsJSON(g))
 }
 
 type addVocabRequest struct {
@@ -285,25 +226,4 @@ func (h *ReviewHandler) Remove(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "word not found")
 	}
 	return c.NoContent(http.StatusNoContent)
-}
-
-// SetLang saves the learner's language: {"lang": "<code>"} (internal/i18n).
-func (h *ReviewHandler) SetLang(c echo.Context) error {
-	uid, err := requireUserID(c)
-	if err != nil {
-		return err
-	}
-	var req struct {
-		Lang string `json:"lang"`
-	}
-	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
-	}
-	if err := h.vocab.SetLang(c.Request().Context(), uid, req.Lang); err != nil {
-		if errors.Is(err, service.ErrInvalidLang) {
-			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
-		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the setting").SetInternal(err)
-	}
-	return c.JSON(http.StatusOK, map[string]string{"lang": i18n.Normalize(req.Lang)})
 }

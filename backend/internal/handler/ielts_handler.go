@@ -24,11 +24,11 @@ func NewIeltsHandler(svc *service.IeltsQuestionService, examiner *service.Examin
 	return &IeltsHandler{svc: svc, examiner: examiner}
 }
 
-func RegisterIeltsRoutes(api *echo.Group, h *IeltsHandler, jwtAuth *middleware.JWTAuth) {
+func (h *IeltsHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	ielts := api.Group("/ielts")
-	ielts.GET("/next", h.Next, jwtAuth.RequireAuth)
-	ielts.GET("/sets", h.List, jwtAuth.RequireAuth)
-	ielts.POST("/followup", h.Followup, jwtAuth.RequireAuth, jwtAuth.AIQuota)
+	ielts.GET("/next", h.Next, mw.RequireAuth)
+	ielts.GET("/sets", h.List, mw.RequireAuth)
+	ielts.POST("/followup", h.Followup, mw.RequireAuth, mw.AIQuota)
 }
 
 // Followup asks the AI examiner for one question that builds on the learner's last answer.

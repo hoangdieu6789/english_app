@@ -6,19 +6,60 @@ import (
 	"englishapp/backend/internal/middleware"
 )
 
-// RegisterAuthRoutes adds the auth routes. limit (may be nil) guards the routes that take a
-// password or an e-mail, against password guessing and sign-up / reset spam.
-func RegisterAuthRoutes(api *echo.Group, h *AuthHandler, jwtAuth *middleware.JWTAuth, limit echo.MiddlewareFunc) {
-	var guard []echo.MiddlewareFunc
-	if limit != nil {
-		guard = append(guard, limit)
+// Every route of the API is registered from here: each handler has a Routes method next
+// to its handlers that adds its routes to a group, and RegisterRoutes calls them all.
+// testdata/routes.golden lists every route with its guards (TestRouteTable).
+//
+// Today every /api route except the sign-in ones (/auth/register|login|refresh|logout|
+// forgot-password|reset-password) has RequireAuth, every route that calls a paid AI service
+// has AIQuota, and the stored audio needs a signed-in learner too.
+
+// RouteMiddleware is the route middleware handlers put on their routes.
+type RouteMiddleware struct {
+	RequireAuth echo.MiddlewareFunc // a signed-in learner (access token)
+	AIQuota     echo.MiddlewareFunc // the daily AI limit; after RequireAuth
+	// AuthLimit guards the routes that take a password or an e-mail (per client IP);
+	// nil = no limit.
+	AuthLimit echo.MiddlewareFunc
+}
+
+// authLimit is AuthLimit as a list for route registration (empty when there is none).
+func (m RouteMiddleware) authLimit() []echo.MiddlewareFunc {
+	if m.AuthLimit == nil {
+		return nil
 	}
-	auth := api.Group("/auth")
-	auth.POST("/register", h.Register, guard...)
-	auth.POST("/login", h.Login, guard...)
-	auth.POST("/refresh", h.Refresh)
-	auth.POST("/logout", h.Logout)
-	auth.POST("/forgot-password", h.ForgotPassword, guard...)
-	auth.POST("/reset-password", h.ResetPassword, guard...)
-	auth.GET("/me", h.Me, jwtAuth.RequireAuth)
+	return []echo.MiddlewareFunc{m.AuthLimit}
+}
+
+// Handlers are the handlers that own routes.
+type Handlers struct {
+	Uploads       *UploadsHandler // <AudioPublicURLPrefix>/*, outside /api
+	Auth          *AuthHandler
+	Pronunciation *PronunciationHandler
+	Practice      *PracticeHandler
+	Ielts         *IeltsHandler
+	Progress      *ProgressHandler
+	Review        *ReviewHandler
+	Settings      *SettingsHandler
+	Coach         *CoachHandler
+	Games         *GameHandler
+	Listening     *ListeningHandler
+}
+
+// RegisterRoutes adds every route of the API to e. authLimit (may be nil) is the auth rate
+// limit (middleware.NewAuthRateLimit).
+func RegisterRoutes(e *echo.Echo, jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFunc, h Handlers) {
+	mw := RouteMiddleware{RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota, AuthLimit: authLimit}
+	h.Uploads.Routes(e.Group(""), mw)
+	api := e.Group("/api")
+	h.Auth.Routes(api, mw)
+	h.Pronunciation.Routes(api, mw)
+	h.Practice.Routes(api, mw)
+	h.Ielts.Routes(api, mw)
+	h.Progress.Routes(api, mw)
+	h.Review.Routes(api, mw)
+	h.Settings.Routes(api, mw)
+	h.Coach.Routes(api, mw)
+	h.Games.Routes(api, mw)
+	h.Listening.Routes(api, mw)
 }

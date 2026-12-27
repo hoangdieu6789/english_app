@@ -20,6 +20,11 @@ func NewPracticeHandler(svc *service.PracticeSentenceService) *PracticeHandler {
 	return &PracticeHandler{svc: svc}
 }
 
+func (h *PracticeHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	practice := api.Group("/practice")
+	practice.GET("/sentence", h.NextSentence, mw.RequireAuth)
+}
+
 func (h *PracticeHandler) NextSentence(c echo.Context) error {
 	userID, err := requireUserID(c)
 	if err != nil {

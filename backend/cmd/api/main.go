@@ -258,22 +258,25 @@ func main() {
 		AllowCredentials: true,
 	}))
 	e.Use(gzipResponses(cfg.AudioPublicURLPrefix))
-	// Stored audio (attempt recordings, lesson audio, TTS clips): signed-in learners only, each
-	// file only to who may see it (handler/uploads_handler.go); private browser cache.
-	handler.RegisterUploadRoutes(e, cfg.AudioPublicURLPrefix,
-		handler.NewUploadsHandler(cfg.AudioStorageDir, repository.NewAudioAccessRepository(pool)), jwtAuth)
-
-	api := e.Group("/api")
-	handler.RegisterAuthRoutes(api, authHandler, jwtAuth, middleware.NewAuthRateLimit(cfg.AuthRateLimitPerMinute))
-	handler.RegisterPronunciationRoutes(api, pronunciationHandler, jwtAuth)
-	handler.RegisterPracticeRoutes(api, practiceHandler, jwtAuth)
-	handler.RegisterIeltsRoutes(api, ieltsHandler, jwtAuth)
-	handler.RegisterProgressRoutes(api, progressHandler, jwtAuth)
-	handler.RegisterReviewRoutes(api, reviewHandler, jwtAuth)
-	handler.RegisterSettingsRoutes(api, handler.NewSettingsHandler(service.NewDailyGoalService(repository.NewDailyGoalRepository(pool)), service.NewSampleVoiceService(repository.NewSampleVoiceRepository(pool))), jwtAuth)
-	handler.RegisterCoachRoutes(api, coachHandler, jwtAuth)
-	handler.RegisterGameRoutes(api, gameHandler, jwtAuth)
-	handler.RegisterListeningRoutes(api, listeningHandler, jwtAuth)
+	// Every route (handler/routes.go). Stored audio (attempt recordings, lesson audio, TTS
+	// clips): signed-in learners only, each file only to who may see it
+	// (handler/uploads_handler.go); private browser cache.
+	handler.RegisterRoutes(e, jwtAuth, middleware.NewAuthRateLimit(cfg.AuthRateLimitPerMinute), handler.Handlers{
+		Uploads:       handler.NewUploadsHandler(cfg.AudioStorageDir, cfg.AudioPublicURLPrefix, repository.NewAudioAccessRepository(pool)),
+		Auth:          authHandler,
+		Pronunciation: pronunciationHandler,
+		Practice:      practiceHandler,
+		Ielts:         ieltsHandler,
+		Progress:      progressHandler,
+		Review:        reviewHandler,
+		Settings: handler.NewSettingsHandler(
+			service.NewDailyGoalService(repository.NewDailyGoalRepository(pool)),
+			service.NewSampleVoiceService(repository.NewSampleVoiceRepository(pool)),
+			vocabService),
+		Coach:     coachHandler,
+		Games:     gameHandler,
+		Listening: listeningHandler,
+	})
 
 	e.GET("/healthz", func(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
