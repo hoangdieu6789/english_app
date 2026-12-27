@@ -41,7 +41,7 @@ export const nav = {
   "nav.admin": "Quản trị",
   "nav.sub.admin": "Chỉ số, người dùng, đơn hàng, gói và nhật ký",
   "nav.upgrade": "Nâng cấp",
-  "nav.sub.upgrade": "Gói Premium, giá và chuyển khoản",
+  "nav.sub.upgrade": "Gói Premium, giá và thanh toán",
   "nav.toLight": "Chuyển sang giao diện sáng",
   "nav.toDark": "Chuyển sang giao diện tối",
   "nav.tagline": "Nghe tinh ý, nói tự tin.",

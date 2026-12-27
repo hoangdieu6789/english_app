@@ -24,6 +24,8 @@ function OrderDetails({ id }: { id: string }) {
   });
   const view = queryView(q);
   const d = q.data;
+  const txns = d?.transactions ?? [];
+  const hooks = d?.webhooks ?? [];
   if (view.failed) return <ErrorState compact message={t("admin.orders.detailErr")} onRetry={() => void q.refetch()} retrying={view.retrying} />;
   if (!d)
     return (
@@ -34,11 +36,11 @@ function OrderDetails({ id }: { id: string }) {
   return (
     <div className="adm-order-detail">
       <strong>{t("admin.orders.txns")}</strong>
-      {d.transactions.length === 0 ? (
+      {txns.length === 0 ? (
         <span className="ds-hint">{t("admin.orders.noTxns")}</span>
       ) : (
         <ul style={{ margin: 0, paddingLeft: 18 }}>
-          {d.transactions.map((x) => (
+          {txns.map((x) => (
             <li key={x.reference}>
               <span className="adm-mono">{x.reference}</span> · {formatVnd(x.amountVnd, locale)} · {x.transactionAt ?? ""}
               {x.counterAccountName ? ` · ${x.counterAccountName}` : ""}
@@ -48,7 +50,7 @@ function OrderDetails({ id }: { id: string }) {
         </ul>
       )}
       <strong>{t("admin.orders.webhooks")}</strong>
-      {d.webhooks.length === 0 ? (
+      {hooks.length === 0 ? (
         <span className="ds-hint">{t("admin.orders.noWebhooks")}</span>
       ) : (
         <ul
@@ -60,7 +62,7 @@ function OrderDetails({ id }: { id: string }) {
             gap: 6,
           }}
         >
-          {d.webhooks.map((w) => (
+          {hooks.map((w) => (
             <li key={w.id}>
               <span>{new Date(w.receivedAt).toLocaleString(locale)}</span> ·{" "}
               <span className="adm-chip" data-tone={w.signatureOk ? "success" : "danger"}>
@@ -148,7 +150,7 @@ export function OrderProviderInfo({ order, canWrite, when, onChanged }: { order:
             <span>{t("admin.orders.checkNow")}</span>
           </button>
         )}
-        <button type="button" className="ds-btn ds-btn-ghost ds-btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="ds-btn ds-btn-text ds-btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
           <Icon name={open ? "chevronUp" : "chevronDown"} />
           <span>{t("admin.orders.details")}</span>
         </button>

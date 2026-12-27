@@ -41,7 +41,7 @@ export const nav: Record<keyof typeof source, string> = {
   "nav.admin": "Admin",
   "nav.sub.admin": "KPIs, users, orders, plans and the audit log",
   "nav.upgrade": "Upgrade",
-  "nav.sub.upgrade": "Premium plans, prices and bank transfer",
+  "nav.sub.upgrade": "Premium plans, prices and payment",
   "nav.toLight": "Switch to the light theme",
   "nav.toDark": "Switch to the dark theme",
   "nav.tagline": "Listen sharp, speak bright.",
