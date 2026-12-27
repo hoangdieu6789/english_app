@@ -3730,14 +3730,38 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   color: var(--ds-danger);
 }
 .cls-scroll {
+  position: relative; /* contains the sr-only text of scrolled cells (no page overflow) */
   overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.cls-table thead th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+.cls-table thead th.adm-num {
+  min-width: 6.5rem;
 }
 .cls-table th[scope="row"] {
   font-size: var(--text-sm);
   color: var(--ds-text);
   white-space: normal;
   overflow-wrap: anywhere;
-  min-width: 12ch;
+  min-width: 12rem;
+}
+.cls-table td {
+  white-space: nowrap;
+}
+.cls-cell-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--ds-space-1);
+}
+.cls-sub {
+  font-size: var(--text-xs);
+  font-weight: 450;
+  color: var(--ds-text-muted);
 }
 .cls-list {
   list-style: none;
@@ -3783,6 +3807,7 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
 .cls-shares {
   margin: 0;
   padding-left: 1.25em;
+  list-style: disc;
   display: flex;
   flex-direction: column;
   gap: var(--ds-space-1);

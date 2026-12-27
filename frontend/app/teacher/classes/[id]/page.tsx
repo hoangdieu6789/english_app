@@ -26,7 +26,7 @@ function Members({ cls }: { cls: TeacherClass }) {
   const view = queryView(q);
   const members = q.data?.members ?? [];
   return (
-    <section className="ds-card ds-section" aria-labelledby="cls-members-title">
+    <section className="ds-card ds-section" aria-labelledby="cls-members-title" style={{ minWidth: 0 }}>
       <div className="ds-section-head">
         <h2 id="cls-members-title" className="ds-section-title">
           {t("teacher.members.title")}

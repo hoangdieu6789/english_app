@@ -131,6 +131,19 @@ export function CodeCard({ cls }: { cls: TeacherClass }) {
   );
 }
 
+/** An e-mail that may wrap after the "@" (not in the middle of a word). */
+function EmailText({ email }: { email: string }) {
+  const at = email.indexOf("@");
+  if (at < 0) return <>{email}</>;
+  return (
+    <>
+      {email.slice(0, at)}
+      <wbr />
+      {email.slice(at)}
+    </>
+  );
+}
+
 /** The learners' summary table (current members only, counted from when each joined). */
 export function MemberTable({ classId, members }: { classId: string; members: MemberSummary[] }) {
   const { t } = useI18n();
@@ -161,10 +174,7 @@ export function MemberTable({ classId, members }: { classId: string; members: Me
               {t("teacher.col.streak")}
             </th>
             <th scope="col" className="adm-num">
-              {t("teacher.col.week")}
-            </th>
-            <th scope="col" className="adm-num">
-              {t("teacher.col.month")}
+              {t("teacher.col.answers")}
             </th>
             <th scope="col" className="adm-num">
               {t("teacher.col.score")}
@@ -173,7 +183,6 @@ export function MemberTable({ classId, members }: { classId: string; members: Me
               {t("teacher.col.band")}
             </th>
             <th scope="col">{t("teacher.col.lastActive")}</th>
-            <th scope="col">{t("teacher.col.joined")}</th>
             <th scope="col">
               <span className="ds-sr-only">{t("teacher.col.actions")}</span>
             </th>
@@ -186,16 +195,19 @@ export function MemberTable({ classId, members }: { classId: string; members: Me
             return (
               <tr key={m.userId}>
                 <th scope="row" className="cls-email">
-                  {m.email}
+                  <span className="cls-cell-stack">
+                    <span>
+                      <EmailText email={m.email} />
+                    </span>
+                    <span className="cls-sub">{t("myClasses.joined", { date: date(m.joinedAt) })}</span>
+                  </span>
                 </th>
                 <td data-label={t("teacher.col.streak")} className="adm-num">
                   {t("teacher.streakDays", { n: m.streak })}
                 </td>
-                <td data-label={t("teacher.col.week")} className="adm-num">
-                  {m.attempts7d}
-                </td>
-                <td data-label={t("teacher.col.month")} className="adm-num">
-                  {m.attempts30d}
+                <td data-label={t("teacher.col.answers")} className="adm-num">
+                  <span aria-hidden>{t("teacher.answers", { week: m.attempts7d, month: m.attempts30d })}</span>
+                  <span className="ds-sr-only">{t("teacher.answersLabel", { week: m.attempts7d, month: m.attempts30d })}</span>
                 </td>
                 <td data-label={t("teacher.col.score")} className="adm-num">
                   {m.avgScore30d ?? none}
@@ -204,22 +216,16 @@ export function MemberTable({ classId, members }: { classId: string; members: Me
                   {band ?? none}
                 </td>
                 <td data-label={t("teacher.col.lastActive")} className="adm-date">
-                  <span>
-                    {date(m.lastActiveAt)}
+                  <span className="cls-cell-stack">
+                    <span>{date(m.lastActiveAt)}</span>
                     {inactive && (
-                      <>
-                        {" "}
-                        <span className="adm-chip" data-tone="warning">
-                          {t("teacher.inactive")}
-                        </span>
-                      </>
+                      <span className="adm-chip" data-tone="warning">
+                        {t("teacher.inactive")}
+                      </span>
                     )}
                   </span>
                 </td>
-                <td data-label={t("teacher.col.joined")} className="adm-date">
-                  {date(m.joinedAt)}
-                </td>
-                <td data-label={t("teacher.col.actions")}>
+                <td>
                   <button
                     ref={focus.ref(m.userId)}
                     type="button"

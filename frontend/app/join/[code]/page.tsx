@@ -129,8 +129,6 @@ export default function JoinPage() {
           {p.name}
         </h2>
         <dl className="adm-dl">
-          <dt>{t("join.class")}</dt>
-          <dd>{p.name}</dd>
           <dt>{t("join.teacher")}</dt>
           <dd>{p.teacherEmail}</dd>
         </dl>
