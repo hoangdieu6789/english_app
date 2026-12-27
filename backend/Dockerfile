@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # image, and ca-certificates are needed for Azure and the LLM APIs.
 # Runs as root: the audio volume (k8s PVC, Compose volume) already holds root-owned files and
 # the pod sets no fsGroup, so a non-root user could not write to it.
-FROM alpine:3.20
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates
 WORKDIR /app
 COPY --from=build /out/api ./api
