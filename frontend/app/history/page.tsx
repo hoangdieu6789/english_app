@@ -67,7 +67,12 @@ export default function HistoryPage() {
           ))}
         </div>
 
-        <div className="ds-card" style={{ padding: "var(--ds-space-1) var(--ds-card-pad)" }}>
+        {/* The list card's heading: the filters above already say what is shown, so it is for
+            screen readers only (page h1 → this h2, the outline UI-13 asks for). */}
+        <section aria-labelledby="history-list-title" className="ds-card" style={{ padding: "var(--ds-space-1) var(--ds-card-pad)" }}>
+          <h2 id="history-list-title" className="ds-sr-only">
+            {t("history.listTitle")}
+          </h2>
           {view.loading && (
             <Loading>
               <SkeletonRows rows={4} />
@@ -123,7 +128,7 @@ export default function HistoryPage() {
               </button>
             </div>
           )}
-        </div>
+        </section>
       </div>
     </AppShell>
   );

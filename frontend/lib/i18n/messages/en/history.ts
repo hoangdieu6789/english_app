@@ -3,6 +3,7 @@ import type { history as source } from "../vi/history";
 export const history: Record<keyof typeof source, string> = {
   "history.pending": "scoring...",
   "history.bandUnit": "band",
+  "history.listTitle": "Your speaking attempts",
   "history.all": "All",
   "history.err.load": "Could not load your history. Check your connection and try again.",
   "history.empty": "No speaking attempts yet.",
