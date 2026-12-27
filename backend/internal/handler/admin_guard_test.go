@@ -109,8 +109,8 @@ func TestAdminRoutesRealGuard(t *testing.T) {
 			t.Errorf("%s %s without a token: %d", r.Method, r.Path, rec.Code)
 		}
 	}
-	if n != 24 { // 11 (P1) + 11 (P2 billing) + 2 (P3 order detail, check now)
-		t.Fatalf("%d admin routes, want 24", n)
+	if n != 25 { // 11 (P1) + 11 (P2 billing) + 2 (P3 order detail, check now) + 1 (P4 classes)
+		t.Fatalf("%d admin routes, want 25", n)
 	}
 }
 

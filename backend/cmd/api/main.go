@@ -363,6 +363,8 @@ func main() {
 		ClientErrors: handler.NewClientErrorHandler(nil),
 		Admin:        adminHandler,
 		Billing:      handler.NewBillingHandler(entitlements, billingService),
+		// SUB-001 P4: teachers, classes, join codes, summary-only class progress.
+		Classes: handler.NewClassHandler(service.NewClassService(repository.NewClassRepository(pool), repository.NewClassTxRunner(pool), cfg)),
 	})
 
 	// Liveness: no DB (a DB outage must not restart the pod). Readiness with a DB ping is

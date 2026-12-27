@@ -23,6 +23,10 @@ import (
 // the body (checked in the service), 64 KB, its own per-IP limit, 404 while payOS is off.
 // Every /api/admin route has RequireAuth + Perm(permission) (SUB-001 P1:
 // the role is read from the database per request; the route table fails without it).
+// Every /api/teacher route (SUB-001 P4) has RequireAuth + Perm(classes.manage or
+// class.progress.read); the class service filters every query by teacher_id. The class
+// join-code routes (POST /api/classes/preview, /join) have RequireAuth + a per-IP limit
+// (authRateLimit=true in the table) + a per-learner limit of wrong codes in Postgres.
 
 // RouteMiddleware is the route middleware handlers put on their routes.
 type RouteMiddleware struct {
@@ -45,6 +49,9 @@ type RouteMiddleware struct {
 	// Perm checks a permission of the signed-in user's role (read from the DB); after
 	// RequireAuth.
 	Perm func(p rbac.Permission) echo.MiddlewareFunc
+	// ClassJoinLimit is the per-IP limit of the class join-code routes (SUB-001 P4); nil = no
+	// limit. The per-learner limit of wrong codes is in Postgres (service.ClassJoinAttempts).
+	ClassJoinLimit echo.MiddlewareFunc
 }
 
 // authLimit is AuthLimit as a list for route registration (empty when there is none).
@@ -72,6 +79,7 @@ type Handlers struct {
 	ClientErrors  *ClientErrorHandler // POST /api/client-errors
 	Admin         *AdminHandler       // /api/admin/* (SUB-001 P1)
 	Billing       *BillingHandler     // /api/me/entitlements, /api/billing/*, /api/events, /api/admin billing (P2)
+	Classes       *ClassHandler       // /api/teacher/*, /api/classes/*, /api/admin/classes (P4)
 }
 
 // newRouteMiddleware is the route middleware of the real API: jwtAuth's guards and the auth
@@ -83,6 +91,7 @@ func newRouteMiddleware(jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFu
 		ClientErrorLimit: middleware.NewAuthRateLimit(ClientErrorsPerMinute),
 		WebhookLimit:     middleware.NewAuthRateLimit(WebhooksPerMinute),
 		Perm:             jwtAuth.RequirePermission,
+		ClassJoinLimit:   middleware.NewAuthRateLimit(ClassJoinsPerMinute),
 	}
 }
 
@@ -109,4 +118,5 @@ func registerRoutes(e *echo.Echo, mw RouteMiddleware, h Handlers) {
 	h.ClientErrors.Routes(api, mw)
 	h.Admin.Routes(api, mw)
 	h.Billing.Routes(api, mw)
+	h.Classes.Routes(api, mw)
 }

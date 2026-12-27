@@ -112,6 +112,9 @@ func routeTable(t *testing.T) (table []string, names []string) {
 		if strings.HasPrefix(r.Path, "/api/admin") && (perm == "-" || !auth) {
 			t.Errorf("%s %s: admin route without RequireAuth + Perm", r.Method, r.Path)
 		}
+		if strings.HasPrefix(r.Path, "/api/teacher") && (perm == "-" || !auth) {
+			t.Errorf("%s %s: teacher route without RequireAuth + Perm", r.Method, r.Path)
+		}
 		if meter != "-" && !auth {
 			t.Errorf("%s %s: metered route without RequireAuth", r.Method, r.Path)
 		}

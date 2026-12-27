@@ -6,9 +6,10 @@ import "testing"
 // change this table too (reviewed in the diff).
 func TestPermissionMatrix(t *testing.T) {
 	want := map[Role][]Permission{
-		Owner:   {UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite, UsersGrant, PlansWrite, BillingRead, BillingWrite},
-		Admin:   {UsersRead, UsersWrite, AuditRead, InvitesWrite, UsersGrant, BillingRead},
-		Teacher: nil,
+		Owner: {UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite, UsersGrant, PlansWrite, BillingRead, BillingWrite,
+			ClassesManage, ClassProgressRead, AdminClassesRead},
+		Admin:   {UsersRead, UsersWrite, AuditRead, InvitesWrite, UsersGrant, BillingRead, AdminClassesRead},
+		Teacher: {ClassesManage, ClassProgressRead},
 		Learner: nil,
 		"":      nil,
 		"root":  nil,
@@ -31,15 +32,18 @@ func TestPermissionMatrix(t *testing.T) {
 }
 
 func TestAssignableAndRank(t *testing.T) {
-	for _, r := range []Role{Owner, Teacher, "", "root"} {
-		if Assignable(r) {
-			t.Errorf("Assignable(%q) = true", r)
+	for _, r := range []Role{Owner, "", "root"} {
+		if Assignable(r) || InviteRole(r) {
+			t.Errorf("Assignable/InviteRole(%q) = true", r)
 		}
 	}
-	for _, r := range []Role{Admin, Learner} {
+	for _, r := range []Role{Admin, Teacher, Learner} {
 		if !Assignable(r) {
 			t.Errorf("Assignable(%q) = false", r)
 		}
+	}
+	if InviteRole(Teacher) || !InviteRole(Admin) || !InviteRole(Learner) {
+		t.Error("InviteRole: only admin and learner invites")
 	}
 	if !(Rank(Owner) > Rank(Admin) && Rank(Admin) > Rank(Learner) && Rank(Learner) == Rank(Teacher) && Rank("x") == 0) {
 		t.Fatal("rank order broken")

@@ -55,6 +55,7 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	h := handlersForTable()
 	h.Auth = NewAuthHandler(authSvc, cfg)
 	h.Admin = NewAdminHandler(service.NewAdminService(adminRepo, adminTx, cfg))
+	h.Classes = NewClassHandler(service.NewClassService(repository.NewClassRepository(pool), repository.NewClassTxRunner(pool), cfg))
 	e := echo.New()
 	e.HTTPErrorHandler = middleware.ErrorHandler(e, nil)
 	RegisterRoutes(e, jwtAuth, nil, h)
@@ -238,7 +239,16 @@ func TestDBAdminPrivilegeEscalation(t *testing.T) {
 	env.expect(env.do(http.MethodPut, "/api/admin/users/"+ownerID.String()+"/role", owner, `{"role":"learner"}`), 403, "owner demotes self")
 	env.expect(env.do(http.MethodPost, "/api/admin/users/"+ownerID.String()+"/disable", owner, ""), 403, "owner disables self")
 	env.expect(env.do(http.MethodPut, "/api/admin/users/"+learnerID.String()+"/role", owner, `{"role":"owner"}`), 400, "owner makes an owner")
-	env.expect(env.do(http.MethodPut, "/api/admin/users/"+learnerID.String()+"/role", owner, `{"role":"teacher"}`), 400, "teacher is P4")
+	// P4: the owner (only) marks a teacher; an admin cannot (admin.roles.write is owner-only).
+	env.expect(env.do(http.MethodPut, "/api/admin/users/"+learnerID.String()+"/role", admin, `{"role":"teacher"}`), 403, "admin makes a teacher")
+	env.expect(env.do(http.MethodPut, "/api/admin/users/"+learnerID.String()+"/role", owner, `{"role":"teacher","reason":"tutor"}`), 200, "owner makes a teacher")
+	if role, _ := env.role(learnerID); role != "teacher" || env.audits("user.role.set", learnerID.String(), &ownerID) != 1 {
+		t.Fatalf("teacher: role %s, audits %d", role, env.audits("user.role.set", learnerID.String(), &ownerID))
+	}
+	env.expect(env.do(http.MethodPut, "/api/admin/users/"+learnerID.String()+"/role", owner, `{"role":"learner"}`), 200, "owner demotes the teacher")
+	if role, _ := env.role(learnerID); role != "learner" {
+		t.Fatalf("learner is %s", role)
+	}
 	// A second owner cannot exist at all (users_one_owner).
 	hash, _ := bcrypt.GenerateFromPassword([]byte(dbTestPassword), bcrypt.MinCost)
 	if _, err := env.pool.Exec(context.Background(),

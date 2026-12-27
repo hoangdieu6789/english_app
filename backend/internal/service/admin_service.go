@@ -24,7 +24,8 @@ import (
 //   - an actor changes or disables only users ranked below them (rbac.Rank): an admin can
 //     never touch another admin or the owner, and the owner cannot be changed through the API
 //     at all (so there is always an owner);
-//   - roles set through the API are only learner or admin (owner only via `api set-owner`);
+//   - roles set through the API are learner, teacher (P4) or admin, by the owner only
+//     (admin.roles.write); owner only via `api set-owner`; invites give learner or admin;
 //   - every change is written to the audit log in the same transaction; a role change or a
 //     disable also revokes every refresh token of the account.
 var (
@@ -177,7 +178,10 @@ func cleanReason(reason string) string {
 	return reason
 }
 
-// SetRole sets a user's role (learner or admin) and signs them out everywhere. Setting the
+// SetRole sets a user's role (learner, teacher or admin) and signs them out everywhere. A
+// teacher demoted to learner keeps their classes in the database, but every teacher route
+// refuses them (403) and nobody can join their classes until they are a teacher again.
+// Setting the
 // role they already have changes nothing and writes no audit row.
 func (s *AdminService) SetRole(ctx context.Context, actor Actor, id uuid.UUID, role rbac.Role, reason string) error {
 	if !rbac.Can(actor.Role, rbac.RolesWrite) {
@@ -309,7 +313,7 @@ func (s *AdminService) CreateInvite(ctx context.Context, actor Actor, in InviteI
 	if in.Role == "" {
 		in.Role = rbac.Learner
 	}
-	if !rbac.Assignable(in.Role) {
+	if !rbac.InviteRole(in.Role) {
 		return nil, ErrRoleNotAllowed
 	}
 	email := NormalizeEmail(in.Email)

@@ -55,6 +55,7 @@ func handlersForTable() Handlers {
 		ClientErrors:  NewClientErrorHandler(nil),
 		Admin:         &AdminHandler{},
 		Billing:       &BillingHandler{},
+		Classes:       &ClassHandler{},
 	}
 }
 
@@ -66,5 +67,6 @@ func registerRoutesForTable(e *echo.Echo, jwtAuth *middleware.JWTAuth, limit ech
 	mw := newRouteMiddleware(jwtAuth, limit)
 	mw.Perm = probePerm
 	mw.Meter, mw.MeterOrMock = probeMeter(""), probeMeter("+mock")
+	mw.ClassJoinLimit = limit // shows the per-IP join-code limit as authRateLimit=true
 	registerRoutes(e, mw, handlersForTable())
 }

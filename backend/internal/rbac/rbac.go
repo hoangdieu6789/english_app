@@ -10,7 +10,7 @@ type Role string
 const (
 	Owner   Role = "owner"
 	Admin   Role = "admin"
-	Teacher Role = "teacher" // reserved for P4 (classes); has no permissions yet
+	Teacher Role = "teacher" // P4: owns classes; set by the owner only (admin.roles.write)
 	Learner Role = "learner"
 )
 
@@ -36,18 +36,34 @@ const (
 	BillingRead Permission = "admin.billing.read"
 	// BillingWrite (P2): mark an order paid by hand, cancel an order.
 	BillingWrite Permission = "admin.billing.write"
+	// ClassesManage (P4): create, rename, archive, delete OWN classes, their join codes and
+	// members. Ownership is checked in SQL (teacher_id = the signed-in user) on every query.
+	ClassesManage Permission = "classes.manage"
+	// ClassProgressRead (P4): the summary progress (streak, counts, averages, band estimate,
+	// last active) of the CURRENT members of OWN classes. Never audio, transcripts or single
+	// attempts.
+	ClassProgressRead Permission = "class.progress.read"
+	// AdminClassesRead (P4): the admin list of all classes (name, teacher, member count; no
+	// codes, no member data).
+	AdminClassesRead Permission = "admin.classes.read"
 )
 
 // permissions is the whole matrix. A role or permission that is not here has nothing.
 var permissions = map[Role]map[Permission]bool{
 	Owner: {UsersRead: true, UsersWrite: true, RolesWrite: true, AuditRead: true, InvitesWrite: true,
-		UsersGrant: true, PlansWrite: true, BillingRead: true, BillingWrite: true},
-	Admin: {UsersRead: true, UsersWrite: true, AuditRead: true, InvitesWrite: true, UsersGrant: true, BillingRead: true},
+		UsersGrant: true, PlansWrite: true, BillingRead: true, BillingWrite: true,
+		ClassesManage: true, ClassProgressRead: true, AdminClassesRead: true},
+	Admin: {UsersRead: true, UsersWrite: true, AuditRead: true, InvitesWrite: true, UsersGrant: true, BillingRead: true,
+		AdminClassesRead: true},
+	// Teacher: own classes only. An admin is not a teacher: admins see the class list
+	// (admin.classes.read) but never a class's member progress.
+	Teacher: {ClassesManage: true, ClassProgressRead: true},
 }
 
 // All lists every permission (for tests and docs).
 func All() []Permission {
-	return []Permission{UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite, UsersGrant, PlansWrite, BillingRead, BillingWrite}
+	return []Permission{UsersRead, UsersWrite, RolesWrite, AuditRead, InvitesWrite, UsersGrant, PlansWrite, BillingRead, BillingWrite,
+		ClassesManage, ClassProgressRead, AdminClassesRead}
 }
 
 // Can reports whether role has p. Unknown roles have nothing.
@@ -62,10 +78,15 @@ func Valid(r Role) bool {
 	return false
 }
 
-// Assignable reports whether r may be set through the admin API (PUT role, invites). Owner
-// is never assignable there (only the one-off `api set-owner` command makes an owner);
-// teacher waits for P4.
-func Assignable(r Role) bool { return r == Admin || r == Learner }
+// Assignable reports whether r may be set through PUT /admin/users/:id/role (owner only:
+// admin.roles.write). Owner is never assignable there (only the one-off `api set-owner`
+// command makes an owner). Teacher is assignable since P4.
+func Assignable(r Role) bool { return r == Admin || r == Teacher || r == Learner }
+
+// InviteRole reports whether an invite may give r. Teachers are not invited: the owner marks
+// an existing account as teacher (plan default answer 9), so invites stay admin or learner
+// (the invites table CHECK says the same).
+func InviteRole(r Role) bool { return r == Admin || r == Learner }
 
 // Rank orders roles for "may act on": an actor may change or disable only users ranked below
 // them, so an admin cannot touch another admin or the owner.

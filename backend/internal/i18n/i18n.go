@@ -112,6 +112,17 @@ const (
 	MsgTooManyOrders  = "too_many_orders"
 	// MsgProviderUnavailable: payOS did not answer when the payment link was made (P3).
 	MsgProviderUnavailable = "provider_unavailable"
+	// SUB-001 P4 classes.
+	MsgClassCodeInvalid  = "class_code_invalid"
+	MsgClassJoinLimit    = "class_join_limit"
+	MsgClassConsent      = "class_consent"
+	MsgClassFull         = "class_full"
+	MsgClassOwn          = "class_own"
+	MsgClassInvalid      = "class_invalid"
+	MsgClassTooMany      = "class_too_many"
+	MsgClassArchived     = "class_archived"
+	MsgClassNotFound     = "class_not_found"
+	MsgClassMemberAbsent = "class_member_absent"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -145,6 +156,16 @@ var backendMessages = map[string]map[string]string{
 		MsgPriceNotForYou:        "Giá này không áp dụng cho tài khoản của bạn.",
 		MsgTooManyOrders:         "Bạn đang có vài đơn chưa thanh toán. Hãy thanh toán hoặc đợi một đơn hết hạn.",
 		MsgProviderUnavailable:   "Cổng thanh toán payOS chưa phản hồi. Hãy thử lại sau ít phút.",
+		MsgClassCodeInvalid:      "Mã lớp không đúng hoặc đã hết hạn. Hỏi lại giáo viên mã mới.",
+		MsgClassJoinLimit:        "Bạn đã nhập sai mã lớp quá nhiều lần. Hãy đợi 15 phút rồi thử lại.",
+		MsgClassConsent:          "Hãy đồng ý cho giáo viên xem tóm tắt tiến độ trước khi vào lớp.",
+		MsgClassFull:             "Lớp đã đủ học viên.",
+		MsgClassOwn:              "Bạn không thể vào lớp của chính mình.",
+		MsgClassInvalid:          "Tên lớp cần từ 1 đến 80 ký tự.",
+		MsgClassTooMany:          "Bạn đã có tối đa số lớp đang mở. Lưu trữ bớt một lớp trước.",
+		MsgClassArchived:         "Lớp đã được lưu trữ. Mở lại lớp để bật mã tham gia.",
+		MsgClassNotFound:         "Không tìm thấy lớp.",
+		MsgClassMemberAbsent:     "Học viên này không còn trong lớp.",
 		"feature_speech_scoring": "chấm phát âm",
 		"feature_ielts_grading":  "báo cáo band AI đầy đủ",
 		"feature_mock_tests":     "thi thử",
@@ -193,6 +214,16 @@ var backendMessages = map[string]map[string]string{
 		MsgPriceNotForYou:        "This price is not available for your account.",
 		MsgTooManyOrders:         "You already have several open orders. Pay or wait for one of them first.",
 		MsgProviderUnavailable:   "The payOS payment gateway is not answering. Try again in a few minutes.",
+		MsgClassCodeInvalid:      "The class code is wrong or has expired. Ask your teacher for a new one.",
+		MsgClassJoinLimit:        "Too many wrong class codes. Wait 15 minutes and try again.",
+		MsgClassConsent:          "Please agree that the teacher can see your progress summary before joining.",
+		MsgClassFull:             "This class is full.",
+		MsgClassOwn:              "You cannot join your own class.",
+		MsgClassInvalid:          "A class name needs 1 to 80 characters.",
+		MsgClassTooMany:          "You already have the most open classes allowed. Archive one first.",
+		MsgClassArchived:         "The class is archived. Reopen it to turn on a join code.",
+		MsgClassNotFound:         "Class not found.",
+		MsgClassMemberAbsent:     "This learner is no longer in the class.",
 		"feature_speech_scoring": "pronunciation scorings",
 		"feature_ielts_grading":  "full AI band reports",
 		"feature_mock_tests":     "mock tests",
