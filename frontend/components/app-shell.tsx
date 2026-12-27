@@ -142,6 +142,11 @@ function ThemeToggle() {
   );
 }
 
+// The page's content width as a CSS variable: .app-page (and the phone top bar) read it.
+function pageWidth(width: number) {
+  return { "--app-page": `${width}px` } as React.CSSProperties;
+}
+
 /**
  * Before the account is known: the same frame (sidebar, top bar, page blocks) in placeholder
  * form, so the page does not jump from a blank line to the full layout.
@@ -163,7 +168,7 @@ function ShellSkeleton({ width }: { width: number }) {
           ))}
         </div>
       </aside>
-      <div className="app-main" aria-hidden>
+      <div className="app-main" aria-hidden style={pageWidth(width)}>
         <header className="app-header">
           <div className="app-header-inner">
             <Skeleton w={140} h={24} />
@@ -171,10 +176,12 @@ function ShellSkeleton({ width }: { width: number }) {
           </div>
         </header>
         <div className="app-content">
-          <div style={{ maxWidth: width, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
-            <Skeleton w="min(360px, 80%)" h={16} />
-            <Skeleton w="100%" h={180} r="var(--ds-radius-xl)" />
-            <Skeleton w="100%" h={120} r="var(--ds-radius-xl)" />
+          <div className="app-frame">
+            <div className="app-page" style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+              <Skeleton w="min(360px, 80%)" h={16} />
+              <Skeleton w="100%" h={180} r="var(--ds-radius-xl)" />
+              <Skeleton w="100%" h={120} r="var(--ds-radius-xl)" />
+            </div>
           </div>
         </div>
       </div>
@@ -185,9 +192,10 @@ function ShellSkeleton({ width }: { width: number }) {
 /**
  * The signed-in layout. Wide screens: sidebar (logo, nav, account card) and a one-line top bar.
  * Phones (< 900px): top bar (logo, streak, theme, account) and bottom tabs.
- * width: the page's content width (the subtitle lines up with it). The top bar always uses
- * the widest page's width (.app-header-inner in globals.css), so the page title stays in one
- * place when the learner changes page.
+ * width: the page's content width. Wide screens: the top bar and the content share one centred
+ * 1120px frame (.app-header-inner / .app-frame) and narrower pages sit at its left edge, so the
+ * title never moves and lines up with the subtitle and content. Pages must not centre
+ * themselves (no margin: 0 auto on their wrapper).
  */
 export function AppShell({ children, width = 1120 }: { children: React.ReactNode; width?: number }) {
   const pathname = usePathname();
@@ -349,7 +357,7 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
         </div>
       </aside>
 
-      <div className="app-main">
+      <div className="app-main" style={pageWidth(width)}>
         <header className="app-header">
           <div className="app-header-inner">
             <Link href="/dashboard" aria-label={APP_NAME} className="app-mobile-only" style={{ color: "inherit", minHeight: 44, alignItems: "center" }}>
@@ -378,15 +386,21 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
         </header>
 
         <main id="main" className="app-content" tabIndex={-1}>
-          {page && (
-            <div className="app-page-head" style={{ maxWidth: width }}>
-              <h1 className="app-mobile-only" style={{ margin: 0, font: "700 var(--text-xl)/1.25 var(--font-display)" }}>
-                {pageTitle}
-              </h1>
-              <p>{pageSubtitle}</p>
+          {/* One centred frame, as wide as the top bar; the page sits at its left edge, so the
+              title, subtitle and content share one left edge on every page. */}
+          <div className="app-frame">
+            <div className="app-page">
+              {page && (
+                <div className="app-page-head">
+                  <h1 className="app-mobile-only" style={{ margin: 0, font: "700 var(--text-xl)/1.25 var(--font-display)" }}>
+                    {pageTitle}
+                  </h1>
+                  <p>{pageSubtitle}</p>
+                </div>
+              )}
+              {children}
             </div>
-          )}
-          {children}
+          </div>
         </main>
       </div>
 

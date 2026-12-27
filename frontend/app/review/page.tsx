@@ -83,7 +83,7 @@ export default function ReviewPage() {
   const tabs = useTabs({ tabs: REVIEW_TABS, selected: tab, onSelect: pick, label: t("notebook.tabs") });
   return (
     <AppShell width={720}>
-      <div className="fade" style={{ maxWidth: 720, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
+      <div className="fade" style={{ maxWidth: 720, display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
           <div {...tabs.listProps} className="ls-seg">
             {REVIEW_TABS.map((k) => (

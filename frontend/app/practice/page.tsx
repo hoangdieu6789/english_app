@@ -205,7 +205,7 @@ export default function PracticePage() {
 
   return (
     <AppShell width={940}>
-      <div className="fade" style={{ maxWidth: 940, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="fade" style={{ maxWidth: 940, display: "flex", flexDirection: "column", gap: 20 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
           <div {...modeTabs.listProps} className="ds-tabs" style={{ display: "inline-flex", background: "var(--ds-surface-muted)", borderRadius: "var(--ds-radius-full)", padding: 3 }}>
             {MODES.map((m) => (

@@ -52,7 +52,7 @@ export default function HistoryPage() {
 
   return (
     <AppShell width={860}>
-      <div className="fade" style={{ maxWidth: 860, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="fade" style={{ maxWidth: 860, display: "flex", flexDirection: "column", gap: 16 }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {FILTERS.map((f) => (
             <button

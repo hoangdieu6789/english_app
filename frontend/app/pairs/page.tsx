@@ -456,7 +456,7 @@ export default function PairsPage() {
 
   return (
     <AppShell width={WIDTH}>
-      <div className="fade" style={{ maxWidth: WIDTH, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="fade" style={{ maxWidth: WIDTH, display: "flex", flexDirection: "column", gap: 20 }}>
         <section ref={drillRef} className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 14, scrollMarginTop: 80 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <h2 style={{ margin: 0, font: "700 var(--text-xl)/1.2 var(--font-display)" }}>

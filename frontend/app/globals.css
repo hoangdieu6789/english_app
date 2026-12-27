@@ -186,6 +186,7 @@
   --ds-card-pad-sm: 14px; /* compact cards: stat tiles, media frames, one-line notices */
   --ds-card-pad-lg: 32px; /* one big focus card: the review flashcard, the welcome card */
   --ds-page-gap: 20px; /* between cards on a page */
+  --app-frame: 1120px; /* top bar + content frame on wide screens (components/app-shell.tsx) */
 }
 
 .dark {
@@ -907,19 +908,27 @@ a:hover {
   top: 0;
   z-index: 5;
 }
-/* The top bar has one width on every page (the widest page, Home), so the title never moves
-   sideways when the learner changes page. The page head under it uses the page's width. */
-.app-header-inner {
-  max-width: 1120px;
-  min-height: 64px;
+/* Wide screens: the top bar and the content share ONE centred frame (--app-frame, the widest
+   page). A narrower page (AppShell width) sits at the frame's left edge, so the title, the
+   subtitle and the content start at the same x on every page and the title never moves. */
+.app-header-inner,
+.app-frame {
+  max-width: var(--app-frame);
   margin: 0 auto;
+}
+.app-page {
+  max-width: var(--app-page, var(--app-frame));
+  margin-inline: 0;
+}
+.app-header-inner {
+  min-height: 64px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 .app-page-head {
-  margin: 0 auto 20px;
+  margin: 0 0 20px;
 }
 .app-page-head p {
   margin: 0;
@@ -1474,6 +1483,14 @@ a:hover {
   .app-header-inner {
     min-height: 60px;
     gap: 8px;
+  }
+  /* Phones and tablets: no sidebar and no title in the top bar; the top bar and a narrow page
+     are centred at the page's width, as before. */
+  .app-header-inner {
+    max-width: var(--app-page, var(--app-frame));
+  }
+  .app-page {
+    margin-inline: auto;
   }
   .app-page-head {
     margin-bottom: 14px;

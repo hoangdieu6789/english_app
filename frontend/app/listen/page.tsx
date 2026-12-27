@@ -53,7 +53,7 @@ export default function ListenPage() {
 
   return (
     <AppShell width={980}>
-      <div className="fade" style={{ maxWidth: 980, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
+      <div className="fade" style={{ maxWidth: 980, display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
           <div {...tabs.listProps} className="ls-seg">
             {SOURCES.map((s) => (

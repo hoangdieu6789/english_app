@@ -47,7 +47,7 @@ export default function SettingsPage() {
 
   return (
     <AppShell width={WIDTH}>
-      <div className="fade" style={{ maxWidth: WIDTH, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+      <div className="fade" style={{ maxWidth: WIDTH, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
         <Section title={t("settings.appearance.title")}>
           <h3 className="ds-sub-title">{t("settings.mode.label")}</h3>
           <ThemeSwitcher />

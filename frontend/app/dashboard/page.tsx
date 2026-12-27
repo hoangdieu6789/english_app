@@ -189,7 +189,7 @@ function WeekCard({ w }: { w: WeekCompare }) {
 /** The home page while the summary loads: the same blocks, so nothing jumps when it arrives. */
 function DashboardSkeleton() {
   return (
-    <Loading style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+    <Loading style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
       <div className="dash-hero" aria-hidden>
         <div className="dash-hero-text" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <Skeleton w={110} h={14} />
@@ -287,7 +287,7 @@ export default function DashboardPage() {
         {progressView.failed ? (
           // The summary failed: keep the hero and "Start speaking", explain in place of the stats.
           // `failed` stays true while "Try again" runs, so the hero and the focused button stay.
-          <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+          <div className="fade" style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
             <Hero done={null} goal={goal} userId={me.data?.id} />
             <div className="ds-card">
               <ErrorState
@@ -313,7 +313,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell>
-      <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+      <div className="fade" style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
         <Hero done={done} goal={goal} userId={me.data?.id} />
 
         <div className="dash-stats">

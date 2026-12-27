@@ -115,11 +115,11 @@ export default function ProgressPage() {
     return (
       <AppShell>
         {view.failed ? (
-          <div className="ds-card" style={{ maxWidth: 1120, margin: "0 auto" }}>
+          <div className="ds-card" style={{ maxWidth: 1120 }}>
             <ErrorState message={t("progress.loadFailed")} onRetry={() => void progress.refetch()} retrying={view.retrying} />
           </div>
         ) : (
-          <Loading label={t("progress.loading")} style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+          <Loading label={t("progress.loading")} style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
             <div className="ds-stat-grid">
               {[0, 1, 2, 3].map((i) => (
                 <SkeletonCard key={i} lines={2} height={150} />
@@ -155,7 +155,7 @@ export default function ProgressPage() {
 
   return (
     <AppShell>
-      <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="fade" style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: 20 }}>
         <StatCards p={p} />
 
         <section className="ds-card" style={{ padding: "var(--ds-card-pad)" }}>

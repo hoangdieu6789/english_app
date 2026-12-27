@@ -48,7 +48,7 @@ export default function ChunkingGuidePage() {
   const { t } = useI18n();
   return (
     <AppShell width={WIDTH}>
-      <div className="fade" style={{ maxWidth: WIDTH, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
+      <div className="fade" style={{ maxWidth: WIDTH, display: "flex", flexDirection: "column", gap: 18 }}>
         <Section title={t("chunk.guide.whatTitle")}>
           <p style={{ margin: 0, lineHeight: 1.7 }}>{t("chunk.guide.what")}</p>
           <p style={{ margin: 0, lineHeight: 1.7, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("chunk.guide.ielts")}</p>

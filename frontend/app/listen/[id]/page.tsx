@@ -35,7 +35,7 @@ export default function LessonPage() {
   const view = queryView(q);
   return (
     <AppShell width={860}>
-      <div className="fade" style={{ maxWidth: 860, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="fade" style={{ maxWidth: 860, display: "flex", flexDirection: "column", gap: 16 }}>
         <Link href="/listen" className="ds-back">
           <Icon name="back" />
           <span>{t("listen.back")}</span>

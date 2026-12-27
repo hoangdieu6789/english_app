@@ -66,7 +66,7 @@ export default function SoundsPage() {
 
   return (
     <AppShell width={WIDTH}>
-      <div className="fade" style={{ maxWidth: WIDTH, margin: "0 auto", display: "flex", flexDirection: "column", gap: 22 }}>
+      <div className="fade" style={{ maxWidth: WIDTH, display: "flex", flexDirection: "column", gap: 22 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, maxWidth: 420 }}>
           <label htmlFor="sound-search" style={{ fontWeight: 700, fontSize: "var(--text-sm)" }}>
             {t("sounds.search")}
