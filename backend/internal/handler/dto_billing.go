@@ -138,18 +138,18 @@ type bankJSON struct {
 
 // orderJSON: a manual order (learner and admin).
 type orderJSON struct {
-	ID         uuid.UUID  `json:"id"`
-	Code       string     `json:"code"`
-	PriceID    string     `json:"priceId"`
-	Plan       string     `json:"plan"`
-	Months     int32      `json:"months"`
-	AmountVND  int64      `json:"amountVnd"`
-	Status     string     `json:"status"`
-	PaymentRef *string    `json:"paymentRef"`
-	PaidAt     *time.Time `json:"paidAt"`
-	ExpiresAt  time.Time  `json:"expiresAt"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	Expired    bool       `json:"expired"`
+	ID         uuid.UUID   `json:"id"`
+	Code       string      `json:"code"`
+	PriceID    string      `json:"priceId"`
+	Plan       string      `json:"plan"`
+	Months     int32       `json:"months"`
+	AmountVND  int64       `json:"amountVnd"`
+	Status     string      `json:"status"`
+	PaymentRef *string     `json:"paymentRef"`
+	PaidAt     *time.Time  `json:"paidAt"`
+	ExpiresAt  time.Time   `json:"expiresAt"`
+	CreatedAt  time.Time   `json:"createdAt"`
+	Expired    bool        `json:"expired"`
 	VietQR     *vietQRJSON `json:"vietqr,omitempty"`
 }
 

@@ -25,9 +25,9 @@ import (
 type ListeningHandler struct {
 	lessons     *service.LessonService
 	notebook    *service.NotebookService
-	tts         *service.TTSCache      // nil: no text to speech
+	tts         *service.TTSCache   // nil: no text to speech
 	ttsMisses   middleware.Metering // tts_clips per plan (nil: no limit)
-	audioPrefix string                 // public URL prefix of the audio storage
+	audioPrefix string              // public URL prefix of the audio storage
 }
 
 // LimitTTSMisses limits how many new clips (Azure TTS cache misses) one learner may have made
