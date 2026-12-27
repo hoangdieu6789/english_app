@@ -24,11 +24,11 @@ func NewIeltsHandler(svc *service.IeltsQuestionService, examiner *service.Examin
 	return &IeltsHandler{svc: svc, examiner: examiner}
 }
 
-func RegisterIeltsRoutes(api *echo.Group, h *IeltsHandler, jwtAuth *middleware.JWTAuth) {
+func (h *IeltsHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	ielts := api.Group("/ielts")
-	ielts.GET("/next", h.Next, jwtAuth.RequireAuth)
-	ielts.GET("/sets", h.List, jwtAuth.RequireAuth)
-	ielts.POST("/followup", h.Followup, jwtAuth.RequireAuth, jwtAuth.AIQuota)
+	ielts.GET("/next", h.Next, mw.RequireAuth)
+	ielts.GET("/sets", h.List, mw.RequireAuth)
+	ielts.POST("/followup", h.Followup, mw.RequireAuth, mw.AIQuota)
 }
 
 // Followup asks the AI examiner for one question that builds on the learner's last answer.
@@ -40,10 +40,10 @@ func (h *IeltsHandler) Followup(c echo.Context) error {
 	}
 	var req service.FollowupRequest
 	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(i18n.FromRequest(c), i18n.MsgFollowupInvalid))
+		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(middleware.RequestLang(c), i18n.MsgFollowupInvalid))
 	}
 	if !i18n.Supported(req.Lang) {
-		req.Lang = i18n.FromRequest(c)
+		req.Lang = middleware.RequestLang(c)
 	}
 	// The UI shows these errors as they are, so write them in the learner's language (the
 	// detail of a 400 goes to the log).

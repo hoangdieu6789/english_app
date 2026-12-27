@@ -83,7 +83,8 @@ func newUploadsFixture(t *testing.T) *uploadsFixture {
 		lessons:  map[string]uuid.UUID{f.sharedLesson: uuid.Nil, f.bobLesn: f.bob},
 	}
 	f.e = echo.New()
-	RegisterUploadRoutes(f.e, "/uploads", NewUploadsHandler(dir, access), middleware.NewJWTAuth(&config.Config{JWTAccessSecret: testJWTSecret}))
+	jwtAuth := middleware.NewJWTAuth(&config.Config{JWTAccessSecret: testJWTSecret})
+	NewUploadsHandler(dir, "/uploads", access).Routes(f.e.Group(""), RouteMiddleware{RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota})
 	return f
 }
 

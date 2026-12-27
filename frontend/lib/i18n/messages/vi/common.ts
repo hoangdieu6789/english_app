@@ -6,6 +6,7 @@ export const common = {
   "common.retry": "Thử lại",
   "common.retrying": "Đang thử lại...",
   "common.loadFailed": "Chưa tải được",
+  "common.cancel": "Huỷ",
   "common.close": "Đóng",
   "common.hide": "Ẩn",
   "common.listen": "Nghe",

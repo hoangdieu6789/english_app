@@ -66,7 +66,7 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
   const criterion = (id: string) => t(`rubric.criterion.${id}` as MessageKey);
   return (
     <div className="fade" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div className="ds-card" style={{ padding: "clamp(16px, 4vw, 26px)", display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 16 }}>
         <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap" }}>
           <div style={{ textAlign: "center", minWidth: 120 }}>
             <div style={{ font: "800 var(--text-4xl)/1.1 var(--font-display)", color: overall.band != null ? bandColor(overall.band) : "var(--ds-text-muted)" }}>
@@ -122,7 +122,7 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
           const sum = report.parts[part];
           const answered = steps.filter(({ i }) => answers[i]?.status === "sent").length;
           return (
-            <section key={part} className="ds-card" style={{ padding: 20, display: "flex", flexDirection: "column", gap: 6 }} aria-label={t(PART_INFO[part].title)}>
+            <section key={part} className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 6 }} aria-label={t(PART_INFO[part].title)}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
                 <h3 style={{ margin: 0, font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t(PART_INFO[part].title)}</h3>
                 <span style={{ font: "800 var(--text-lg)/1.2 var(--font-display)", color: sum.band != null ? bandColor(sum.band) : "var(--ds-text-muted)" }}>

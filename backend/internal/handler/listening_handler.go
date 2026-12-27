@@ -39,22 +39,22 @@ func NewListeningHandler(lessons *service.LessonService, notebook *service.Noteb
 	return &ListeningHandler{lessons: lessons, notebook: notebook, tts: tts, audioPrefix: strings.TrimRight(audioPrefix, "/")}
 }
 
-func RegisterListeningRoutes(api *echo.Group, h *ListeningHandler, jwtAuth *middleware.JWTAuth) {
-	l := api.Group("/lessons", jwtAuth.RequireAuth)
+func (h *ListeningHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	l := api.Group("/lessons", mw.RequireAuth)
 	l.GET("", h.List)
 	l.POST("", h.Import, echomw.BodyLimit("32M"))
-	l.POST("/generate", h.Generate, jwtAuth.AIQuota)
+	l.POST("/generate", h.Generate, mw.AIQuota)
 	l.GET("/:id", h.Get)
 	l.DELETE("/:id", h.Delete)
 	l.POST("/:id/progress", h.Progress)
 	l.POST("/:id/dictation", h.Dictation)
-	api.GET("/tts", h.TTS, jwtAuth.RequireAuth)
-	n := api.Group("/notebook", jwtAuth.RequireAuth)
+	api.GET("/tts", h.TTS, mw.RequireAuth)
+	n := api.Group("/notebook", mw.RequireAuth)
 	n.GET("", h.Notebook)
-	n.POST("", h.Save, jwtAuth.AIQuota)
+	n.POST("", h.Save, mw.AIQuota)
 	n.GET("/:id/sentences", h.Sentences)
-	n.POST("/:id/sentences", h.Grade, jwtAuth.AIQuota)
-	n.POST("/sentences/:id/speak", h.Speak, jwtAuth.AIQuota)
+	n.POST("/:id/sentences", h.Grade, mw.AIQuota)
+	n.POST("/sentences/:id/speak", h.Speak, mw.AIQuota)
 }
 
 func (h *ListeningHandler) audioURL(rel string) string {
@@ -76,8 +76,8 @@ func (h *ListeningHandler) lessonJSON(l *domain.Lesson, full bool, uid uuid.UUID
 		"id": l.ID, "source": l.Source, "kind": l.Kind, "title": l.Title, "topic": l.Topic, "band": l.Band,
 		"durationSec": l.DurationSec, "status": l.Status, "error": l.Error, "credit": l.Credit,
 		"lines": l.Lines, "createdAt": l.CreatedAt, "progress": progressJSON(l.Progress),
-		"mine":      (l.OwnerID != nil && *l.OwnerID == uid) || (l.CreatedBy != nil && *l.CreatedBy == uid && l.Status == domain.LessonFailed),
-		"canDelete": (l.OwnerID != nil && *l.OwnerID == uid) || (l.CreatedBy != nil && *l.CreatedBy == uid && l.Status == domain.LessonFailed),
+		"mine":      service.CanDeleteLesson(l, uid),
+		"canDelete": service.CanDeleteLesson(l, uid),
 	}
 	if full {
 		segs := l.Segments
@@ -103,7 +103,7 @@ func (h *ListeningHandler) lessonJSON(l *domain.Lesson, full bool, uid uuid.UUID
 }
 
 func (h *ListeningHandler) lessonErr(c echo.Context, err error, what string) error {
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		return echo.NewHTTPError(http.StatusNotFound, "lesson not found")
@@ -281,7 +281,7 @@ var ttsVoices = func() map[string]bool {
 // TTS returns an MP3 of ?text= (?slow=1 at 75 % speed, ?voice= one of the lesson voices).
 func (h *ListeningHandler) TTS(c echo.Context) error {
 	if h.tts == nil {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(i18n.FromRequest(c), i18n.MsgLessonOff))
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(middleware.RequestLang(c), i18n.MsgLessonOff))
 	}
 	voice := c.QueryParam("voice")
 	if voice != "" && !ttsVoices[voice] {
@@ -300,7 +300,7 @@ func (h *ListeningHandler) TTS(c echo.Context) error {
 			return err
 		}
 		if !h.ttsMisses.Reserve(uid) {
-			msg := fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgTTSDailyLimit), h.ttsMisses.Max())
+			msg := fmt.Sprintf(i18n.T(middleware.RequestLang(c), i18n.MsgTTSDailyLimit), h.ttsMisses.Max())
 			return echo.NewHTTPError(http.StatusTooManyRequests, msg)
 		}
 		reserved = &uid
@@ -340,12 +340,12 @@ func sentenceJSON(s *domain.NotebookSentence) map[string]any {
 }
 
 func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) error {
-	lang := i18n.FromRequest(c)
+	lang := middleware.RequestLang(c)
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		return echo.NewHTTPError(http.StatusNotFound, "not found")
 	case errors.Is(err, service.ErrNotebookInput):
-		if strings.Contains(err.Error(), "sentence") {
+		if errors.Is(err, service.ErrSentenceInput) {
 			return echo.NewHTTPError(http.StatusBadRequest, i18n.T(lang, i18n.MsgSentenceInvalid))
 		}
 		return echo.NewHTTPError(http.StatusBadRequest, i18n.T(lang, i18n.MsgSavedInvalid))
@@ -357,7 +357,7 @@ func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) e
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(lang, i18n.MsgNoSpeech))
 	}
 	log.Printf("notebook: %s: %v", what, err)
-	if strings.Contains(err.Error(), "grade sentence") {
+	if errors.Is(err, service.ErrSentenceGrading) {
 		return echo.NewHTTPError(http.StatusBadGateway, i18n.T(lang, i18n.MsgLLMFailed)).SetInternal(err)
 	}
 	return echo.NewHTTPError(http.StatusInternalServerError, "failed to "+what).SetInternal(err)
@@ -368,7 +368,7 @@ func (h *ListeningHandler) Notebook(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	cards, err := h.notebook.List(c.Request().Context(), uid, i18n.FromRequest(c))
+	cards, err := h.notebook.List(c.Request().Context(), uid, middleware.RequestLang(c))
 	if err != nil {
 		return h.notebookErr(c, err, "load the notebook")
 	}
@@ -394,7 +394,7 @@ func (h *ListeningHandler) Save(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request")
 	}
-	card, lookedUp, err := h.notebook.Save(c.Request().Context(), uid, i18n.FromRequest(c), service.SaveInput{Text: req.Text, Context: req.Context, LessonID: req.LessonID})
+	card, lookedUp, err := h.notebook.Save(c.Request().Context(), uid, middleware.RequestLang(c), service.SaveInput{Text: req.Text, Context: req.Context, LessonID: req.LessonID})
 	if err != nil {
 		return h.notebookErr(c, err, "save the word")
 	}
@@ -428,7 +428,7 @@ func (h *ListeningHandler) Grade(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request")
 	}
-	s, err := h.notebook.GradeSentence(c.Request().Context(), uid, id, i18n.FromRequest(c), req.Text)
+	s, err := h.notebook.GradeSentence(c.Request().Context(), uid, id, middleware.RequestLang(c), req.Text)
 	if err != nil {
 		return h.notebookErr(c, err, "grade the sentence")
 	}

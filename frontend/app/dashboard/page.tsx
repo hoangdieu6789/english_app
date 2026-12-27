@@ -59,7 +59,8 @@ function StatTile({ icon, tone, label, value, note, href }: { icon: IconName; to
   return (
     <TiltCard
       href={href}
-      style={{ padding: "16px 18px", display: "flex", alignItems: "center", gap: 14, height: "100%", ["--tone" as string]: `var(--ds-${tone})` }}
+      className="dash-stat"
+      style={{ ["--tone" as string]: `var(--ds-${tone})` }}
     >
       <span className="ds-tile-3d">
         <IconTile name={icon} tone={tone} />
@@ -69,7 +70,11 @@ function StatTile({ icon, tone, label, value, note, href }: { icon: IconName; to
         <span className="ds-num-3d" style={{ font: "700 var(--text-xl)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{value}</span>
         <span style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{note}</span>
       </span>
-      {href && <Icon name="chevronRight" style={{ color: "var(--ds-text-muted)" }} />}
+      {href && (
+        <span className="dash-stat-chev">
+          <Icon name="chevronRight" style={{ color: "var(--ds-text-muted)" }} />
+        </span>
+      )}
     </TiltCard>
   );
 }
@@ -184,7 +189,7 @@ function WeekCard({ w }: { w: WeekCompare }) {
 /** The home page while the summary loads: the same blocks, so nothing jumps when it arrives. */
 function DashboardSkeleton() {
   return (
-    <Loading style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+    <Loading style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
       <div className="dash-hero" aria-hidden>
         <div className="dash-hero-text" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <Skeleton w={110} h={14} />
@@ -200,7 +205,7 @@ function DashboardSkeleton() {
       </div>
       <div className="dash-stats" aria-hidden>
         {[0, 1, 2].map((i) => (
-          <div key={i} className="ds-card" style={{ padding: "16px 18px", display: "flex", alignItems: "center", gap: 14, minHeight: 108 }}>
+          <div key={i} className="ds-card dash-stat" style={{ minHeight: 108 }}>
             <Skeleton w={44} h={44} r="var(--ds-radius-lg)" />
             <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
               <Skeleton w="70%" h={14} />
@@ -282,7 +287,7 @@ export default function DashboardPage() {
         {progressView.failed ? (
           // The summary failed: keep the hero and "Start speaking", explain in place of the stats.
           // `failed` stays true while "Try again" runs, so the hero and the focused button stay.
-          <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+          <div className="fade" style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
             <Hero done={null} goal={goal} userId={me.data?.id} />
             <div className="ds-card">
               <ErrorState
@@ -308,7 +313,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell>
-      <div className="fade" style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
+      <div className="fade" style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
         <Hero done={done} goal={goal} userId={me.data?.id} />
 
         <div className="dash-stats">

@@ -195,7 +195,7 @@ export function ShadowCompare({ text, recordingBlob, recordingUrl, active = true
   const flatter = analysis.status === "done" && isFlatter(analysis.sample, analysis.mine);
 
   return (
-    <section className="ds-card" aria-labelledby="shadow-compare-title" style={{ padding: 22, display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+    <section className="ds-card" aria-labelledby="shadow-compare-title" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
       <div>
         <h2 id="shadow-compare-title" style={{ margin: 0, font: "700 var(--text-lg)/1.3 var(--font-display)" }}>
           {t("practice.compare.title")}

@@ -7,7 +7,7 @@ import { MAX_PASSWORD_BYTES, passwordTooLong } from "@/lib/password";
 import { useSessionStore } from "@/lib/session-store";
 import { useRedirectIfSignedIn } from "@/lib/use-redirect-if-signed-in";
 import { saveLang, useI18n } from "@/lib/i18n";
-import { AuthField, AuthLayout, AuthSwitch } from "@/components/auth-layout";
+import { AuthError, AuthField, AuthLayout, AuthSwitch } from "@/components/auth-layout";
 import { Icon } from "@/components/icon";
 
 export default function RegisterPage() {
@@ -17,16 +17,20 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Which field the error is about: only the password for "too long", both for a server answer.
+  const [onlyPassword, setOnlyPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   useRedirectIfSignedIn();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (passwordTooLong(password)) {
+      setOnlyPassword(true);
       setError(t("auth.error.passwordTooLong", { max: MAX_PASSWORD_BYTES }));
       return;
     }
     setError(null);
+    setOnlyPassword(false);
     setLoading(true);
     try {
       // The API signs the new learner in, so go straight into the app.
@@ -52,7 +56,12 @@ export default function RegisterPage() {
           required
           placeholder={t("auth.field.emailPlaceholder")}
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setError(null);
+          }}
+          aria-invalid={error && !onlyPassword ? true : undefined}
+          aria-describedby={error && !onlyPassword ? "register-error" : undefined}
         />
         <AuthField
           id="password"
@@ -63,14 +72,15 @@ export default function RegisterPage() {
           minLength={8}
           placeholder={t("auth.field.passwordMin")}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setError(null);
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "register-error" : undefined}
         />
 
-        {error && (
-          <p role="alert" style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
-            {error}
-          </p>
-        )}
+        <AuthError id="register-error" error={error} />
 
         <button type="submit" disabled={loading} className="ds-btn ds-btn-lg" style={{ width: "100%" }}>
           <span>{loading ? t("auth.register.submitting") : t("auth.register.submit")}</span>

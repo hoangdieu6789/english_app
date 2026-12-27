@@ -15,6 +15,7 @@ import (
 
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
+	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
 )
 
@@ -27,6 +28,14 @@ type PronunciationHandler struct {
 
 func NewPronunciationHandler(svc *service.PronunciationService, questions *service.IeltsQuestionService) *PronunciationHandler {
 	return &PronunciationHandler{svc: svc, questions: questions}
+}
+
+func (h *PronunciationHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	pron := api.Group("/pronunciation")
+	pron.POST("/attempts", h.SubmitAttempt, mw.RequireAuth, mw.AIQuota)
+	pron.GET("/attempts", h.History, mw.RequireAuth)
+	pron.POST("/word", h.ScoreWord, mw.RequireAuth, mw.AIQuota)
+	pron.GET("/attempts/:id", h.GetAttempt, mw.RequireAuth)
 }
 
 // SubmitAttempt accepts multipart form fields:
@@ -92,9 +101,9 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity,
-				fmt.Sprintf(i18n.T(i18n.FromRequest(c), i18n.MsgNoSpeechStatus), noSpeech.Status))
+				fmt.Sprintf(i18n.T(middleware.RequestLang(c), i18n.MsgNoSpeechStatus), noSpeech.Status))
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(i18n.FromRequest(c), i18n.MsgScoringFailed)).SetInternal(err)
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(middleware.RequestLang(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
 
 	return c.JSON(http.StatusCreated, attemptJSON(attempt))
@@ -166,16 +175,11 @@ func (h *PronunciationHandler) questionSetID(c echo.Context, taskType string) (*
 	if err != nil {
 		return nil, echo.NewHTTPError(http.StatusBadRequest, "invalid questionSetId")
 	}
-	kind, err := service.QuestionKindForPart(taskType)
-	if err != nil {
-		return nil, echo.NewHTTPError(http.StatusBadRequest, "questionSetId needs taskType part1, part2 or part3")
-	}
-	set, err := h.questions.Get(c.Request().Context(), id)
-	if err != nil {
+	switch err := h.questions.CheckSetForTask(c.Request().Context(), id, taskType); {
+	case errors.Is(err, service.ErrQuestionSetNeedsPart), errors.Is(err, service.ErrQuestionSetForTask):
+		return nil, echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	case err != nil:
 		return nil, echo.NewHTTPError(http.StatusInternalServerError, "failed to load question set").SetInternal(err)
-	}
-	if set == nil || set.Kind != kind {
-		return nil, echo.NewHTTPError(http.StatusBadRequest, "unknown questionSetId for this taskType")
 	}
 	return &id, nil
 }
@@ -249,7 +253,7 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 		return err
 	}
 	word := strings.TrimSpace(c.FormValue("word"))
-	if word == "" || len(word) > 40 || strings.ContainsAny(word, " \t\n") {
+	if validate.Var(word, "one_word") != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "one word is required")
 	}
 	fileHeader, err := c.FormFile("audio")
@@ -272,22 +276,12 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 	if err != nil {
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {
-			return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(i18n.FromRequest(c), i18n.MsgNoSpeech))
+			return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(middleware.RequestLang(c), i18n.MsgNoSpeech))
 		}
 		log.Printf("score word: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(i18n.FromRequest(c), i18n.MsgScoringFailed)).SetInternal(err)
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(middleware.RequestLang(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
-	score, phonemes := res.OverallScore, res.PhonemeScores
-	if len(res.WordScores) > 0 {
-		score, phonemes = res.WordScores[0].AccuracyScore, res.WordScores[0].Phonemes
-		if res.WordScores[0].ErrorType == "omission" {
-			score = 0
-		}
-	}
-	if phonemes == nil {
-		phonemes = []domain.PhonemeScore{}
-	}
-	return c.JSON(http.StatusOK, map[string]any{"word": word, "score": score, "heard": res.RecognizedText, "phonemes": phonemes})
+	return c.JSON(http.StatusOK, map[string]any{"word": word, "score": res.Score, "heard": res.Heard, "phonemes": res.Phonemes})
 }
 
 // attemptLang: the "lang" form field, else the request language header.
@@ -295,5 +289,5 @@ func attemptLang(c echo.Context) string {
 	if l := c.FormValue("lang"); i18n.Supported(l) {
 		return i18n.Normalize(l)
 	}
-	return i18n.FromRequest(c)
+	return middleware.RequestLang(c)
 }

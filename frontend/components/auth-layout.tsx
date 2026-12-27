@@ -88,13 +88,15 @@ const MAX_FX_CHARS = 32; // longer values would scroll inside the input: plain t
 
 /**
  * A labelled input row (label above, optional link on the right of the label).
- * Password fields get a bolt show/hide button and a Caps Lock warning.
+ * Password fields get an eye show/hide button (the reveal itself is the lightning effect) and a
+ * Caps Lock warning. Pass aria-invalid / aria-describedby to link the form's error line.
  */
 export function AuthField({
   id,
   label,
   aside,
   type,
+  "aria-describedby": describedBy,
   ...input
 }: { id: string; label: string; aside?: React.ReactNode } & React.InputHTMLAttributes<HTMLInputElement>) {
   const { t } = useI18n();
@@ -149,8 +151,8 @@ export function AuthField({
             onKeyDown={onKey}
             onKeyUp={onKey}
             onBlur={() => setCaps(false)}
-            aria-describedby={caps ? `${id}-caps` : undefined}
             {...input}
+            aria-describedby={[describedBy, caps ? `${id}-caps` : ""].filter(Boolean).join(" ") || undefined}
           />
           {fx && (
             <span key={run} className="auth-pw-fx" aria-hidden>
@@ -171,13 +173,13 @@ export function AuthField({
             title={pressed ? t("auth.field.hidePassword") : t("auth.field.showPassword")}
           >
             <span className="auth-pw-icons" data-shown={pressed || undefined}>
-              <Icon name="show" size="md" />
-              <Icon name="hide" size="md" />
+              <Icon name="eye" size="md" />
+              <Icon name="eyeOff" size="md" />
             </span>
           </button>
         </div>
       ) : (
-        <input id={id} className="ds-input" type={type} {...input} />
+        <input id={id} className="ds-input" type={type} aria-describedby={describedBy} {...input} />
       )}
       {isPassword && caps && (
         <span id={`${id}-caps`} role="status" style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "var(--text-xs)", fontWeight: 700, color: "var(--ds-warning)" }}>
@@ -197,6 +199,19 @@ export function AuthSwitch({ text, href, link }: { text: string; href: string; l
       <Link href={href} className="ds-tap" style={{ fontWeight: 700 }}>
         {link}
       </Link>
+    </p>
+  );
+}
+
+/**
+ * The form's error line above the submit button. Always in the DOM with two lines of room kept,
+ * so the button doesn't jump when an error appears and screen readers hear the new text
+ * (role="alert" on an element that is already there). Fields point at it with aria-describedby.
+ */
+export function AuthError({ id, error }: { id: string; error: string | null }) {
+  return (
+    <p id={id} role="alert" className="auth-error">
+      {error}
     </p>
   );
 }

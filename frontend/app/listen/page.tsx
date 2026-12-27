@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
@@ -8,6 +8,7 @@ import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
 import { useTabs } from "@/lib/use-tabs";
+import { NARROW_PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { goalsQuery } from "@/lib/review-api";
 import {
   AI_KINDS,
@@ -52,7 +53,7 @@ export default function ListenPage() {
 
   return (
     <AppShell width={980}>
-      <div className="fade" style={{ maxWidth: 980, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
+      <div className="fade" style={{ maxWidth: 980, display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
           <div {...tabs.listProps} className="ls-seg">
             {SOURCES.map((s) => (
@@ -82,20 +83,75 @@ function Library({ source }: { source: LessonSource }) {
   });
   const lessons = q.data?.lessons ?? [];
   const view = queryView(q);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const headId = `ls-lessons-${source}`;
+  const formId = useId();
+  // Only one delete question open at a time.
+  const [asking, setAsking] = useState<string | null>(null);
+  // Said politely after a delete (the card, and the focus that was in it, are gone).
+  const [status, setStatus] = useState("");
+  // Phones: a returning learner usually wants to continue a lesson, so when there are lessons
+  // the "New listening lesson" form folds behind a button (a disclosure) and the lessons come
+  // right after it. No lessons yet: the form is open, as on wide screens. While the list loads on
+  // a phone the form is hidden, so it doesn't appear and then fold away. There is ONE form: the
+  // media query only shows / hides it, so a half-typed topic survives a resize or a new lesson.
+  const phone = useMediaQuery(NARROW_PHONE_QUERY);
+  const fold = source === "ai" && phone && lessons.length > 0;
+  const waitForList = source === "ai" && phone && view.loading;
+  const [formOpen, setFormOpen] = useState(false);
+  const [focusLesson, setFocusLesson] = useState<string | null>(null);
+
+  const setLessons = (fn: (ls: LessonSummary[]) => LessonSummary[]) =>
+    qc.setQueryData<{ lessons: LessonSummary[]; canGenerate: boolean }>(queryKeys.lessonsBySource(source), (old) => (old ? { ...old, lessons: fn(old.lessons) } : old));
 
   async function remove(l: LessonSummary) {
-    if (!window.confirm(t("listen.confirmDelete", { title: l.title }))) return;
-    try {
-      await deleteLesson(l.id);
-      void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource(source) });
-    } catch (e) {
-      window.alert(e instanceof Error ? e.message : t("listen.err.delete"));
-    }
+    // Was the focus in this card (its Delete button)? The card unmounts after the update below.
+    const focusInCard = !!document.getElementById(`lesson-${l.id}`)?.contains(document.activeElement);
+    await deleteLesson(l.id); // a failure is shown in the card
+    // Gone on the server: take it out of the list now, so a failing refetch can't leave the card
+    // stuck on "Deleting…".
+    setLessons((ls) => ls.filter((x) => x.id !== l.id));
+    // Only close this card's question: another card's question opened meanwhile stays open.
+    setAsking((a) => (a === l.id ? null : a));
+    setStatus(t("listen.deleted", { title: l.title }));
+    // Move focus only if it was in the deleted card (another card's open question keeps it).
+    if (focusInCard) gridRef.current?.focus();
+    void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource(source) });
   }
+
+  function created(l: LessonSummary) {
+    setStatus("");
+    setLessons((ls) => (ls.some((x) => x.id === l.id) ? ls : [l, ...ls]));
+    // On a phone the first lesson folds the form away (and the focused button with it): move
+    // the focus to the new lesson.
+    if (phone && !formOpen) setFocusLesson(l.id);
+  }
+
+  useEffect(() => {
+    if (!focusLesson) return;
+    document.getElementById(`lesson-${focusLesson}`)?.focus();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot: the card is now in the DOM
+    setFocusLesson(null);
+  }, [focusLesson, q.data]);
 
   return (
     <>
-      {source === "ai" ? <NewLessonForm canGenerate={q.data?.canGenerate ?? true} /> : <ImportForm source={source} />}
+      {source !== "ai" ? (
+        <ImportForm source={source} />
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {fold && (
+            <button type="button" className="ds-btn ds-btn-outline" aria-expanded={formOpen} aria-controls={formId} onClick={() => setFormOpen((o) => !o)}>
+              <Icon name="ai" />
+              <span style={{ flex: 1, textAlign: "left" }}>{t("listen.new.title")}</span>
+              <Icon name={formOpen ? "chevronUp" : "chevronDown"} />
+            </button>
+          )}
+          <div id={formId} hidden={waitForList || (fold && !formOpen)}>
+            <NewLessonForm canGenerate={q.data?.canGenerate ?? true} titled={!fold} onCreated={created} />
+          </div>
+        </div>
+      )}
       {view.failed && (
         <div className="ds-card">
           <ErrorState message={t("listen.err.load")} onRetry={() => void q.refetch()} retrying={view.retrying} />
@@ -108,20 +164,92 @@ function Library({ source }: { source: LessonSource }) {
           ))}
         </Loading>
       )}
+      {/* Always in the DOM (a live region must exist before its text changes); seen already:
+          the card disappears, so it is for screen readers only. */}
+      <p role="status" className="ds-sr-only">
+        {status}
+      </p>
       {q.data && lessons.length === 0 && <EmptyState compact icon="headphones" title={t(`listen.empty.${source}`)} />}
-      <div className="ls-grid">
+      {q.data && (
+        <h2 id={headId} className="ds-sr-only">
+          {t("listen.lessons")}
+        </h2>
+      )}
+      {/* tabIndex -1: after a delete the focus lands here (the card it was in is gone). */}
+      <div ref={gridRef} className="ls-grid" tabIndex={-1} role="region" aria-labelledby={q.data ? headId : undefined}>
         {lessons.map((l) => (
-          <LessonCard key={l.id} l={l} onDelete={() => remove(l)} />
+          <LessonCard
+            key={l.id}
+            l={l}
+            confirming={asking === l.id}
+            onAsk={() => {
+              setStatus("");
+              setAsking(l.id);
+            }}
+            onClose={() => setAsking(null)}
+            onDelete={() => remove(l)}
+          />
         ))}
       </div>
     </>
   );
 }
 
-function LessonCard({ l, onDelete }: { l: LessonSummary; onDelete: () => void }) {
+function LessonCard({
+  l,
+  confirming,
+  onAsk,
+  onClose,
+  onDelete,
+}: {
+  l: LessonSummary;
+  confirming: boolean;
+  onAsk: () => void;
+  onClose: () => void;
+  onDelete: () => Promise<void>;
+}) {
   const { t } = useI18n();
   // A lesson that is still being made can't be deleted (its "Making…" chip must stay visible).
   const canDelete = l.canDelete && l.status !== "pending";
+  // Delete asks first, inside the card (no browser confirm): focus goes to Cancel; Cancel or
+  // Escape closes it and puts the focus back on the delete button. Opening another card's
+  // question closes this one without moving the focus.
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const backToDelete = useRef(false);
+  const textId = useId();
+
+  useEffect(() => {
+    if (confirming) {
+      cancelRef.current?.focus();
+    } else if (backToDelete.current) {
+      backToDelete.current = false;
+      deleteRef.current?.focus();
+    }
+  }, [confirming]);
+
+  function cancel() {
+    if (busy) return;
+    backToDelete.current = true;
+    onClose();
+  }
+
+  // aria-disabled, not disabled, while it works: a disabled button drops the keyboard focus.
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await onDelete();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const body = (
     <>
       {/* The chip row keeps room on the right for the round delete button, so it never covers a chip. */}
@@ -141,7 +269,7 @@ function LessonCard({ l, onDelete }: { l: LessonSummary; onDelete: () => void })
           </span>
         )}
       </div>
-      <div style={{ font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{l.title}</div>
+      <h3 style={{ margin: 0, font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{l.title}</h3>
       <div className="ls-meta">
         {l.durationSec > 0 && <span>{fmtTime(l.durationSec)}</span>}
         {l.lines > 0 && <span>{t("listen.lines", { n: l.lines })}</span>}
@@ -152,17 +280,66 @@ function LessonCard({ l, onDelete }: { l: LessonSummary; onDelete: () => void })
       {l.credit && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("listen.credit", { credit: l.credit })}</div>}
     </>
   );
+  const cardId = `lesson-${l.id}`;
   return (
     <div style={{ position: "relative" }}>
-      {l.status === "ready" ? (
-        <Link href={`/listen/${l.id}`} className="ds-card ls-lesson" aria-label={`${t("listen.open")}: ${l.title}`}>
+      {confirming ? (
+        // While asking, the card is not a link (a click on it must not open the lesson).
+        <div id={cardId} tabIndex={-1} className="ds-card ls-lesson">
+          {body}
+          <div
+            role="group"
+            aria-labelledby={textId}
+            className="ls-confirm"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                cancel();
+              }
+            }}
+          >
+            <p id={textId} style={{ margin: 0, fontWeight: 700 }}>
+              {t("listen.confirmDelete", { title: l.title })}
+            </p>
+            {failed && (
+              <p role="alert" style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
+                {t("listen.err.delete")}
+              </p>
+            )}
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button ref={cancelRef} type="button" className="ds-btn ds-btn-outline ds-btn-sm" onClick={cancel} aria-disabled={busy || undefined}>
+                {t("common.cancel")}
+              </button>
+              <button type="button" className="ds-btn ds-btn-danger ds-btn-sm" onClick={() => void confirm()} aria-disabled={busy || undefined}>
+                <Icon name={busy ? "loading" : "trash"} spin={busy} />
+                <span>{busy ? t("listen.deleting") : t("listen.deleteYes")}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : l.status === "ready" ? (
+        <Link id={cardId} href={`/listen/${l.id}`} className="ds-card ls-lesson" aria-label={`${t("listen.open")}: ${l.title}`}>
           {body}
         </Link>
       ) : (
-        <div className="ds-card ls-lesson">{body}</div>
+        <div id={cardId} tabIndex={-1} className="ds-card ls-lesson">
+          {body}
+        </div>
       )}
-      {canDelete && (
-        <button type="button" className="ls-round" onClick={onDelete} aria-label={t("listen.delete")} title={t("listen.delete")} style={{ position: "absolute", top: 10, right: 10 }}>
+      {canDelete && !confirming && (
+        <button
+          ref={deleteRef}
+          type="button"
+          className="ls-round"
+          onClick={() => {
+            setFailed(false);
+            onAsk();
+          }}
+          aria-label={t("listen.delete")}
+          title={t("listen.delete")}
+          style={{ position: "absolute", top: 10, right: 10 }}
+        >
           <Icon name="trash" size="sm" />
         </button>
       )}
@@ -170,7 +347,7 @@ function LessonCard({ l, onDelete }: { l: LessonSummary; onDelete: () => void })
   );
 }
 
-function NewLessonForm({ canGenerate }: { canGenerate: boolean }) {
+function NewLessonForm({ canGenerate, titled = true, onCreated }: { canGenerate: boolean; titled?: boolean; onCreated?: (l: LessonSummary) => void }) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const goals = useQuery(goalsQuery);
@@ -186,8 +363,9 @@ function NewLessonForm({ canGenerate }: { canGenerate: boolean }) {
     setBusy(true);
     setErr("");
     try {
-      await generateLesson(kind, topic, myBand);
+      const lesson = await generateLesson(kind, topic, myBand);
       setTopic("");
+      onCreated?.(lesson);
       void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource("ai") });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("listen.err.generate"));
@@ -197,8 +375,14 @@ function NewLessonForm({ canGenerate }: { canGenerate: boolean }) {
   }
 
   return (
-    <form className="ds-card" onSubmit={submit} style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("listen.new.title")}</div>
+    <form
+      className="ds-card"
+      onSubmit={submit}
+      aria-label={titled ? undefined : t("listen.new.title")}
+      style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 14 }}
+    >
+      {/* Folded on a phone, the disclosure button above already shows the title. */}
+      {titled && <h2 className="ds-section-title">{t("listen.new.title")}</h2>}
       <div role="radiogroup" aria-label={t("listen.new.kind")} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {AI_KINDS.map((k) => (
           <button key={k} type="button" role="radio" aria-checked={kind === k} className="ls-chip" onClick={() => setKind(k)}>
@@ -276,7 +460,7 @@ function ImportForm({ source }: { source: "voa" | "mine" }) {
 
   if (!open) {
     return (
-      <div className="ds-card" style={{ padding: 18, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+      <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <button type="button" className="ds-btn" onClick={() => setOpen(true)}>
           <Icon name="upload" />
           <span>{t("listen.add.title")}</span>
@@ -293,9 +477,9 @@ function ImportForm({ source }: { source: "voa" | "mine" }) {
   }
 
   return (
-    <form className="ds-card" onSubmit={submit} style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
+    <form className="ds-card" onSubmit={submit} style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center" }}>
-        <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("listen.add.title")}</div>
+        <h2 className="ds-section-title">{t("listen.add.title")}</h2>
         <button type="button" className="ls-round" onClick={() => setOpen(false)} aria-label={t("common.close")}>
           <Icon name="close" />
         </button>

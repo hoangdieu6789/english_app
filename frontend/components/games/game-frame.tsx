@@ -345,7 +345,7 @@ export function GameFrame({
           </FxLayer>
           {paused && (
             <div className="game-overlay" role="dialog" aria-modal="true" aria-label={t("games.paused")}>
-              <div className="ds-card" style={{ padding: 24, textAlign: "center", display: "grid", gap: 12 }}>
+              <div className="ds-card" style={{ padding: "var(--ds-card-pad)", textAlign: "center", display: "grid", gap: 12 }}>
                 <div style={{ font: "800 var(--text-xl)/1.2 var(--font-display)" }}>{t("games.paused")}</div>
                 <button type="button" className="ds-btn ds-btn-lg" autoFocus onClick={() => setPaused(false)}>
                   <Icon name="play" size="md" /> {t("games.resume")}
@@ -366,7 +366,7 @@ export function GameFrame({
   }
 
   return (
-    <div className="ds-card" style={{ padding: 24, display: "grid", gap: 20 }}>
+    <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "grid", gap: 20 }}>
       <ol style={{ margin: 0, paddingLeft: 22, display: "grid", gap: 6, color: "var(--ds-text-secondary)" }}>
         {howTo.map((k) => (
           <li key={k}>{t(k)}</li>
@@ -456,7 +456,7 @@ function EndScreen({
   const shown = useCountUp(f.score, reduced);
   const acc = accuracy(f.answers);
   return (
-    <div className="ds-card fade game-end" style={{ padding: 24, display: "grid", gap: 16 }}>
+    <div className="ds-card fade game-end" style={{ padding: "var(--ds-card-pad)", display: "grid", gap: 16 }}>
       <div className="game-end-head">
         <h2 style={{ margin: 0, font: "800 var(--text-xl)/1.2 var(--font-display)" }}>{phase.total > 0 ? t(VERDICT[verdict(f.answers)]) : t("games.end.none")}</h2>
         <div className="game-end-score">

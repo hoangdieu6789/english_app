@@ -7,6 +7,7 @@ export const common: Record<keyof typeof source, string> = {
   "common.retry": "Try again",
   "common.retrying": "Trying again...",
   "common.loadFailed": "Couldn't load this",
+  "common.cancel": "Cancel",
   "common.close": "Close",
   "common.hide": "Hide",
   "common.listen": "Listen",

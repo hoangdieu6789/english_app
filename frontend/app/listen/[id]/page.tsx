@@ -35,8 +35,8 @@ export default function LessonPage() {
   const view = queryView(q);
   return (
     <AppShell width={860}>
-      <div className="fade" style={{ maxWidth: 860, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
-        <Link href="/listen" className="ds-btn ds-btn-text" style={{ alignSelf: "flex-start" }}>
+      <div className="fade" style={{ maxWidth: 860, display: "flex", flexDirection: "column", gap: 16 }}>
+        <Link href="/listen" className="ds-back">
           <Icon name="back" />
           <span>{t("listen.back")}</span>
         </Link>
@@ -126,7 +126,7 @@ function LessonView({ lesson }: { lesson: Lesson }) {
       </header>
 
       {lesson.videoId ? (
-        <div className="ds-card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="ds-card" style={{ padding: "var(--ds-card-pad-sm)", display: "flex", flexDirection: "column", gap: 8 }}>
           <div className="ls-video">
             <iframe
               src={`https://www.youtube-nocookie.com/embed/${lesson.videoId}?rel=0`}
@@ -164,7 +164,7 @@ function LessonView({ lesson }: { lesson: Lesson }) {
           )}
         </div>
       ) : (
-        <div className="ds-card" style={{ padding: 18, color: "var(--ds-text-muted)" }}>
+        <div className="ds-card" style={{ padding: "var(--ds-card-pad)", color: "var(--ds-text-muted)" }}>
           {t("listen.noTranscript")}
         </div>
       )}
@@ -174,8 +174,8 @@ function LessonView({ lesson }: { lesson: Lesson }) {
           {mode === "listen" ? (
             <>
               {lesson.phrases.length > 0 && (
-                <div className="ds-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
-                  <div style={{ fontWeight: 700 }}>{t("listen.phrases.title")}</div>
+                <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 10 }}>
+                  <h3 style={{ margin: 0, font: "700 var(--text-base)/1.3 var(--font-sans)" }}>{t("listen.phrases.title")}</h3>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {lesson.phrases.map((p) => (
                       <button
@@ -193,7 +193,7 @@ function LessonView({ lesson }: { lesson: Lesson }) {
                 </div>
               )}
               {phrase && <SaveBar key={phrase.text} pick={phrase} lessonId={lesson.id} onClose={() => setPhrase(null)} />}
-              <div className="ds-card" style={{ padding: "14px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="ds-card" style={{ padding: "var(--ds-card-pad-sm)", display: "flex", flexDirection: "column", gap: 8 }}>
                 <p style={{ margin: "0 6px", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{hidden ? t("listen.transcript.hiddenNote") : t("listen.save.hint")}</p>
                 <Transcript lesson={lesson} audio={lesson.videoId ? null : audio} hidden={hidden} />
               </div>

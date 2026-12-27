@@ -1,6 +1,6 @@
 // Key prefix: "games.". Placeholders: {n}, {total}, {band}, {word}, {need}.
 export const games = {
-  "games.err.load": "Không tải được danh sách game. Kiểm tra mạng rồi thử lại.",
+  "games.err.load": "Không tải được danh sách trò chơi. Kiểm tra mạng rồi thử lại.",
   "games.err.deck": "Không tải được bộ từ",
   "games.err.save": "Không lưu được kết quả",
 
@@ -30,7 +30,7 @@ export const games = {
   "games.next": "Câu tiếp",
   "games.again": "Chơi lại",
   "games.changeDeck": "Đổi bộ từ",
-  "games.backToGames": "Về danh sách game",
+  "games.backToGames": "Về danh sách trò chơi",
 
   "games.end.correct": "Đúng {n}/{total}",
   "games.end.best": "Kỷ lục {n}",
@@ -51,9 +51,9 @@ export const games = {
   "games.skill.recall": "Nhớ nghĩa",
   "games.skill.speed": "Phản xạ",
 
-  "games.hub.title": "Chọn game",
-  "games.hub.subtitle": "Mọi game dùng từ của bạn ({n} từ) hoặc bộ từ theo band.",
-  "games.hub.subtitleNoCount": "Mọi game dùng từ của bạn hoặc bộ từ theo band.",
+  "games.hub.title": "Chọn trò chơi",
+  "games.hub.subtitle": "Mọi trò chơi dùng từ của bạn ({n} từ) hoặc bộ từ theo band.",
+  "games.hub.subtitleNoCount": "Mọi trò chơi dùng từ của bạn hoặc bộ từ theo band.",
   "games.hub.levelTitle": "Tầng tháp phép thuật",
   "games.hub.levelBand": "Từ ở tầng này tương đương band {band}",
   "games.hub.noLevel": "Chưa có. Leo Tháp phép thuật vài phút để biết vốn từ của bạn ở mức nào.",

@@ -58,6 +58,20 @@ WHERE user_id = $1 AND revoked_at IS NULL;
 -- name: UpdateUserPassword :exec
 UPDATE users SET password_hash = $2 WHERE id = $1;
 
+-- Learner settings (PUT /goals, /settings/*).
+
+-- name: UpdateUserGoals :exec
+UPDATE users SET self_band = $2, target_band = $3 WHERE id = $1;
+
+-- name: UpdateUserLang :exec
+UPDATE users SET lang = $2 WHERE id = $1;
+
+-- name: UpdateUserDailyGoal :exec
+UPDATE users SET daily_goal = $2 WHERE id = $1;
+
+-- name: UpdateUserSampleVoice :exec
+UPDATE users SET sample_voice = $2 WHERE id = $1;
+
 -- name: CreatePasswordResetToken :exec
 INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
 VALUES ($1, $2, $3);

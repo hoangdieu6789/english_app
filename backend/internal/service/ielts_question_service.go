@@ -108,6 +108,30 @@ func (s *IeltsQuestionService) Get(ctx context.Context, id uuid.UUID) (*domain.Q
 	return s.repo.Get(ctx, id)
 }
 
+// Errors of CheckSetForTask; their text is the API's 400 message.
+var (
+	ErrQuestionSetNeedsPart = errors.New("questionSetId needs taskType part1, part2 or part3")
+	ErrQuestionSetForTask   = errors.New("unknown questionSetId for this taskType")
+)
+
+// CheckSetForTask checks that an attempt of taskType may name question set id: the task is an
+// IELTS part with question sets (ErrQuestionSetNeedsPart) and the set exists and is of that
+// part's kind (ErrQuestionSetForTask). Other errors come from the repository.
+func (s *IeltsQuestionService) CheckSetForTask(ctx context.Context, id uuid.UUID, taskType string) error {
+	kind, err := QuestionKindForPart(taskType)
+	if err != nil {
+		return ErrQuestionSetNeedsPart
+	}
+	set, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if set == nil || set.Kind != kind {
+		return ErrQuestionSetForTask
+	}
+	return nil
+}
+
 // List returns every set for the part with the learner's progress (done sets first).
 func (s *IeltsQuestionService) List(ctx context.Context, userID uuid.UUID, part string) ([]domain.QuestionSetProgress, error) {
 	kind, err := QuestionKindForPart(part)

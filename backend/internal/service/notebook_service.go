@@ -23,6 +23,12 @@ import (
 
 var ErrNotebookInput = errors.New("invalid notebook entry")
 
+// ErrSentenceInput: the learner's sentence has too few or too many words (an ErrNotebookInput).
+var ErrSentenceInput = fmt.Errorf("%w: sentence", ErrNotebookInput)
+
+// ErrSentenceGrading wraps an LLM failure while grading a sentence.
+var ErrSentenceGrading = errors.New("grade sentence")
+
 const (
 	maxSavedWords      = 6
 	maxSavedChars      = 60
@@ -198,7 +204,7 @@ func (s *NotebookService) GradeSentence(ctx context.Context, userID, cardID uuid
 	text = strings.Join(strings.Fields(text), " ")
 	n := len(strings.Fields(text))
 	if n < minSentenceWords || n > maxSentenceWords || len([]rune(text)) > maxSentenceChars {
-		return nil, fmt.Errorf("%w: sentence", ErrNotebookInput)
+		return nil, ErrSentenceInput
 	}
 	word, meaning, err := s.repo.Entry(ctx, cardID, userID)
 	if err != nil {
@@ -209,11 +215,11 @@ func (s *NotebookService) GradeSentence(ctx context.Context, userID, cardID uuid
 	}
 	reply, err := s.llm.Complete(ctx, "", buildGradePrompt(word, meaning, text, lang))
 	if err != nil {
-		return nil, fmt.Errorf("grade sentence: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrSentenceGrading, err)
 	}
 	v, err := parseVerdict(reply)
 	if err != nil {
-		return nil, fmt.Errorf("grade sentence: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrSentenceGrading, err)
 	}
 	if !UsesPhrase(text, word) { // the LLM sometimes misses that the word is not there
 		v.UsesTarget = false

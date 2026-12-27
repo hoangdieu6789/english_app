@@ -26,7 +26,7 @@ const WRONG_RIGHT: { wrong: string; right: string[] }[] = [
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="ds-card" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 12 }}>
+    <section className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 12 }}>
       <h2 style={{ margin: 0, font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{title}</h2>
       {children}
     </section>
@@ -48,7 +48,7 @@ export default function ChunkingGuidePage() {
   const { t } = useI18n();
   return (
     <AppShell width={WIDTH}>
-      <div className="fade" style={{ maxWidth: WIDTH, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
+      <div className="fade" style={{ maxWidth: WIDTH, display: "flex", flexDirection: "column", gap: 18 }}>
         <Section title={t("chunk.guide.whatTitle")}>
           <p style={{ margin: 0, lineHeight: 1.7 }}>{t("chunk.guide.what")}</p>
           <p style={{ margin: 0, lineHeight: 1.7, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("chunk.guide.ielts")}</p>

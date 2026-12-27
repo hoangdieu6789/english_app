@@ -1,4 +1,4 @@
-import { apiClient, ApiError } from "./api-client";
+import { ApiError, postJSON, request } from "./http";
 import { queryKeys } from "./query-keys";
 import type { SessionUser } from "./session-store";
 import type { MessageKey } from "./i18n/languages";
@@ -6,15 +6,15 @@ import type { MessageKey } from "./i18n/languages";
 export const authApi = {
   // Register also signs the learner in (the API sets the auth cookies).
   register: (email: string, password: string) =>
-    apiClient.post<SessionUser>("/auth/register", { email, password }),
+    postJSON<SessionUser>("/auth/register", { email, password }),
   // remember = false: the session ends when the browser closes (and after 24 h at most).
   login: (email: string, password: string, remember = true) =>
-    apiClient.post<SessionUser>("/auth/login", { email, password, remember }),
-  logout: () => apiClient.post<void>("/auth/logout"),
-  me: () => apiClient.get<SessionUser>("/auth/me"),
+    postJSON<SessionUser>("/auth/login", { email, password, remember }),
+  logout: () => postJSON<void>("/auth/logout"),
+  me: () => request<SessionUser>("/auth/me", { method: "GET" }),
   // Always succeeds for a valid e-mail (the API does not say whether it is registered).
-  forgotPassword: (email: string) => apiClient.post<void>("/auth/forgot-password", { email }),
-  resetPassword: (token: string, password: string) => apiClient.post<void>("/auth/reset-password", { token, password }),
+  forgotPassword: (email: string) => postJSON<void>("/auth/forgot-password", { email }),
+  resetPassword: (token: string, password: string) => postJSON<void>("/auth/reset-password", { token, password }),
 };
 
 /** GET /auth/me as a shared query: the app shell, the dashboard (daily goal) and Settings read it. */

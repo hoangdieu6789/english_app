@@ -8,9 +8,25 @@ import { BAND_OPTIONS, saveGoals, type Goals } from "@/lib/review-api";
 
 /**
  * Self-estimated band (used until IELTS attempts give a measured band) and target band.
- * New review words are picked between the two. Used on the welcome, Progress and Review pages.
+ * New review words are picked between the two. Used on the welcome, Settings and Review pages.
  */
-export function BandGoalForm({ goals, onSaved, compact }: { goals?: Goals; onSaved?: (g: Goals) => void; compact?: boolean }) {
+export function BandGoalForm({
+  goals,
+  onSaved,
+  compact,
+  stacked,
+  saveLabel,
+  note,
+}: {
+  goals?: Goals;
+  onSaved?: (g: Goals) => void;
+  compact?: boolean;
+  /** Welcome page: one full-width Save under both fields, so it clearly saves both. */
+  stacked?: boolean;
+  saveLabel?: string;
+  /** An extra line under the fields (welcome: "Not sure? ..."). */
+  note?: string;
+}) {
   const queryClient = useQueryClient();
   const { t } = useI18n();
   const measured = goals && goals.measuredBand > 0 ? goals.measuredBand : 0;
@@ -35,6 +51,12 @@ export function BandGoalForm({ goals, onSaved, compact }: { goals?: Goals; onSav
       setSaving(false);
     }
   }
+
+  const saveButton = (
+    <button type="button" className="ds-btn" onClick={save} disabled={saving} style={stacked ? { width: "100%" } : undefined}>
+      {saving ? t("common.saving") : (saveLabel ?? t("common.save"))}
+    </button>
+  );
 
   const select = (value: string, onChange: (v: string) => void, empty: string, label: string) => (
     <select className="ds-input" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} style={{ minWidth: 120 }}>
@@ -62,16 +84,16 @@ export function BandGoalForm({ goals, onSaved, compact }: { goals?: Goals; onSav
           {t("progress.form.target")}
           {select(target, setTarget, "", t("progress.form.target"))}
         </label>
-        <button className="ds-btn" onClick={save} disabled={saving}>
-          {saving ? t("common.saving") : t("common.save")}
-        </button>
+        {!stacked && saveButton}
       </div>
+      {note && <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", lineHeight: 1.5 }}>{note}</p>}
       {!compact && (
         <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", lineHeight: 1.6 }}>
           {t("progress.form.hint")}
         </div>
       )}
-      {error && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>}
+      {error && <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>}
+      {stacked && saveButton}
     </div>
   );
 }

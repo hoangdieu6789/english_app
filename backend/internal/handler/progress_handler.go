@@ -8,7 +8,6 @@ import (
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/domain"
-	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
 )
 
@@ -23,9 +22,9 @@ func NewProgressHandler(svc *service.ProgressService, weeks *service.WeekCompare
 	return &ProgressHandler{svc: svc, weeks: weeks}
 }
 
-func RegisterProgressRoutes(api *echo.Group, h *ProgressHandler, jwtAuth *middleware.JWTAuth) {
-	api.GET("/progress/summary", h.Summary, jwtAuth.RequireAuth)
-	api.GET("/progress/week", h.Week, jwtAuth.RequireAuth)
+func (h *ProgressHandler) Routes(api *echo.Group, mw RouteMiddleware) {
+	api.GET("/progress/summary", h.Summary, mw.RequireAuth)
+	api.GET("/progress/week", h.Week, mw.RequireAuth)
 }
 
 // progressTZ reads ?tz= (an IANA time zone, default Asia/Ho_Chi_Minh).

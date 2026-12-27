@@ -1,16 +1,13 @@
 // Package i18n is the list of languages the app supports and the few learner-facing
-// messages written by the backend. The frontend has its own messages
+// messages written by the backend. It has no HTTP code (services import it); the request's
+// language is read by middleware.RequestLang. The frontend has its own messages
 // (frontend/lib/i18n); both lists must name the same languages.
 //
 // To add a language: add it to languages below, add its messages to backendMessages, and
 // add it to the frontend registry. No database change is needed.
 package i18n
 
-import (
-	"strings"
-
-	"github.com/labstack/echo/v4"
-)
+import "strings"
 
 // Language is one UI / feedback language.
 type Language struct {
@@ -75,11 +72,6 @@ func Codes() []string {
 		out = append(out, l.Code)
 	}
 	return out
-}
-
-// FromRequest returns the request's language (Header, else Default).
-func FromRequest(c echo.Context) string {
-	return Normalize(c.Request().Header.Get(Header))
 }
 
 // Message keys of backend-written learner-facing text.

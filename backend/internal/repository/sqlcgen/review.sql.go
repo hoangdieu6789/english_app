@@ -612,63 +612,6 @@ func (q *Queries) UpdateReviewWordSchedule(ctx context.Context, arg UpdateReview
 	return err
 }
 
-const updateUserDailyGoal = `-- name: UpdateUserDailyGoal :exec
-UPDATE users SET daily_goal = $2 WHERE id = $1
-`
-
-type UpdateUserDailyGoalParams struct {
-	ID        uuid.UUID `json:"id"`
-	DailyGoal int32     `json:"daily_goal"`
-}
-
-func (q *Queries) UpdateUserDailyGoal(ctx context.Context, arg UpdateUserDailyGoalParams) error {
-	_, err := q.db.Exec(ctx, updateUserDailyGoal, arg.ID, arg.DailyGoal)
-	return err
-}
-
-const updateUserGoals = `-- name: UpdateUserGoals :exec
-UPDATE users SET self_band = $2, target_band = $3 WHERE id = $1
-`
-
-type UpdateUserGoalsParams struct {
-	ID         uuid.UUID     `json:"id"`
-	SelfBand   pgtype.Float4 `json:"self_band"`
-	TargetBand pgtype.Float4 `json:"target_band"`
-}
-
-func (q *Queries) UpdateUserGoals(ctx context.Context, arg UpdateUserGoalsParams) error {
-	_, err := q.db.Exec(ctx, updateUserGoals, arg.ID, arg.SelfBand, arg.TargetBand)
-	return err
-}
-
-const updateUserLang = `-- name: UpdateUserLang :exec
-UPDATE users SET lang = $2 WHERE id = $1
-`
-
-type UpdateUserLangParams struct {
-	ID   uuid.UUID `json:"id"`
-	Lang string    `json:"lang"`
-}
-
-func (q *Queries) UpdateUserLang(ctx context.Context, arg UpdateUserLangParams) error {
-	_, err := q.db.Exec(ctx, updateUserLang, arg.ID, arg.Lang)
-	return err
-}
-
-const updateUserSampleVoice = `-- name: UpdateUserSampleVoice :exec
-UPDATE users SET sample_voice = $2 WHERE id = $1
-`
-
-type UpdateUserSampleVoiceParams struct {
-	ID          uuid.UUID   `json:"id"`
-	SampleVoice pgtype.Text `json:"sample_voice"`
-}
-
-func (q *Queries) UpdateUserSampleVoice(ctx context.Context, arg UpdateUserSampleVoiceParams) error {
-	_, err := q.db.Exec(ctx, updateUserSampleVoice, arg.ID, arg.SampleVoice)
-	return err
-}
-
 const updateVocabEnrichment = `-- name: UpdateVocabEnrichment :exec
 UPDATE vocab_words
 SET pos = $2, ipa = $3, example_en = $4, enriched_at = now()
