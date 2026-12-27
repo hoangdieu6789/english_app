@@ -23,10 +23,28 @@ test("a failed load renews the session once and loads again at the same position
   el.currentTime = 0; // load() resets the position
   el.fire("loadedmetadata");
   assert.equal(el.currentTime, 42);
-  // The same source fails again: a real error (deleted file, not the owner), no retry loop.
+});
+
+test("a source that still fails after the renew is not retried (no loop)", async () => {
+  let renews = 0;
+  const reload = createMediaReload(async () => { renews++; return true; });
+  const el = fakeAudio("/uploads/a.wav");
+  assert.equal(await reload(el), true);
+  // No loadedmetadata: the reload failed too (deleted file, not the owner) -> real error.
   assert.equal(await reload(el), false);
   assert.equal(renews, 1);
   assert.equal(el.loads, 1);
+});
+
+test("after a load that worked, a later expiry (long lesson page) renews again", async () => {
+  let renews = 0;
+  const reload = createMediaReload(async () => { renews++; return true; });
+  const el = fakeAudio("/uploads/a.wav", 5);
+  assert.equal(await reload(el), true);
+  el.fire("loadedmetadata");
+  assert.equal(await reload(el), true);
+  assert.equal(renews, 2);
+  assert.equal(el.loads, 2);
 });
 
 test("a new source gets its own retry", async () => {

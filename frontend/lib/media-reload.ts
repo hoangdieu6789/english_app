@@ -22,15 +22,16 @@ export function createMediaReload(renew: () => Promise<boolean>): (el: Reloadabl
     if (!(await renew())) return false;
     const at = el.currentTime;
     el.load();
-    if (at > 0) {
-      el.addEventListener(
-        "loadedmetadata",
-        () => {
-          el.currentTime = at;
-        },
-        { once: true },
-      );
-    }
+    // A load that worked clears the mark, so a later expiry (long lesson page) renews again;
+    // a source that still fails never reaches loadedmetadata, so it is not retried in a loop.
+    el.addEventListener(
+      "loadedmetadata",
+      () => {
+        if (retried.get(el) === src) retried.delete(el);
+        if (at > 0) el.currentTime = at;
+      },
+      { once: true },
+    );
     return true;
   };
 }

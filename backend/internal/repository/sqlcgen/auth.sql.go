@@ -219,9 +219,11 @@ func (q *Queries) RevokeRefreshFamilyOnReuse(ctx context.Context, arg RevokeRefr
 const revokeRefreshToken = `-- name: RevokeRefreshToken :exec
 UPDATE refresh_tokens
 SET revoked_at = now()
-WHERE id = $1
+WHERE id = $1 AND revoked_at IS NULL
 `
 
+// Only a live token: logout with an already rotated token must not reset revoked_at (that would
+// keep a stolen token inside the reuse-detection grace window).
 func (q *Queries) RevokeRefreshToken(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeRefreshToken, id)
 	return err

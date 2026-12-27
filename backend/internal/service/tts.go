@@ -179,11 +179,31 @@ func (c *TTSCache) Path(ctx context.Context, text, voice string, slow bool) (str
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err
 	}
-	tmp := full + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	// A unique temp name per writer: parallel misses for the same clip used to share "<clip>.tmp",
+	// so one writer's rename removed the other's file (500 after a billed Azure call).
+	f, err := os.CreateTemp(filepath.Dir(full), ".clip-*.tmp")
+	if err != nil {
 		return "", err
 	}
-	return rel, os.Rename(tmp, full)
+	tmp := f.Name()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, full); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	return rel, nil
 }
 
 // Full returns the absolute path of a file under the audio storage.

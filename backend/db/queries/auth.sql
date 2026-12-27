@@ -22,9 +22,11 @@ SELECT * FROM refresh_tokens
 WHERE token_hash = $1;
 
 -- name: RevokeRefreshToken :exec
+-- Only a live token: logout with an already rotated token must not reset revoked_at (that would
+-- keep a stolen token inside the reuse-detection grace window).
 UPDATE refresh_tokens
 SET revoked_at = now()
-WHERE id = $1;
+WHERE id = $1 AND revoked_at IS NULL;
 
 -- name: RotateRefreshToken :one
 -- Revokes a valid refresh token and returns it, in one statement: of two parallel refreshes
