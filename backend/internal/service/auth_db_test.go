@@ -1,12 +1,11 @@
 package service
 
 // Auth flows against a real Postgres with all migrations applied (skipped unless
-// TEST_DATABASE_URL is set; see repository/progress_db_test.go for how to start one).
+// TEST_DATABASE_URL is set, a failure with CI_REQUIRE_DB=1; see internal/testdb).
 
 import (
 	"context"
 	"errors"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -16,21 +15,14 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"englishapp/backend/internal/repository"
+	"englishapp/backend/internal/testdb"
 	"englishapp/backend/pkg/config"
 )
 
 func dbAuth(t *testing.T) (*AuthService, *pgxpool.Pool, uuid.UUID) {
 	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL not set")
-	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testdb.Pool(t)
 	hash, _ := bcrypt.GenerateFromPassword([]byte("OldPassw0rd!"), bcrypt.MinCost)
 	var uid uuid.UUID
 	if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`,

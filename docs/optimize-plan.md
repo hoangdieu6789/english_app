@@ -69,5 +69,13 @@ Rules for every round
 | E5 | UI-27 header title doesn't move between pages; UI-28 phone stat tiles 2 per row; UI-29 listening library shows lessons first on phones (form collapsed when lessons exist) | done (commits 1a43385, f0c6794; r2 a17422b, 5ddc6e9): r2 replaced the fixed-width top bar with ONE centred 1120px frame for top bar and content, narrow pages left-aligned in it: title / subtitle / content left edge identical on 15 pages (288 at 1280, 370 at 1600; r1 had up to 102px / 180px gaps), 390/768 unchanged from master (centred at the page width); stat tiles 2 per row from 360px (odd last tile full row, Home tiles icon-on-top at <= 640px); listening library at <= 640px with lessons: disclosure button (`aria-expanded`/`aria-controls`) + lessons, no lessons: form open, loading: skeletons only; r2: one form instance (draft survives a resize and the first lesson), focus to the new lesson card when the form folds away |
 | E6 | UI-18 Vietnamese titles in one language style | done (commit 969b6e1): Vietnamese only, English only for what the app teaches (IELTS Speaking, Part, Band, Shadowing with a short explanation); " · English" suffix dropped on 7 titles, streak → chuỗi ngày học, transcript → lời bài, sign-in "Mật khẩu / Password" and "Sign in — …", "Chọn game", "Top 5 …" (30 strings; plus 6 new vi keys in other commits); r2 (09949bd): game → trò chơi in 5 sentences, one Shadowing explanation (“đọc theo câu mẫu”), listen.noTranscript reworded |
 
+## Round F: DB tests in CI, transactions, readiness, retries (approved by David, 27/12)
+| # | Item | Status |
+|---|------|--------|
+| F1 | CODE-01/CODE-21 follow-up: Postgres service in CI so the DB tests run | done: `ci.yml` backend job has a `postgres:16-alpine` service (same image as english-db) with `pg_isready` health check, `TEST_DATABASE_URL` and `CI_REQUIRE_DB=1`; an "Apply migrations" step runs golang-migrate v4.19.1 (the Compose/k8s version, `go run` from source) before `go test`. `internal/testdb` (`URL`/`Pool`) is the one DB test setup: no URL = skip locally, but a failure with `CI_REQUIRE_DB` set, so the DB tests can never be skipped silently. actionlint clean; the CI steps run locally against a fresh database |
+| F2 | CODE-05 rest: vocab `AddCard` and review `Upsert` loops in one transaction | pending |
+| F3 | CODE-24 rest: `/readyz` (DB ping) for the readiness probe | pending |
+| F4 | `retry: 1` overrides the 4xx no-retry default (IELTS practice, mock test) | pending |
+
 ## Later (Low, not planned yet)
 UI-15 and UI-20 were done in round C. Still later: CODE-20 typed response DTOs, CODE-25 (SHA-pinned actions, `:latest`: David), CODE-29 shared quota state (only with more replicas), CODE-30 client error reporting.
