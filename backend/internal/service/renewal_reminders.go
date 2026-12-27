@@ -113,7 +113,10 @@ func (r *ReminderService) RunOnce(ctx context.Context) (ReminderStats, error) {
 			continue
 		}
 		if err != nil {
-			return st, err
+			// e.g. the block was deleted meanwhile: skip it, keep going.
+			log.Printf("renewal reminders: claim %s for block %s: %v", d.kind, d.row.ID, err)
+			st.Failed++
+			continue
 		}
 		subject, body := ReminderMail(d.row.Lang, d.kind, d.row.EndsAt.Time, d.row.EndsAt.Time.Add(time.Duration(d.row.GraceDays)*24*time.Hour), r.appURL)
 		sctx, cancel := context.WithTimeout(ctx, 30*time.Second)

@@ -807,7 +807,7 @@ func (s *BillingService) payOrder(ctx context.Context, tx *repository.Billing, o
 		if err := tx.SetOrderProviderStatus(ctx, sqlcgen.SetOrderProviderStatusParams{ID: o.ID, ProviderStatus: repository.Text(p.providerStatus)}); err != nil {
 			return sqlcgen.PaymentOrder{}, err
 		}
-		paid.ProviderStatus = repository.Text(p.providerStatus)
+		paid.ProviderStatus, paid.ProviderError = repository.Text(p.providerStatus), pgtype.Text{}
 	}
 	detail := map[string]any{
 		"code": o.Code, "user": o.UserID.String(), "priceId": o.PriceID, "amountVnd": o.AmountVnd, "from": o.Status,

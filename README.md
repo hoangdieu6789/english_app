@@ -95,7 +95,7 @@ If the practice queue is empty and every LLM fails (for example OpenRouter free 
 
 ## Running it for other people (public server safety)
 
-Three settings in `backend/env.example`. Their defaults keep local use unchanged:
+Settings in `backend/env.example`. Their defaults keep local use unchanged:
 
 | Setting | Default | What it does |
 |---------|---------|--------------|
@@ -103,6 +103,8 @@ Three settings in `backend/env.example`. Their defaults keep local use unchanged
 | `AI_DAILY_LIMIT_PER_USER` | `0` = no cap | Kill switch (SUB-001 P2): at most this many AI calls per learner per UTC day, all AI metrics together (speech scoring, IELTS grading, AI feedback, AI lessons, mock-test starts; not TTS clips), whatever the plan. Over it → 429 without an upgrade hint. The real limits are the plans (table `plan_limits`, Admin → Plans & limits), counted in Postgres (shared by all replicas, kept across restarts). Over a limit → 429 `quota_exceeded` with `metric`, `limit`, `resetsAt`, `upgrade`; failed calls give the unit back. |
 | `TTS_DAILY_MISS_LIMIT` | `300`; `0` = no cap | Emergency cap on the `tts_clips` plan limit (new Azure clips = `GET /api/tts` cache misses, per learner per day). Cached clips never count. Over the limit → 429 and the app quietly uses the browser voice. |
 | `BANK_BIN`, `BANK_ACCOUNT_NO`, `BANK_ACCOUNT_NAME`, `BANK_NAME` | empty or invalid = payments off | Manual VietQR bank transfer (SUB-001 P2): the account learners pay to from /upgrade. Checked at start-up (BIN 6 digits, account 4–19 digits, name A–Z, space and dot in capitals, no diacritics); invalid → payments off with a log line. `BANK_NAME` (optional, e.g. Vietcombank) is shown on /upgrade. Learners accept the terms before the first order. The transfer reference is the order code; an owner marks the order paid in Admin → Orders. |
+| `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY` | all empty = payOS off | payOS checkout (SUB-001 P3), polling-first: /upgrade creates a payOS link (QR + payOS page), the order page polls the API, which asks payOS (at most every `PAYOS_POLL_SECONDS`, default 5, per order); a 10-minute job checks orders whose tab was closed. Paid with the exact amount → Premium granted once (audited as system). Webhook (when the API is public): `POST /api/billing/payos/webhook`, signature checked. Some keys set = off with a log line. Manual VietQR (`BANK_*`) is used only while payOS is off. `PAYOS_FAKE=1` (localhost only) is an in-memory payOS for development. |
+| `SMTP_*` | empty = log only | Also sends the renewal reminder e-mails (T-7, T-3, T-1, last day, last day of grace; once each, vi/en by the learner's language). |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `20` (`0` = off) | Login, sign-up and password-reset requests per client IP per minute → 429. The client IP is read from `X-Forwarded-For` only when the request comes from a private proxy (Traefik, Caddy), so an internet client cannot fake it. |
 
 Before a public launch also set spending caps in the provider consoles (OpenRouter key limit, Azure budget alert). How this app runs on Kubernetes and the public plan: `david_studio` repo, `docs/architecture/README.md` and `docs/tickets/DS-009-plan.md`.

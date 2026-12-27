@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -47,8 +48,13 @@ func (h *BillingHandler) MyOrder(c echo.Context) error {
 		return billingError(c, err, "load the order")
 	}
 	o := toOrderJSON(lo.Order, h.ent.Now(), h.bill.VietQRFor(lo.Order))
+	var until *time.Time
+	if lo.PremiumUntil != nil {
+		u := lo.PremiumUntil.UTC()
+		until = &u
+	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusOK, learnerOrderJSON{Order: o, PremiumUntil: lo.PremiumUntil, PollAfterMs: pollAfter(o)})
+	return c.JSON(http.StatusOK, learnerOrderJSON{Order: o, PremiumUntil: until, PollAfterMs: pollAfter(o)})
 }
 
 // PayOSWebhook: POST /api/billing/payos/webhook (public; payOS signs the body with the
