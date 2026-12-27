@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authApi, authErrorMessage, type InviteCheck } from "@/lib/auth-api";
 import { MAX_PASSWORD_BYTES, passwordTooLong } from "@/lib/password";
@@ -10,16 +11,41 @@ import { saveLang, useI18n } from "@/lib/i18n";
 import { AuthError, AuthField, AuthLayout, AuthSwitch } from "@/components/auth-layout";
 import { Icon } from "@/components/icon";
 
+/** The consent sentence with [terms] / [privacy] turned into links (new tab, so the form
+ * keeps what was typed). */
+function ConsentText() {
+  const { t } = useI18n();
+  const parts = t("auth.consent.text").split(/(\[terms\]|\[privacy\])/);
+  return (
+    <>
+      {parts.map((p, i) =>
+        p === "[terms]" || p === "[privacy]" ? (
+          <Link key={i} href={p === "[terms]" ? "/terms" : "/privacy"} target="_blank" rel="noopener" className="auth-check-link">
+            {t(p === "[terms]" ? "auth.consent.terms" : "auth.consent.privacy")}
+            <span className="ds-sr-only"> {t("auth.consent.newTab")}</span>
+          </Link>
+        ) : (
+          p
+        ),
+      )}
+    </>
+  );
+}
+
 export default function RegisterPage() {
   const router = useRouter();
   const { t, lang } = useI18n();
   const setUser = useSessionStore((s) => s.setUser);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // The consent box (P1-b): terms + privacy, and 16+ or a parent's/guardian's consent.
+  const [consent, setConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Which field the error is about: only the password for "too long", both for a server answer.
-  const [onlyPassword, setOnlyPassword] = useState(false);
+  // Which field the error is about: the password ("too long"), the consent box, or both fields
+  // for a server answer.
+  const [errorOn, setErrorOn] = useState<"fields" | "password" | "consent">("fields");
   const [loading, setLoading] = useState(false);
+  const consentRef = useRef<HTMLInputElement>(null);
   // Invite link (/register?invite=...): read once on the client; the API checks it.
   const [invite, setInvite] = useState("");
   const [inviteInfo, setInviteInfo] = useState<InviteCheck | null>(null);
@@ -36,16 +62,24 @@ export default function RegisterPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (passwordTooLong(password)) {
-      setOnlyPassword(true);
+      setErrorOn("password");
       setError(t("auth.error.passwordTooLong", { max: MAX_PASSWORD_BYTES }));
       return;
     }
+    // Checked here (not with the native `required`) so the message is ours, in the page's
+    // language; the API refuses a sign-up without consent anyway.
+    if (!consent) {
+      setErrorOn("consent");
+      setError(t("auth.error.termsRequired"));
+      consentRef.current?.focus();
+      return;
+    }
     setError(null);
-    setOnlyPassword(false);
+    setErrorOn("fields");
     setLoading(true);
     try {
       // The API signs the new learner in, so go straight into the app.
-      setUser(await authApi.register(email, password, invite || undefined));
+      setUser(await authApi.register(email, password, consent, invite || undefined));
       // Store the language picked on this page on the new account.
       await saveLang(lang);
       router.replace("/welcome");
@@ -56,6 +90,9 @@ export default function RegisterPage() {
     }
   }
 
+  const fieldsInvalid = error !== null && errorOn === "fields";
+  const passwordInvalid = error !== null && errorOn !== "consent";
+  const consentInvalid = error !== null && errorOn === "consent";
   return (
     <AuthLayout heroTitle={t("auth.register.tagline")} heroIntro={t("auth.register.intro")} title={t("auth.register.title")} subtitle={t("auth.register.subtitle")}>
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -76,8 +113,8 @@ export default function RegisterPage() {
             setEmail(e.target.value);
             setError(null);
           }}
-          aria-invalid={error && !onlyPassword ? true : undefined}
-          aria-describedby={error && !onlyPassword ? "register-error" : undefined}
+          aria-invalid={fieldsInvalid ? true : undefined}
+          aria-describedby={fieldsInvalid ? "register-error" : undefined}
         />
         <AuthField
           id="password"
@@ -92,9 +129,28 @@ export default function RegisterPage() {
             setPassword(e.target.value);
             setError(null);
           }}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "register-error" : undefined}
+          aria-invalid={passwordInvalid ? true : undefined}
+          aria-describedby={passwordInvalid ? "register-error" : undefined}
         />
+
+        <div className="auth-check auth-check-top">
+          <input
+            ref={consentRef}
+            id="consent"
+            type="checkbox"
+            checked={consent}
+            aria-required="true"
+            aria-invalid={consentInvalid ? true : undefined}
+            aria-describedby={consentInvalid ? "register-error" : undefined}
+            onChange={(e) => {
+              setConsent(e.target.checked);
+              if (errorOn === "consent") setError(null);
+            }}
+          />
+          <label htmlFor="consent">
+            <ConsentText />
+          </label>
+        </div>
 
         <AuthError id="register-error" error={error} />
 

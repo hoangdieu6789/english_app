@@ -6,8 +6,10 @@ import type { MessageKey } from "./i18n/languages";
 export const authApi = {
   // Register also signs the learner in (the API sets the auth cookies). inviteToken: from an
   // invite link (/register?invite=...); a valid invite skips the sign-up allowlist.
-  register: (email: string, password: string, inviteToken?: string) =>
-    postJSON<SessionUser>("/auth/register", inviteToken ? { email, password, inviteToken } : { email, password }),
+  // acceptTerms: the consent box (terms + privacy, 16+ or a parent's/guardian's consent); the
+  // API refuses a sign-up without it (400 terms_required).
+  register: (email: string, password: string, acceptTerms: boolean, inviteToken?: string) =>
+    postJSON<SessionUser>("/auth/register", inviteToken ? { email, password, acceptTerms, inviteToken } : { email, password, acceptTerms }),
   /** Who an invite link is for (masked e-mail), or an ApiError 404 invite_invalid. */
   checkInvite: (token: string) => request<InviteCheck>(`/auth/invite/${encodeURIComponent(token)}`, { method: "GET" }),
   // remember = false: the session ends when the browser closes (and after 24 h at most).
@@ -34,6 +36,7 @@ export type InviteCheck = { emailBound: boolean; emailHint: string; role: string
 export function authErrorMessage(err: unknown, action: "login" | "register" | "reset", t: (key: MessageKey) => string): string {
   if (err instanceof ApiError) {
     if (err.code === "account_disabled") return t("auth.error.accountDisabled");
+    if (err.code === "terms_required") return t("auth.error.termsRequired");
     if (err.code === "invite_email_mismatch") return t("auth.error.inviteEmail");
     if (err.code === "invite_invalid") return t("auth.error.inviteInvalid");
     if (err.status === 401) return t("auth.error.wrongCredentials");
