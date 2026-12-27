@@ -2,6 +2,8 @@
 // Run: node --experimental-strip-types --test scripts/query-state.test.mjs (or npm test)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isClientError, queryView, shouldRetryQuery } from "../lib/query-state.ts";
 
 const base = { data: undefined, isError: false, isLoading: false, isFetching: false, errorUpdatedAt: 0 };
@@ -48,4 +50,25 @@ test("default retry: once for network/5xx/408/429, never for other 4xx", () => {
   assert.equal(shouldRetryQuery(0, { status: 408 }), true);
   assert.equal(shouldRetryQuery(0, { status: 404 }), false);
   assert.equal(shouldRetryQuery(0, { status: 400 }), false);
+});
+
+// A numeric `retry: N` on a query would retry 4xx answers again (bad id, not found...);
+// queries use the app default (lib/react-query-provider.tsx) or a function that keeps
+// isClientError() non-retried. `retry: false` (no retry at all) is fine.
+test("no query or mutation overrides the default with a numeric retry", () => {
+  const root = new URL("..", import.meta.url).pathname;
+  const offenders = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const rel = join(dir, e.name);
+      if (e.isDirectory()) walk(rel);
+      else if (/\.(ts|tsx)$/.test(e.name)) {
+        readFileSync(join(root, rel), "utf8").split("\n").forEach((line, i) => {
+          if (/\bretry:\s*(\d|true\b)/.test(line)) offenders.push(`${rel}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+  };
+  for (const dir of ["app", "components", "lib"]) walk(dir);
+  assert.deepEqual(offenders, []);
 });

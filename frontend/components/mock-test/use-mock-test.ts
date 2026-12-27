@@ -37,7 +37,6 @@ export function useMockTest() {
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: 1,
   });
   const plan = planQuery.data;
 
