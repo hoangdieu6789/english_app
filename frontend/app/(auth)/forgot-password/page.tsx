@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { authApi, authErrorMessage } from "@/lib/auth-api";
 import { AuthCard } from "@/components/auth-card";
+import { AuthError, AuthField } from "@/components/auth-layout";
 import { useI18n } from "@/lib/i18n";
 
 export default function ForgotPasswordPage() {
@@ -38,19 +39,23 @@ export default function ForgotPasswordPage() {
           {sentAfter}
         </p>
       ) : (
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text-secondary)" }}>{t("auth.field.email")}</label>
-            <input
-              className="ds-input"
-              type="email"
-              required
-              placeholder={t("auth.field.emailPlaceholder")}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </div>
-          {error && <p style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</p>}
+        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <AuthField
+            id="forgot-email"
+            label={t("auth.field.email")}
+            type="email"
+            autoComplete="email"
+            required
+            placeholder={t("auth.field.emailPlaceholder")}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setError(null);
+            }}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? "forgot-error" : undefined}
+          />
+          <AuthError id="forgot-error" error={error} />
           <button type="submit" disabled={loading} className="ds-btn ds-btn-lg" style={{ width: "100%" }}>
             <span>{loading ? t("auth.forgot.submitting") : t("auth.forgot.submit")}</span>
           </button>
