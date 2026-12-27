@@ -14,8 +14,8 @@ RUN npm run build
 
 FROM node:26-alpine3.25 AS node
 
-# Runtime: plain Alpine (same release as node:22-alpine) + only the node binary. No npm/yarn/
-# corepack and their caches (~30 MB less than node:22-alpine; deleting them in a later layer
+# Runtime: plain Alpine (same release as node:26-alpine) + only the node binary. No npm/yarn/
+# corepack and their caches (~30 MB less than node:26-alpine; deleting them in a later layer
 # would not shrink the image).
 FROM alpine:3.25
 RUN apk add --no-cache libstdc++ libgcc \
