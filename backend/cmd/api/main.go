@@ -276,6 +276,7 @@ func main() {
 	// clips): signed-in learners only, each file only to who may see it
 	// (handler/uploads_handler.go); private browser cache.
 	handler.RegisterRoutes(e, jwtAuth, middleware.NewAuthRateLimit(cfg.AuthRateLimitPerMinute), handler.Handlers{
+		Health:        handler.NewHealthHandler(pool),
 		Uploads:       handler.NewUploadsHandler(cfg.AudioStorageDir, cfg.AudioPublicURLPrefix, repository.NewAudioAccessRepository(pool)),
 		Auth:          authHandler,
 		Pronunciation: pronunciationHandler,
@@ -292,6 +293,8 @@ func main() {
 		Listening: listeningHandler,
 	})
 
+	// Liveness: no DB (a DB outage must not restart the pod). Readiness with a DB ping is
+	// /readyz (handler.HealthHandler).
 	e.GET("/healthz", func(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})

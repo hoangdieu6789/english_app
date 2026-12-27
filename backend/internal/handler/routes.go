@@ -10,6 +10,7 @@ import (
 // to its handlers that adds its routes to a group, and RegisterRoutes calls them all.
 // testdata/routes.golden lists every route with its guards (TestRouteTable).
 //
+// /readyz (DB readiness) has no auth and no rate limit, like /healthz.
 // Today every /api route except the sign-in ones (/auth/register|login|refresh|logout|
 // forgot-password|reset-password) has RequireAuth, every route that calls a paid AI service
 // has AIQuota, and the stored audio needs a signed-in learner too.
@@ -33,6 +34,7 @@ func (m RouteMiddleware) authLimit() []echo.MiddlewareFunc {
 
 // Handlers are the handlers that own routes.
 type Handlers struct {
+	Health        *HealthHandler  // /readyz, outside /api (/healthz stays in main.go)
 	Uploads       *UploadsHandler // <AudioPublicURLPrefix>/*, outside /api
 	Auth          *AuthHandler
 	Pronunciation *PronunciationHandler
@@ -50,6 +52,7 @@ type Handlers struct {
 // limit (middleware.NewAuthRateLimit).
 func RegisterRoutes(e *echo.Echo, jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFunc, h Handlers) {
 	mw := RouteMiddleware{RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota, AuthLimit: authLimit}
+	h.Health.Routes(e)
 	h.Uploads.Routes(e.Group(""), mw)
 	api := e.Group("/api")
 	h.Auth.Routes(api, mw)
