@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -124,20 +125,46 @@ func ScheduleQuality(w *domain.ReviewWord, q int, now time.Time) {
 type ReviewService struct {
 	repo   repository.ReviewRepository
 	scorer PronunciationScorer
+	tx     repository.ReviewTxRunner // nil = no transactions (tests with in-memory repos)
 }
 
 func NewReviewService(repo repository.ReviewRepository, scorer PronunciationScorer) *ReviewService {
 	return &ReviewService{repo: repo, scorer: scorer}
 }
 
-// AddFromAttempt queues the attempt's weak words for review (due now). Errors are logged:
-// review is a side feature and must not fail the attempt.
+// UseTransactions makes AddFromAttempt save all the words of an attempt or none.
+func (s *ReviewService) UseTransactions(tx repository.ReviewTxRunner) { s.tx = tx }
+
+// AddFromAttempt queues the attempt's weak words for review (due now), in one transaction:
+// a failure half-way saves none of them. Errors are logged: review is a side feature and
+// must not fail the attempt.
 func (s *ReviewService) AddFromAttempt(ctx context.Context, userID uuid.UUID, scores []domain.WordScore) {
-	for word, score := range WeakWords(scores) {
-		if err := s.repo.Upsert(ctx, userID, word, score); err != nil {
-			log.Printf("review: add %q: %v", word, err)
-			return
+	weak := WeakWords(scores)
+	if len(weak) == 0 {
+		return
+	}
+	// A fixed order: two attempts saved at once lock their common rows in the same order.
+	words := make([]string, 0, len(weak))
+	for w := range weak {
+		words = append(words, w)
+	}
+	sort.Strings(words)
+	add := func(r repository.ReviewRepository) error {
+		for _, word := range words {
+			if err := r.Upsert(ctx, userID, word, weak[word]); err != nil {
+				return fmt.Errorf("add %q: %w", word, err)
+			}
 		}
+		return nil
+	}
+	var err error
+	if s.tx != nil {
+		err = s.tx.InTx(ctx, add)
+	} else {
+		err = add(s.repo)
+	}
+	if err != nil {
+		log.Printf("review: %v", err)
 	}
 }
 

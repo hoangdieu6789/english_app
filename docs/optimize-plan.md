@@ -73,7 +73,7 @@ Rules for every round
 | # | Item | Status |
 |---|------|--------|
 | F1 | CODE-01/CODE-21 follow-up: Postgres service in CI so the DB tests run | done: `ci.yml` backend job has a `postgres:16-alpine` service (same image as english-db) with `pg_isready` health check, `TEST_DATABASE_URL` and `CI_REQUIRE_DB=1`; an "Apply migrations" step runs golang-migrate v4.19.1 (the Compose/k8s version, `go run` from source) before `go test`. `internal/testdb` (`URL`/`Pool`) is the one DB test setup: no URL = skip locally, but a failure with `CI_REQUIRE_DB` set, so the DB tests can never be skipped silently. actionlint clean; the CI steps run locally against a fresh database |
-| F2 | CODE-05 rest: vocab `AddCard` and review `Upsert` loops in one transaction | pending |
+| F2 | CODE-05 rest: vocab `AddCard` and review `Upsert` loops in one transaction | done: `repository.ReviewTxRunner` / `VocabTxRunner` (on `WithTx`, like `AuthTxRunner`), wired with `UseTransactions` in main (nil = in-memory unit tests). `ReviewService.AddFromAttempt` saves the weak words of an attempt in one tx (sorted, so two attempts lock shared rows in the same order; still only logged, the attempt never fails); `VocabService.AddNewWords` adds all cards of a request in one tx, same order, same errors (`add card: ...` → 500, 409/503 unchanged). `service/review_tx_db_test.go`: a failure injected on the 3rd write leaves 0 rows (the same failure without the tx leaves 2, so the test catches a missing tx); without a failure all rows are committed |
 | F3 | CODE-24 rest: `/readyz` (DB ping) for the readiness probe | pending |
 | F4 | `retry: 1` overrides the 4xx no-retry default (IELTS practice, mock test) | pending |
 
