@@ -2,8 +2,6 @@ import type { sounds as source } from "../vi/sounds";
 
 export const sounds: Record<keyof typeof source, string> = {
   "nav.sounds": "Mouth shapes",
-  "nav.short.sounds": "Sounds",
-  "nav.title.sounds": "Mouth shapes",
   "nav.sub.sounds": "How to place your lips, teeth and tongue for every English sound, the usual mistakes and how to fix them",
   "sounds.loadFailed": "Could not load the guide. Check your connection, then reload the page.",
   "sounds.search": "Find a sound or a word",
@@ -37,7 +35,7 @@ export const sounds: Record<keyof typeof source, string> = {
   "sounds.note": "Note",
   "sounds.listen": "Listen: {word}",
   "sounds.listenSlow": "Listen slowly: {word}",
-  "sounds.pairs": "Practice with sound pairs",
+  "sounds.pairs": "Practice in Sound pairs",
   "sounds.pairLink": "Practice {pair}",
   "sounds.allSounds": "All sounds",
   "sounds.legend.air": "Air",

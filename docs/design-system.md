@@ -159,8 +159,10 @@ right, 44px tall) are the one card-heading style. `.ds-sub-title` labels a group
 - Phones (< 900px): bottom tab bar, account menu in the top bar, grids become one column.
   The tab bar holds at most five pages plus "More" (`phone: false` in `NAV_ITEMS`, `lib/nav.ts`;
   `components/app-shell.tsx`): six columns keep every label readable at 320px in English and Vietnamese.
-  Tab labels (`nav.short.*`) are at most 7 letters (`SHORT_LABEL_MAX`, checked by `npm run test:nav`),
-  so they also fit at 360px with a 112.5% root font. The rest sit in the "More" list (a disclosure, phones only).
+  A tab label is the page's one name (`nav.<page>`, below); a two-word name wraps onto two lines at
+  the space, and no word is wider than a 320px tab (`TAB_WORD_MAX_PX`, measured Nunito widths in
+  `npm run test:nav`), so they also fit at 360px with a 112.5% root font. The rest sit in the "More"
+  list (a disclosure, phones only).
 - Logo and tab icon: the David Studio bolt (the same `favicon.ico`, `icon.svg`, `apple-icon.png`,
   `icon-192/512.png` as the hub and vim-practice; copy them from `david_studio/apps/hub`, never
   redraw). `BoltMark` in `components/brand.tsx` draws the same mark from `--ds-logo-*` tokens, the
@@ -211,8 +213,18 @@ Rules:
 
 ## Layout
 
-- Sidebar (wide screens): logo + slogan, the five main pages, and an account card at the bottom
-  (email on one line, band) that opens a small list (a disclosure): Settings, Sign out.
+- Sidebar (wide screens): logo + slogan, Home, then the pages in four groups by what the learner
+  does (`NAV_GROUPS` in `lib/nav.ts`): Speaking (Practice, Mock test), Pronunciation (Mouth shapes,
+  Sound pairs), Listening and vocabulary (Listen, My words, Games), Your progress (Stats, History);
+  an account card at the bottom (email on one line, band) opens a small list (a disclosure):
+  Settings, Sign out. A group is `role="group"` named by its visible label (`aria-labelledby`), not a
+  heading (the sidebar comes before the page's `h1`). 44px rows and tight group labels: the whole
+  sidebar is 763px tall, so it fits a 768px-tall window with no scroll (shorter windows scroll it).
+- **One name per page**: `nav.<page>` is the sidebar label, the page title, the phone tab, the More
+  item, and the name every link, Home card and back link uses ("Back to History" =
+  `nav.backTo` + `nav.history`). Never a second name (no separate title or short label); a tab
+  inside a page never repeats the page's name ("Due today / All words" on My words).
+  `npm run test:nav` fails on a `nav.title.*` / `nav.short.*` key or two pages with one name.
 - Active nav item: light purple background, purple icon and text, bold. No extra marker.
 - Top bar: one line, the page title on the left; streak chip and a light/dark toggle on the right
   (plus the account button on phones). The page subtitle is the first line of the content.

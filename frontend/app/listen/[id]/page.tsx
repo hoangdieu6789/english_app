@@ -38,7 +38,7 @@ export default function LessonPage() {
       <div className="fade" style={{ maxWidth: 860, display: "flex", flexDirection: "column", gap: 16 }}>
         <Link href="/listen" className="ds-back">
           <Icon name="back" />
-          <span>{t("listen.back")}</span>
+          <span>{t("nav.backTo")} {t("nav.listen")}</span>
         </Link>
         {view.loading && (
           // The shape of the lesson: header, player, transcript.

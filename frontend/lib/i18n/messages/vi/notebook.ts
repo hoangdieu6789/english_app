@@ -1,8 +1,8 @@
 // The word notebook (LISTEN-001). Key prefix: "notebook.". Placeholders: {name}.
 export const notebook = {
   "notebook.tab.due": "Ôn hôm nay",
-  "notebook.tab.all": "Sổ từ",
-  "notebook.tabs": "Ôn tập và Sổ từ",
+  "notebook.tab.all": "Tất cả từ",
+  "notebook.tabs": "Sổ từ",
   "notebook.count": "{n} mục",
   "notebook.add.label": "Thêm từ hoặc cụm từ",
   "notebook.add.placeholder": "Ví dụ: switch off, work-life balance…",
@@ -13,7 +13,7 @@ export const notebook = {
   "notebook.filter.saved": "Đã lưu",
   "notebook.filter.vocab": "Từ mới",
   "notebook.filter.pron": "Phát âm sai",
-  "notebook.search": "Tìm trong sổ",
+  "notebook.search": "Tìm trong Sổ từ",
   "notebook.empty": "Sổ từ còn trống. Lưu từ hay khi nghe bài, hoặc gõ thêm ở trên.",
   "notebook.noMatch": "Không có mục nào khớp.",
   "notebook.kind.saved": "Đã lưu",
@@ -28,7 +28,7 @@ export const notebook = {
   "notebook.listenExample": "Nghe câu mẫu",
   "notebook.noMeaning": "Chưa có nghĩa.",
   "notebook.retryLookup": "Tra lại nghĩa",
-  "notebook.remove": "Bỏ khỏi sổ",
+  "notebook.remove": "Bỏ khỏi Sổ từ",
   "notebook.confirmRemove": "Bỏ “{word}” khỏi Sổ từ?",
   "notebook.open": "Xem và luyện “{word}”",
   "notebook.close": "Thu gọn",

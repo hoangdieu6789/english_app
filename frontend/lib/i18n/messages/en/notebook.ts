@@ -1,8 +1,8 @@
-// The word notebook (LISTEN-001). Key prefix: "notebook.". Placeholders: {name}.
+// My words, the word notebook (LISTEN-001). Key prefix: "notebook.". Placeholders: {name}.
 export const notebook = {
   "notebook.tab.due": "Due today",
-  "notebook.tab.all": "Notebook",
-  "notebook.tabs": "Review and notebook",
+  "notebook.tab.all": "All words",
+  "notebook.tabs": "My words",
   "notebook.count": "{n, plural, one {# entry} other {# entries}}",
   "notebook.add.label": "Add a word or phrase",
   "notebook.add.placeholder": "For example: switch off, work-life balance…",
@@ -13,8 +13,8 @@ export const notebook = {
   "notebook.filter.saved": "Saved",
   "notebook.filter.vocab": "New words",
   "notebook.filter.pron": "Said wrongly",
-  "notebook.search": "Search the notebook",
-  "notebook.empty": "Your notebook is empty. Save good words while you listen, or type one above.",
+  "notebook.search": "Search My words",
+  "notebook.empty": "Nothing in My words yet. Save good words while you listen, or type one above.",
   "notebook.noMatch": "Nothing matches.",
   "notebook.kind.saved": "Saved",
   "notebook.kind.vocab": "New word",
@@ -28,8 +28,8 @@ export const notebook = {
   "notebook.listenExample": "Listen to the example",
   "notebook.noMeaning": "No meaning yet.",
   "notebook.retryLookup": "Look it up again",
-  "notebook.remove": "Remove from the notebook",
-  "notebook.confirmRemove": "Remove “{word}” from the notebook?",
+  "notebook.remove": "Remove from My words",
+  "notebook.confirmRemove": "Remove “{word}” from My words?",
   "notebook.open": "Open and practise “{word}”",
   "notebook.close": "Close",
   "notebook.write.title": "Write your own sentence",
@@ -50,7 +50,7 @@ export const notebook = {
   "notebook.speak.result": "Pronunciation {n}/100",
   "notebook.speak.quiet": "A bit quiet — speak a little louder.",
   "notebook.history": "Your sentences",
-  "notebook.err.load": "Could not load the notebook. Check your connection and try again.",
+  "notebook.err.load": "Could not load My words. Check your connection and try again.",
   "notebook.err.save": "Could not save this word.",
   "notebook.err.grade": "Could not grade this sentence. Try again in a few minutes.",
 };
