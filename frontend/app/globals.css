@@ -1648,13 +1648,20 @@ a:hover {
   color: var(--ds-text-muted);
   cursor: pointer;
 }
+.auth-error {
+  margin: 0;
+  min-height: calc(var(--text-sm) * 1.5);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ds-danger);
+}
 .auth-pw-toggle:hover {
   color: var(--ds-primary);
 }
 .auth-pw-toggle[aria-pressed="true"] {
   color: var(--ds-bolt);
 }
-/* The two button icons cross-fade (bolt <-> crossed bolt). */
+/* The two button icons cross-fade (eye <-> crossed eye). */
 .auth-pw-icons {
   display: grid;
 }

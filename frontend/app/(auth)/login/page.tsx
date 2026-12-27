@@ -7,7 +7,7 @@ import { authApi, authErrorMessage } from "@/lib/auth-api";
 import { useSessionStore } from "@/lib/session-store";
 import { useRedirectIfSignedIn } from "@/lib/use-redirect-if-signed-in";
 import { saveLang, useI18n } from "@/lib/i18n";
-import { AuthField, AuthLayout, AuthSwitch } from "@/components/auth-layout";
+import { AuthError, AuthField, AuthLayout, AuthSwitch } from "@/components/auth-layout";
 import { Icon } from "@/components/icon";
 
 // After a password reset the reset page sends the learner here with ?reset=1.
@@ -60,7 +60,12 @@ export default function LoginPage() {
           required
           placeholder={t("auth.field.emailPlaceholder")}
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setError(null);
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "login-error" : undefined}
         />
         <AuthField
           id="password"
@@ -74,7 +79,12 @@ export default function LoginPage() {
           autoComplete="current-password"
           required
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setError(null);
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "login-error" : undefined}
         />
 
         <label className="auth-check" title={t("auth.login.rememberHint")}>
@@ -82,11 +92,7 @@ export default function LoginPage() {
           <span>{t("auth.login.remember")}</span>
         </label>
 
-        {error && (
-          <p role="alert" style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
-            {error}
-          </p>
-        )}
+        <AuthError id="login-error" error={error} />
 
         <button type="submit" disabled={loading} className="ds-btn ds-btn-lg" style={{ width: "100%" }}>
           <span>{loading ? t("auth.login.submitting") : t("auth.login.submit")}</span>
