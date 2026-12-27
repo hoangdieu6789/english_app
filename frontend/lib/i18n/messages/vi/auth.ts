@@ -56,6 +56,8 @@ export const auth = {
   "auth.error.passwordTooLong": "Mật khẩu quá dài: tối đa {max} byte (khoảng 72 chữ không dấu, ít hơn nếu có dấu).",
   "auth.welcome.title": "Chào mừng bạn đến với Boltwise",
   "auth.welcome.intro": "Cho biết band IELTS Speaking hiện tại (ước lượng) và band bạn muốn đạt. App dùng hai số này để chọn từ mới vừa sức.",
+  "auth.welcome.unsure": "Chưa rõ band của mình? Chọn “Chưa biết”. Bạn có thể đổi cả hai số bất cứ lúc nào trong Cài đặt.",
+  "auth.welcome.save": "Lưu và bắt đầu",
   "auth.notFound.title": "Không tìm thấy trang này",
   "auth.notFound.joke": "Có lẽ trang này đã đi qua sân ga 9¾.",
   "auth.notFound.text": "Đường dẫn có thể đã sai hoặc trang đã được chuyển đi.",

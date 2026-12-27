@@ -57,6 +57,8 @@ export const auth: Record<keyof typeof source, string> = {
   "auth.error.passwordTooLong": "The password is too long: at most {max} bytes (72 plain letters, fewer with accents or emoji).",
   "auth.welcome.title": "Welcome to Boltwise",
   "auth.welcome.intro": "Tell us your current IELTS Speaking band (an estimate) and the band you want to reach. The app uses these two numbers to pick new words at your level.",
+  "auth.welcome.unsure": "Not sure of your band? Pick “Not sure”. You can change both numbers any time in Settings.",
+  "auth.welcome.save": "Save and start",
   "auth.notFound.title": "Page not found",
   "auth.notFound.joke": "This page probably left from Platform 9¾.",
   "auth.notFound.text": "The link may be wrong, or the page has moved.",
