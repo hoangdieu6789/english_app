@@ -13,7 +13,7 @@ registerHooks({
   },
 });
 
-const { reportClientError, installErrorReporting, isExtensionError, resetErrorReporting, MAX_REPORTS } = await import("../lib/error-report.ts");
+const { reportClientError, installErrorReporting, isExtensionError, resetErrorReporting, MAX_REPORTS, describe: describeError } = await import("../lib/error-report.ts");
 const { API_BASE_URL } = await import("../lib/http.ts");
 
 let beacons = [];
@@ -142,4 +142,62 @@ test("installErrorReporting reports window errors and rejections, and cleans up"
   stop();
   assert.deepEqual(Object.keys(listeners), []);
   assert.doesNotThrow(() => installErrorReporting(undefined)());
+});
+
+test("installErrorReporting is idempotent per target (HMR, StrictMode, module + effect)", () => {
+  const added = [];
+  const target = {
+    addEventListener(type, fn) { added.push([type, fn]); },
+    removeEventListener(type, fn) { const i = added.findIndex((a) => a[0] === type && a[1] === fn); if (i >= 0) added.splice(i, 1); },
+  };
+  const stop1 = installErrorReporting(target);
+  const stop2 = installErrorReporting(target);
+  assert.equal(added.length, 2, "one error + one unhandledrejection listener");
+  assert.equal(stop2, stop1);
+  // The marker is a global symbol, so another copy of the module (HMR) sees it too.
+  assert.equal(typeof target[Symbol.for("speakup.errorReporting")], "function");
+  stop1();
+  assert.equal(added.length, 0);
+  assert.equal(target[Symbol.for("speakup.errorReporting")], undefined);
+  installErrorReporting(target); // after a clean-up it installs again
+  assert.equal(added.length, 2);
+  // A frozen target still gets listeners, it just cannot be marked.
+  const frozen = Object.freeze({ addEventListener() {}, removeEventListener() {} });
+  assert.doesNotThrow(() => installErrorReporting(frozen)());
+});
+
+test("non-Error rejections get a useful message", () => {
+  const cyclic = {};
+  cyclic.self = cyclic;
+  class ApiFailure { constructor() { this.code = 42; } }
+  const cases = [
+    [new Response("x", { status: 500 }), "Response 500"],
+    [Object.create(Response.prototype), "[object Response]"], // a Response whose getters throw
+    [{ constructor: { name: "Response" }, status: 404, url: "https://api.example/api/auth/reset-password?token=SECRET" }, "Response 404 /api/auth/reset-password"],
+    [{}, "Object"],
+    [Object.create(null), "[object Object]"],
+    [cyclic, "Object"],
+    [new ApiFailure(), 'ApiFailure {"code":42}'],
+    [{ status: "bad", detail: "x" }, 'Object {"status":"bad","detail":"x"}'],
+    [{ name: "AbortError", message: "aborted" }, "AbortError: aborted"],
+    [{ message: "plain" }, "Object: plain"],
+    [[1, 2], "Array [1,2]"],
+    [42, "42"],
+    [undefined, "undefined"],
+    [null, "null"],
+    [10n, "10"],
+  ];
+  for (const [value, want] of cases) {
+    let got;
+    assert.doesNotThrow(() => (got = describeError(value).message));
+    if (want !== null) assert.equal(got, want);
+  }
+  // Through the reporter: the text reaches the beacon, never the query string.
+  reportClientError({ constructor: { name: "Response" }, status: 401, url: "/api/me?token=SECRET" }, "unhandledrejection");
+  assert.equal(beacons[0].body.message, "Response 401 /api/me");
+});
+
+test("an unknown source is sent as manual", () => {
+  reportClientError(err("s"), "bogus");
+  assert.equal(beacons[0].body.source, "manual");
 });

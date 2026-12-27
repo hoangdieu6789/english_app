@@ -9,7 +9,10 @@
 // - Errors thrown by browser extensions (chrome-extension:// etc. in the stack or file name),
 //   cross-origin "Script error." and ResizeObserver loop notices are ignored.
 // - Only the page path is sent (no query string: the reset link carries a token there).
+// - Non-Error rejections get a readable message (describe): "Response 500 /api/x", "Object".
 // - Never throws: reporting must not break the page.
+// - The listeners are installed when components/error-reporting.tsx is evaluated (before
+//   hydration), once per window.
 // connect-src of the CSP (lib/csp.ts) already allows the API origin.
 
 import { API_BASE_URL } from "@/lib/http";
@@ -19,7 +22,9 @@ const MAX_MESSAGE = 500;
 const MAX_STACK = 3000;
 const MAX_BODY_BYTES = 7 * 1024; // the backend limit is 8 KB
 
-export type ErrorSource = "error" | "unhandledrejection" | "boundary" | "manual";
+// The backend logs any other source as "other".
+const SOURCES = ["error", "unhandledrejection", "boundary", "manual"] as const;
+export type ErrorSource = (typeof SOURCES)[number];
 
 const EXTENSION_URL = /\b(?:chrome|moz|safari(?:-web)?|ms-browser|edge)-extension:\/\//i;
 const IGNORED_MESSAGES = [/^Script error\.?$/i, /ResizeObserver loop/i];
@@ -32,16 +37,71 @@ export function isExtensionError(...where: (string | undefined | null)[]): boole
   return where.some((w) => typeof w === "string" && EXTENSION_URL.test(w));
 }
 
-function describe(error: unknown): { message: string; stack: string } {
+/** The path of a URL (no query: it may hold a token); "" when it does not parse. */
+function urlPath(url: unknown): string {
+  if (typeof url !== "string" || !url) return "";
+  try {
+    return new URL(url, "http://x").pathname;
+  } catch {
+    return "";
+  }
+}
+
+/** The constructor name of an object, else its Object.prototype.toString tag ("[object X]"). */
+function typeName(value: object): string {
+  try {
+    const name = (value as { constructor?: { name?: unknown } }).constructor?.name;
+    if (typeof name === "string" && name) return name;
+  } catch {
+    // a hostile getter
+  }
+  return Object.prototype.toString.call(value);
+}
+
+/**
+ * The report text of anything thrown or rejected. Errors: "Name: message" + stack. A fetch
+ * Response (rejected by code that throws the response): "Response <status> <path>". Other
+ * objects: "<Constructor> <JSON>" ({} and unserialisable ones: just the type, e.g. "Object").
+ */
+export function describe(error: unknown): { message: string; stack: string } {
+  try {
+    return describeUnsafe(error);
+  } catch {
+    // a throwing getter (a Response-like object, a Proxy): fall back to the type tag
+    return { message: safeTag(error), stack: "" };
+  }
+}
+
+function safeTag(value: unknown): string {
+  try {
+    return Object.prototype.toString.call(value);
+  } catch {
+    return "unknown";
+  }
+}
+
+function describeUnsafe(error: unknown): { message: string; stack: string } {
   if (error instanceof Error) {
     return { message: `${error.name}: ${error.message}`, stack: typeof error.stack === "string" ? error.stack : "" };
   }
   if (typeof error === "string") return { message: error, stack: "" };
-  try {
-    return { message: JSON.stringify(error) ?? String(error), stack: "" };
-  } catch {
-    return { message: String(error), stack: "" };
+  if (error === null || typeof error !== "object") return { message: String(error), stack: "" };
+  const type = typeName(error);
+  const r = error as { status?: unknown; url?: unknown; message?: unknown; name?: unknown };
+  if ((typeof Response !== "undefined" && error instanceof Response) || (type === "Response" && typeof r.status === "number")) {
+    return { message: `Response ${String(r.status)} ${urlPath(r.url)}`.trim(), stack: "" };
   }
+  if (typeof r.message === "string" && r.message) {
+    // Error-like objects from other realms, DOMException in old browsers, { message } literals.
+    return { message: `${typeof r.name === "string" && r.name ? r.name : type}: ${r.message}`, stack: "" };
+  }
+  let json = "";
+  try {
+    json = JSON.stringify(error) ?? "";
+  } catch {
+    // cyclic or BigInt: the type alone
+  }
+  return { message: json && json !== "{}" ? `${type} ${json.slice(0, MAX_MESSAGE)}` : type, stack: "" };
 }
 
 function pagePath(): string {
@@ -75,6 +135,7 @@ function send(body: string): void {
 export function reportClientError(error: unknown, source: ErrorSource = "manual", filename?: string): boolean {
   try {
     if (sent >= MAX_REPORTS) return false;
+    if (!SOURCES.includes(source)) source = "manual";
     const { message, stack } = describe(error);
     if (!message.trim() || IGNORED_MESSAGES.some((re) => re.test(message))) return false;
     if (isExtensionError(stack, filename)) return false;
@@ -104,9 +165,21 @@ export function reportClientError(error: unknown, source: ErrorSource = "manual"
   }
 }
 
-/** Listens for uncaught errors and unhandled rejections; returns the clean-up. Safe to call twice. */
-export function installErrorReporting(target: Pick<Window, "addEventListener" | "removeEventListener"> | undefined = typeof window === "undefined" ? undefined : window): () => void {
+type ListenerTarget = Pick<Window, "addEventListener" | "removeEventListener">;
+
+// Marks a target that already has the listeners. A global symbol on the target itself (not a
+// module variable), so a module evaluated again (HMR, two chunks) does not add a second pair.
+const INSTALLED = Symbol.for("speakup.errorReporting");
+
+/**
+ * Listens for uncaught errors and unhandled rejections; returns the clean-up. Idempotent: a
+ * second call on the same target adds nothing and returns the first call's clean-up.
+ */
+export function installErrorReporting(target: ListenerTarget | undefined = typeof window === "undefined" ? undefined : window): () => void {
   if (!target) return () => {};
+  const marked = target as ListenerTarget & { [INSTALLED]?: () => void };
+  const existing = marked[INSTALLED];
+  if (existing) return existing;
   const onError = (e: Event) => {
     const ev = e as ErrorEvent;
     reportClientError(ev.error ?? ev.message, "error", ev.filename);
@@ -120,14 +193,21 @@ export function installErrorReporting(target: Pick<Window, "addEventListener" | 
   } catch {
     return () => {};
   }
-  return () => {
+  const stop = () => {
     try {
       target.removeEventListener("error", onError);
       target.removeEventListener("unhandledrejection", onRejection);
+      if (marked[INSTALLED] === stop) delete marked[INSTALLED];
     } catch {
       // ignore
     }
   };
+  try {
+    marked[INSTALLED] = stop;
+  } catch {
+    // a frozen target: still listening, just not marked
+  }
+  return stop;
 }
 
 /** Tests only: forget the sent errors and the count. */
