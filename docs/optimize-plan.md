@@ -56,5 +56,18 @@ Rules for every round
 - CODE-28 security headers / CSP.
 - UI-06 regroup navigation and use one name per page (Notebook/Words/review).
 
+## Round E: low-priority polish (David: "Continue", 27/12)
+| # | Item | Status |
+|---|------|--------|
+| E1 | UI-13 heading levels (one h1 per page, card titles as h2, welcome/not-found get h1 + main) | todo |
+| E2 | UI-14 one card padding scale; UI-16 one back-link style (`.ds-back`) | todo |
+| E3 | UI-23 eye icon for show/hide password; UI-32 login/register error without layout jump + `aria-invalid`/`aria-describedby` | todo |
+| E4 | UI-24 welcome page (h1, styled Later, clear Save); UI-26 themed inline confirm instead of `window.confirm/alert` on listening delete | todo |
+| E5 | UI-27 header title doesn't move between pages; UI-28 phone stat tiles 2 per row; UI-29 listening library shows lessons first on phones (form collapsed when lessons exist) | todo |
+| E6 | UI-18 Vietnamese titles in one language style | todo |
+| E7 | CODE-08 i18n without Echo in services; CODE-09 business rules from handlers into services; CODE-18 one route-registration style | todo |
+| E8 | CODE-16 one frontend HTTP client and error type; CODE-19 validator for all request structs | todo |
+| E9 | CODE-21 tests for auth handler cookies, JWT middleware, `lib/http.ts`; CODE-23 missing DB indexes; CODE-24 backend runtime alpine bump + HEALTHCHECK (root kept: PVC ownership) | todo |
+
 ## Later (Low, not planned yet)
-UI-13..16, UI-18, UI-20, UI-23, UI-24, UI-26..29, UI-32; CODE-08, 09, 16, 18..21, 23..25, 29, 30.
+UI-15 and UI-20 were done in round C. Still later: CODE-20 typed response DTOs, CODE-25 (SHA-pinned actions, `:latest`: David), CODE-29 shared quota state (only with more replicas), CODE-30 client error reporting.
