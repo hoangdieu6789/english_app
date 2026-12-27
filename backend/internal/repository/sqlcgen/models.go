@@ -36,6 +36,33 @@ type BillingSetting struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type Class struct {
+	ID                uuid.UUID          `json:"id"`
+	TeacherID         uuid.UUID          `json:"teacher_id"`
+	Name              string             `json:"name"`
+	JoinCode          pgtype.Text        `json:"join_code"`
+	JoinCodeExpiresAt pgtype.Timestamptz `json:"join_code_expires_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ClassJoinAttempt struct {
+	UserID      uuid.UUID          `json:"user_id"`
+	WindowStart pgtype.Timestamptz `json:"window_start"`
+	Attempts    int32              `json:"attempts"`
+}
+
+type ClassMember struct {
+	ID             int64              `json:"id"`
+	ClassID        uuid.UUID          `json:"class_id"`
+	UserID         uuid.UUID          `json:"user_id"`
+	JoinedAt       pgtype.Timestamptz `json:"joined_at"`
+	ConsentVersion string             `json:"consent_version"`
+	LeftAt         pgtype.Timestamptz `json:"left_at"`
+	LeftReason     pgtype.Text        `json:"left_reason"`
+}
+
 type DictationAttempt struct {
 	ID        uuid.UUID          `json:"id"`
 	UserID    uuid.UUID          `json:"user_id"`
