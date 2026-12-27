@@ -105,13 +105,17 @@ function Library({ source }: { source: LessonSource }) {
     qc.setQueryData<{ lessons: LessonSummary[]; canGenerate: boolean }>(queryKeys.lessonsBySource(source), (old) => (old ? { ...old, lessons: fn(old.lessons) } : old));
 
   async function remove(l: LessonSummary) {
+    // Was the focus in this card (its Delete button)? The card unmounts after the update below.
+    const focusInCard = !!document.getElementById(`lesson-${l.id}`)?.contains(document.activeElement);
     await deleteLesson(l.id); // a failure is shown in the card
     // Gone on the server: take it out of the list now, so a failing refetch can't leave the card
     // stuck on "Deleting…".
     setLessons((ls) => ls.filter((x) => x.id !== l.id));
-    setAsking(null);
+    // Only close this card's question: another card's question opened meanwhile stays open.
+    setAsking((a) => (a === l.id ? null : a));
     setStatus(t("listen.deleted", { title: l.title }));
-    gridRef.current?.focus();
+    // Move focus only if it was in the deleted card (another card's open question keeps it).
+    if (focusInCard) gridRef.current?.focus();
     void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource(source) });
   }
 

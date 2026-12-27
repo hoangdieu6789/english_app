@@ -204,7 +204,7 @@ export function AuthSwitch({ text, href, link }: { text: string; href: string; l
 }
 
 /**
- * The form's error line above the submit button. Always in the DOM with one line of room kept,
+ * The form's error line above the submit button. Always in the DOM with two lines of room kept,
  * so the button doesn't jump when an error appears and screen readers hear the new text
  * (role="alert" on an element that is already there). Fields point at it with aria-describedby.
  */

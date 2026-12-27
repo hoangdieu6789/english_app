@@ -149,7 +149,7 @@ for (const [name, theme] of THEMES) {
 
 // Source rules
 // (card padding, see cardPadding below)
-const PX_PAD = /padding(?:-inline|-block|-top|-right|-bottom|-left)?:\s*(?:"([^"]*)"|`([^`]*)`|(\d+(?:\.\d+)?)\b)/g;
+const PX_PAD = /padding(?:-inline|-block|-top|-right|-bottom|-left|Inline|Block|Top|Right|Bottom|Left)?:\s*(?:"([^"]*)"|`([^`]*)`|(\d+(?:\.\d+)?)\b)/g;
 const pxIn = (v) => /(^|[\s(,])(?!0(?:px)?\b)\d+(?:\.\d+)?px\b/.test(v);
 const cardClasses = new Set();
 function* files(dir) {
