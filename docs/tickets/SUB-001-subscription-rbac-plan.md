@@ -1,7 +1,220 @@
 # SUB-001 Subscriptions, roles (RBAC), plan limits and payments
 
 Status: plan only (branch `plan/subscription-rbac`). No code yet. Decisions needed: see
-[Questions for David](#questions-for-david).
+[Questions for David](#questions-for-david). **Business review applied 2026-12-28** (see next
+section). The build uses the [default answers](#default-answers-used-for-the-build) until David
+confirms or changes them. Text changed by the review is marked **[BR]**; replaced text is kept
+~~struck through~~.
+
+## Business review (2026-12-28)
+
+Reviewer view: growth/product for an edtech subscription business in Southeast Asia. Prices,
+provider costs and laws were checked on 2026-12-27/28 (sources [38]–[60]). Cost figures are
+**estimates** until `usage_events` gives real numbers; treat them as an order of magnitude.
+
+### Verdict in 6 lines
+
+1. **Model is right: B2C freemium first**, not paid-only and not centres first. Keep teachers
+   (P4) as a later *channel* (individual IELTS tutors), not a product line.
+2. **99,000₫/month is too cheap for an IELTS AI-scoring product** at paid-API costs. Recommend
+   **149,000₫ / 1 month, 379,000₫ / 3 months (the hero "exam sprint"), 649,000₫ / 6 months**; no
+   12-month plan at launch. Founding learners keep 99,000₫ / 249,000₫.
+3. **The value metric is the AI band report** (4 IELTS criteria, LLM-graded) and **mock tests**,
+   not raw scoring minutes. Keep cheap, habit-forming features (shadowing score, listening,
+   dictation, My words, games, mouth shapes, sound pairs) generous on Free; gate the expensive
+   LLM grading and mock tests.
+4. **Biggest hidden blocker: the current AI stack cannot be sold.** The Claude bridge uses
+   David's personal subscription (forbidden for serving other users [46][47]); Gemini free tier
+   and some OpenRouter `:free` providers train on/keep prompts [43][45] and cap volume (50
+   req/day [44]); Azure F0 is 1 concurrent call and 5 audio hours/month [38]. Paid users need
+   paid APIs → this is the real cost base and a **gate before the first paid order**.
+5. **Start charging before payOS and before the public server:** P2 + a manual VietQR page +
+   admin "grant with payment ref". payOS can then be added **polling-first** (outbound calls
+   only [58]), so the webhook/public server is not on the critical path.
+6. **No auto-renew = renewal is the business.** Track renewal rate per expiring cohort; send
+   reminders at T-7/T-3/T-1/T0/grace; tie plan length to the learner's exam date.
+
+### P1 impact (builder is on P1 now)
+
+P1 scope is **unchanged in substance**; three small **additive** items (if 000024/000025 are
+already written, put them in 000026 instead — nothing breaks either way):
+
+| # | Add | Why |
+|---|---|---|
+| P1-a | `invites.label TEXT NULL` (e.g. `founding`, `tutor:lan`, `referral`) copied to `users.signup_source TEXT NULL` on register | Cohort/channel attribution for conversion and retention later; impossible to backfill. |
+| P1-b | `users.terms_accepted_at TIMESTAMPTZ NULL`, `users.terms_version TEXT NULL`; invite sign-up page has a consent checkbox (terms + privacy + "I am 16+ or have a parent's consent") | PDPL consent record (Law 91/2025 [27]); needed before any paid order. |
+| P1-c | Admin Users list: columns `activated` (≥1 scored attempt) and `attempts 7d`, read-only from existing `pronunciation_attempts` | The 100-learner pilot needs activation/engagement visibility from day 1. |
+
+No P1 item is removed. Nobody but David gets `admin` (default Q10).
+
+### 1. Business model — who pays in Vietnam
+
+| Segment | Who pays | Willingness | Fit now |
+|---|---|---|---|
+| University students / young workers (IELTS 5.5–7.0 for graduation, scholarships, jobs) | Themselves, small amounts, bank-app QR | Medium; price-sensitive; pay in exam season | **Core — target first** |
+| High-school students (IELTS for university admission) | Parents | High for centres (6–25 M₫/course [55]), low for "an app" unless there is a report | Later: parent-readable progress report |
+| Individual IELTS tutors (gia sư) with 10–30 students | Tutor or students | Want homework + speaking practice between lessons | **P4 channel**: free Premium for the tutor, founding price for their students |
+| IELTS centres | Centre (needs VAT invoice, contract, sales visits) | High per deal, slow | **No** until HKD/company + a salesperson exist |
+
+- **Freemium beats paid-only** for a brand nobody knows yet: Vietnamese buyers are wary of small
+  unknown sellers; the free tier and an automatic trial are the trust builder. Paid-only would
+  cap the funnel at the 100 invited learners.
+- **Anchor:** the IELTS test fee is 4,664,000₫ [56]; a 1:1 online tutor costs ~260–300k₫ per
+  session locally [54] or $11–58 per 50 min on Preply [52][53]. "Less than one tutor lesson per
+  month" is the price story.
+
+### 2. Pricing (VND) — recommendation
+
+Market (VN, Dec 2026): Speak 249,000₫/month, 1.299–2.299 M₫/year [48]; Corodomo Plus
+179,000₫/month [51]; Mate&Me 79,000₫/149,000₫ per month [23]; ELSA Premium 1 year list
+2,745,000₫, promo 699–799k₫ [49]; Prep AI practice pack 1,500,000₫/year, 3-month IELTS Pro on
+App Store 599,000₫ [50]; Super Duolingo 99,000₫/month [20]; BandCheck $3.99/month [52].
+
+| Plan | Price | Per day | Notes |
+|---|---|---|---|
+| Free | 0₫ | — | Forever; limits below |
+| Premium 1 month | **149,000₫** | ~5.0k₫ | Entry, "thử 1 tháng" |
+| Premium 3 months | **379,000₫** | ~4.2k₫ | **Hero plan** ("Gói luyện thi 3 tháng", save 15%) — IELTS prep runs 2–4 months before a test date |
+| Premium 6 months | **649,000₫** | ~3.6k₫ | Save 27%; for slow learners/two attempts |
+| 12 months | not sold at launch | — | Locks a fixed price for a year while Gemini Flash list price doubles on 2027-01-01 [42]; add later at ~990,000₫ when costs are measured |
+| Founding (current invited learners, buy within 30 days of launch) | **99,000₫ / 1 month, 249,000₫ / 3 months**, price kept on renewals for 12 months | | Rewards early users; keeps the "under 100k" anchor for them only |
+
+- Endings in 9 (149k, 379k, 649k) are the local norm. Always show "≈ 4.200₫/ngày" on the 3-month
+  card.
+- **No separate student discount:** the price is already student-level and student-ID checks are
+  manual work. Use founding price, referral (+7 days for both people) and tutor codes instead.
+- **Trial vs refund: both, cheap versions.** A 7-day **reverse trial** (Premium starts
+  automatically on the first sign-up, then drops to Free; no payment data needed since there is
+  no auto-renew) gives the "aha" (first full band report and a mock test). Plus a **7-day refund
+  on the first order only**, by request, manual bank transfer back. Refunds will be rare;
+  the promise removes the "is this a scam?" doubt.
+
+### 3. Free vs Premium and unit economics
+
+**Cost assumptions** (USD→VND 26,100 [57]): Azure pronunciation assessment billed as speech to
+text, $1/audio hour [39][40], **plus** the prosody add-on, which Azure lists as an extra
+per-hour feature [38] — assume **$1.6/h total (~11.6₫/s)** until the invoice shows the real
+figure. Gemini Flash paid tier from 2027-01-01: $1.50 input / $7.50 output per 1M tokens [42].
+Azure neural TTS $15 per 1M characters [41]. The rubric prompt is ~25 KB (~6k tokens).
+
+| Unit | As built today (paid APIs) | After cost work* |
+|---|---|---|
+| Shadowing / word attempt (~6 s audio, no LLM) | ~70₫ | ~70₫ (~45₫ if prosody is off for drills) |
+| IELTS answer, full band (~30 s audio + 1 LLM grading) | ~900₫ | ~550₫ |
+| Mock test (4 P1 + P2 talk + 3 P3 + 2 follow-ups ≈ 375 s audio, ~14 LLM calls) | ~12,000₫ | ~7,000₫ |
+| AI feedback call (coach sample, improve, notebook, vocab, follow-up) | ~300₫ | ~200₫ |
+| AI listening lesson (LLM + ~1,500 TTS chars) | ~1,500₫ | ~1,500₫ |
+| TTS cache miss (~100 chars) | ~40₫ | ~40₫ |
+
+\* Cost work (P2, small): cache the static rubric prompt (Gemini implicit/explicit caching),
+thinking level low, cap output tokens, compact JSON; prosody only where the band needs it.
+
+| Persona / month | Usage | Cost (tuned) | Cost (as built) | Margin at 149k | Margin at 99k |
+|---|---|---|---|---|---|
+| Free, active (8 days) | 80 drills, 16 full reports, 20 pronunciation-only IELTS answers, 1 mock, 10 feedback, 100 TTS misses | ~34k₫ | ~46k₫ | — (CAC) | — |
+| Premium, typical (10 days) | 200 drills, 40 full reports, 2 mocks, 15 feedback, 150 TTS, 1 lesson | **~61k₫** | ~86k₫ | **~59%** (42% as built) | 38% (13%) |
+| Premium, heavy (20 days) | 400 drills, 100 full reports, 6 mocks, 40 feedback, 300 TTS, 3 lessons | ~150k₫ | ~218k₫ | ~0% (−46%) | −52% |
+
+payOS fee: 0₫ for the first 600 orders, then ~350₫/order [8] (<0.3% of 149k) — negligible.
+**Conclusion:** 99k only works with tight limits and the cost work; 149k + the cost work +
+Premium fair-use caps gives a blended gross margin around 40–60%. Heavy users are bounded by the
+daily caps below plus a per-user monthly cost alert (est. AI cost > 200k₫ → admin alert).
+
+**Paywall placement (recommended):**
+
+| Feature | Free | Premium |
+|---|---|---|
+| Shadowing with pronunciation score, word drills, sound pairs, mouth shapes | `speech_scoring` 15/day | 80/day |
+| IELTS Part 1–3 answer: Pronunciation + Fluency band (computed in code, no LLM) | inside `speech_scoring` | inside `speech_scoring` |
+| **Full 4-criteria AI band report** (LLM: FC, LR, GRA + feedback) — new metric `ielts_grading` | **2/day**; over the limit the answer still shows Pronunciation/Fluency and a locked LR/GRA card ("Mở khoá với Premium") | 25/day |
+| **Mock test** (3 parts, band report) — new metric `mock_tests` | **1/month** | 20/month, max 3/day |
+| AI feedback: sample answer, improve, notebook, vocab, live-examiner follow-ups (`ai_feedback`) | 3/day | 30/day |
+| AI listening lessons (`ai_lessons`) | 1/month | 10/month |
+| New TTS clips (`tts_clips`, cache misses; browser voice after the limit) | 30/day | 300/day |
+| Listening library, dictation, My words (SRS), games, progress, history | unlimited (no AI cost) | unlimited |
+| Own data (history, notebook, lessons) | never paywalled | — |
+
+The paywall triggers where intent is highest: after a learner sees a partial band on an IELTS
+answer, and when they try a second mock test in a month. Trial (`plans.code='trial'`, not sold)
+= Premium limits except `mock_tests` 3 in total for the 7 days.
+
+### 4. Payments
+
+- **payOS first** (as planned), **but polling-first**: create the link, then the order page and a
+  10-min job call `GET /v2/payment-requests/{id}` [58]. Outbound HTTPS only → works from the home
+  cluster; the webhook becomes an optimisation once the public server is live.
+- **Before payOS (start of revenue):** a "Chuyển khoản" page showing a VietQR Quick Link image
+  with the exact amount and a memo `SPK<6-char code>` [59] + admin grant with `amountVnd`,
+  `paymentRef`. David matches the bank notification by memo (≤100 learners: minutes per week).
+- VietQR is scannable from every bank app and from MoMo/ZaloPay, so no wallet contract is needed
+  now. VNPay/MoMo only with an HKD **and** evidence that renewals are lost for lack of auto-pay.
+- **Renewal strategy (no auto-renew):** e-mail + in-app banner at T-7, T-3, T-1, T0, grace day 3;
+  renew in the last 7 days or in grace → **+3 bonus days** (no price discount, so learners do not
+  learn to wait for deals). Ask the **target exam date** at onboarding and suggest the plan that
+  covers it ("Còn 52 ngày đến ngày thi → gói 3 tháng"). Win-back at +14 days: one free mock
+  credit. Zalo is the channel people actually read; Zalo OA/ZNS needs a verified business →
+  later. For the pilot, a Zalo group run by David.
+
+### 5. Launch sequencing (revenue view)
+
+P1 → P2 is right. Changes:
+
+1. **Charging gate (no code, before the first paid order):** paid LLM tier (Gemini paid project
+   or OpenRouter paid with ZDR routing), Azure S0, Claude bridge removed from the production
+   chain, terms/privacy/refund pages (vi/en), accountant call (Q3).
+2. **P2 = "start charging" release:** metering + entitlements + paywall dialog + reverse trial +
+   founding grant + manual VietQR page + grant with payment fields + `app_events` + admin KPI
+   overview. Charge here.
+3. **P3 payOS polling-first**, reminders e-mail, billing pages; webhook when the server is public.
+4. **P4 teachers** only after ≥1 tutor with ≥10 students asks **and** ≥20 paying learners.
+
+### 6. Risks (added to section 14)
+
+- **Free-tier farming:** e-mail verification before open sign-up; one trial per normalised
+  e-mail (lowercase, strip `+tag`, strip dots for gmail.com); disposable-domain blocklist;
+  per-IP sign-up limit (exists).
+- **Account sharing** (common in VN): Premium max 3 active sessions; admin shows session count;
+  daily caps bound the cost anyway.
+- **Refunds/chargebacks:** bank transfers have no card chargeback; the risks are wrong memo/amount
+  and bank "tra soát" requests → `mismatch` status, keep masked payer data, written refund policy.
+- **Tax/legal:** individual selling must still declare (≤1 billion ₫/year: no VAT/PIT [24]);
+  e-commerce notice for a selling website [31]; accounting records kept ≥10 years [60].
+- **Claims:** call it "band ước tính (AI)", never an official IELTS score; no band-outcome
+  guarantee; footer "IELTS is a registered trademark of its owners; SpeakUp is not affiliated".
+- **Minors and voice data:** learners may be under 18; consent checkbox with parent clause;
+  voice recordings may count as sensitive (biometric) data — ask; keep `AUDIO_RETENTION_DAYS`
+  at 90 and say so in the privacy policy; list the foreign AI processors.
+- **Cost shock:** Gemini Flash list price doubles on 2027-01-01 [42] → no 12-month plan, global
+  spend guard (section 11), per-user cost alert.
+
+### 7. Metrics and what the admin console must show
+
+| Metric | Definition | Source |
+|---|---|---|
+| Activation | % of new users with ≥1 full band report (or ≥5 scored attempts) within 72 h | attempts |
+| D1 / D7 / D30 retention | % of a sign-up week cohort with ≥1 scored attempt or lesson on day N (±0) | attempts, lessons |
+| Active days / week | median per active user | attempts |
+| Paywall hit rate | users with `quota_exceeded`/`plan_required` per week | `app_events` |
+| Funnel | paywall shown → upgrade clicked → order created → paid | `app_events`, orders |
+| Trial → paid | % of trials that pay within 14 days of trial end | subscriptions |
+| Free → paid | paying users / activated users, per cohort | subscriptions |
+| **Renewal rate** | % of blocks ending in a month that are followed by a paid block within 14 days | subscriptions |
+| Revenue, ARPPU, ARPU | cash in per month; recognised revenue spread over the block's months | orders/subscriptions |
+| AI cost per active user (Free / Premium) | Σ estimated provider cost ÷ active users | `usage_events` × price table |
+| Gross margin per plan | recognised revenue − AI cost − payOS fees | above |
+| Top 10 costly users, refunds, mismatches | — | `usage_events`, orders |
+
+Admin screens: **Overview** (the table above, last 30 days + cohorts), Users (P1-c columns +
+plan + est. cost this month), Usage & cost (P2), Orders (P2 manual / P3 payOS). New P2 table
+`app_events(user_id, name, props JSONB, created_at)` with a fixed list of names:
+`paywall_shown`, `upgrade_clicked`, `order_created`, `trial_started`, `renew_banner_clicked`.
+Provider prices live in config (`COST_AZURE_SPEECH_PER_HOUR_USD`, …) so the estimate can be
+corrected.
+
+### 8. Default answers
+
+See [Default answers used for the build](#default-answers-used-for-the-build) (after the
+questions).
 
 ## Summary
 
@@ -28,8 +241,11 @@ Main recommendations, one line each:
 | Role checks | No role in the JWT. Admin/teacher routes read the role from the DB per request. |
 | Free vs Premium | Entitlements (plan → limits table), never roles. |
 | Metering | Postgres counters per user, metric and day/month; one atomic `UPDATE … WHERE used < limit`. |
-| Payment | payOS first (individual, VietQR, free 600 tx). SePay as fallback. VNPay/MoMo only after a household business (HKD) exists and auto-renew is wanted. Stripe is not possible. |
-| Billing model | Prepaid periods with e-mail reminders, not auto-renew. |
+| Payment | payOS first (individual, VietQR, free 600 tx). SePay as fallback. VNPay/MoMo only after a household business (HKD) exists and auto-renew is wanted. Stripe is not possible. **[BR]** Manual VietQR + admin grant in P2 (revenue starts there); payOS **polling-first**, webhook when the server is public. |
+| Billing model | Prepaid periods with e-mail reminders, not auto-renew. **[BR]** Reminders T-7/T-3/T-1/T0/grace, +3 bonus days for early renewal, plan length tied to exam date. |
+| Price **[BR]** | ~~99k/249k/799k~~ → **149,000₫ / 1 m, 379,000₫ / 3 m, 649,000₫ / 6 m**; founding 99k / 249k; no 12 m at launch. |
+| Value metric **[BR]** | Full AI band reports (`ielts_grading`) and `mock_tests` are the paywall; cheap practice stays generous on Free. |
+| AI providers **[BR]** | Paid tiers only for paying users (Azure S0, paid Gemini/OpenRouter with ZDR); Claude subscription bridge never serves other users. |
 | Teachers | Later (P4). App-level ownership checks, not Postgres RLS. |
 
 ## Current state
@@ -195,6 +411,10 @@ ALTER TABLE users
     CONSTRAINT users_role_check CHECK (role IN ('owner','admin','teacher','learner')),
   ADD COLUMN disabled_at TIMESTAMPTZ NULL,
   ADD COLUMN last_seen_at TIMESTAMPTZ NULL;   -- updated on refresh, for the admin list
+-- [BR] P1-a/P1-b (additive; may go in 000026 if 000024 is already written):
+--   ADD COLUMN signup_source     TEXT NULL,          -- copied from invites.label
+--   ADD COLUMN terms_accepted_at TIMESTAMPTZ NULL,   -- consent record (PDPL)
+--   ADD COLUMN terms_version     TEXT NULL;
 
 CREATE TABLE audit_log (
   id          BIGSERIAL PRIMARY KEY,
@@ -218,6 +438,7 @@ CREATE TABLE invites (
   role        TEXT NOT NULL DEFAULT 'learner' CHECK (role IN ('admin','teacher','learner')),
   grant_plan  TEXT NULL,                  -- e.g. 'premium' (P2)
   grant_days  INT  NULL,
+  label       TEXT NULL,                  -- [BR] P1-a: cohort/channel, e.g. 'founding', 'tutor:lan'
   token_hash  TEXT NOT NULL UNIQUE,       -- SHA-256, like reset tokens
   invited_by  UUID REFERENCES users(id) ON DELETE SET NULL,
   expires_at  TIMESTAMPTZ NOT NULL,
@@ -284,6 +505,15 @@ CREATE TABLE usage_events (               -- cost analytics; trimmed after 180 d
   units       NUMERIC NOT NULL,           -- seconds of audio, characters, tokens
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- [BR] P2 additions from the business review:
+--   plans rows: 'free', 'premium', 'trial' (trial is never sold; 7-day reverse trial).
+--   plan_limits metrics add 'ielts_grading' (LLM criteria of an IELTS answer) and 'mock_tests'.
+--   subscriptions: ADD amount_vnd BIGINT NULL, payment_ref TEXT NULL; source also allows
+--     'manual_payment' (VietQR transfer matched by David before payOS exists).
+--   CREATE TABLE app_events (id BIGSERIAL PK, user_id UUID NULL REFERENCES users ON DELETE SET NULL,
+--     name TEXT NOT NULL, props JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ DEFAULT now());
+--     names: paywall_shown, upgrade_clicked, order_created, trial_started, renew_banner_clicked.
+--   users: ADD target_exam_date DATE NULL (onboarding; drives plan suggestion and reminders).
 
 -- 000027 (P3)
 CREATE TABLE payment_orders (
@@ -441,13 +671,34 @@ WHERE user_id = $1 AND metric = $2 AND period_start = $3 AND used > 0;
 
 **Proposed limits (David decides; tune with `usage_events`):**
 
-| Metric | Free | Premium |
+~~Original proposal (superseded by the business review):~~
+
+| Metric | ~~Free~~ | ~~Premium~~ |
 |---|---|---|
-| `speech_scoring` | 10 / day | 150 / day (fair use) |
-| `ai_feedback` | 5 / day | 60 / day |
-| `ai_lessons` | 2 / month | 30 / month |
-| `tts_clips` | 100 / day | 500 / day |
-| Full mock test (IELTS 3 parts) | 1 / week | unlimited (fair use) |
+| `speech_scoring` | ~~10 / day~~ | ~~150 / day (fair use)~~ |
+| `ai_feedback` | ~~5 / day~~ | ~~60 / day~~ |
+| `ai_lessons` | ~~2 / month~~ | ~~30 / month~~ |
+| `tts_clips` | ~~100 / day~~ | ~~500 / day~~ |
+| Full mock test (IELTS 3 parts) | ~~1 / week~~ | ~~unlimited (fair use)~~ |
+
+**[BR] Limits used for the build** (cost per unit and margins: business review §3):
+
+| Metric | Free | Trial (7 days) | Premium (fair use) |
+|---|---|---|---|
+| `speech_scoring` (Azure; drills and IELTS answers) | 15 / day | 80 / day | 80 / day |
+| `ielts_grading` (new: LLM criteria of an IELTS answer) | 2 / day | 25 / day | 25 / day |
+| `mock_tests` (new: reserved when a mock test starts) | 1 / month | 3 in total | 20 / month, 3 / day |
+| `ai_feedback` (incl. live-examiner follow-ups) | 3 / day | 30 / day | 30 / day |
+| `ai_lessons` | 1 / month | 2 in total | 10 / month |
+| `tts_clips` (cache misses) | 30 / day | 300 / day | 300 / day |
+
+- Over `ielts_grading` the attempt is still saved and shows the Pronunciation/Fluency band; the
+  LLM criteria go to `not_assessed` with reason `plan_limit` (the existing partial-result path)
+  and the UI shows a locked card + upgrade CTA, not an error.
+- `mock_tests` needs a small start call (`POST /api/ielts/mock-tests` → id) so the unit is
+  reserved once per test, not per answer.
+- Per-user alert: estimated AI cost this month > 200,000₫ → admin notification (no auto-block).
+- Prompt cost work in P2: cache the static rubric prompt, low thinking, capped output tokens.
 
 ## 5. Pricing (market reference)
 
@@ -457,10 +708,22 @@ WHERE user_id = $1 AND metric = $2 AND period_start = $3 AND used > 0;
 | ELSA Premium 1 year (VN) | 2,745,000₫ list, 1,749,000₫ promo | [21] |
 | Speak (US) | $17.99/month, $83.99/year, 7-day trial | [22] |
 | Mate&Me (VN, AI IELTS) | Free 12 AI uses/month; 79,000₫ and 149,000₫/month; 7-day refund | [23] |
+| **[BR]** Speak (VN App Store) | 249,000₫/month; 1,299,000–2,299,000₫/year | [48] |
+| **[BR]** ELSA Premium 1 year / 3 months (VN, promo) | 699,000–799,000₫ / 668,000₫ | [49] |
+| **[BR]** Prep (VN, IELTS courses + AI rooms) | AI practice pack 1,500,000₫/year; IELTS Pro 3 months 599,000₫ (App Store) | [50] |
+| **[BR]** Corodomo Plus | 179,000₫/month | [51] |
+| **[BR]** 1:1 tutor | ~260,000–300,000₫/session (local online); Preply IELTS avg $17/h, $11–58 per 50 min | [52][53][54] |
+| **[BR]** IELTS centre course / test fee | 6–25 M₫ per course; test 4,664,000₫ | [55][56] |
 
-**Proposal:** Free forever + Premium **99,000₫/month, 249,000₫/3 months, 799,000₫/year**
+~~**Proposal:** Free forever + Premium **99,000₫/month, 249,000₫/3 months, 799,000₫/year**
 (≈33% off monthly). 7-day trial for new accounts *or* 7-day refund (pick one, question 5).
-Founding learners: 3 months Premium free (question 6).
+Founding learners: 3 months Premium free (question 6).~~
+
+**[BR] Proposal:** Free forever + Premium **149,000₫ / 1 month, 379,000₫ / 3 months (hero),
+649,000₫ / 6 months**; no 12-month plan at launch. 7-day **reverse trial** for new accounts
+**and** 7-day refund on the first order. Founding learners: **30 days Premium free** at P2 launch
+and a founding price (99,000₫ / 1 month, 249,000₫ / 3 months, kept on renewals for 12 months) if
+they buy within those 30 days. Reasoning and margins: business review §2–§3.
 
 ## 6. Payments in Vietnam
 
@@ -487,6 +750,19 @@ plan; fine for a later USD yearly plan.
 **Recommendation:** payOS, prepaid periods, no auto-renew. E-mail reminders 7 and 1 days
 before the end; a "Renew" button. Keep the provider behind a small Go interface
 (`CreateCheckout`, `VerifyWebhook`, `GetOrder`) so SePay or VNPay can be added.
+
+**[BR] Changes:**
+
+- **Manual first (P2):** a "Chuyển khoản" page with a VietQR Quick Link image (bank, account,
+  exact amount, memo `SPK<code>`) [59]; David matches the transfer and uses admin grant with
+  `amountVnd` + `paymentRef` (source `manual_payment`, audited). This is the first revenue.
+- **payOS polling-first (P3):** `GetOrder` (`GET /v2/payment-requests/{id}` [58]) is the primary
+  path — the checkout page polls our API, which asks payOS while the order is pending; the
+  10-min reconcile job covers closed tabs. Outbound only, so the home cluster works. The webhook
+  is added when the public server is live and only makes it faster.
+- **Reminders:** ~~7 and 1 days before the end~~ → T-7, T-3, T-1, T0 and grace day 3 (e-mail +
+  in-app banner); renewing in the last 7 days or in grace adds 3 bonus days; win-back mail at +14
+  days with one free mock-test credit; suggested plan length from `target_exam_date`.
 
 ### Webhook flow
 
@@ -523,7 +799,8 @@ before the end; a "Renew" button. Keep the provider behind a small Go interface
 
 **Infra dependency:** webhooks must reach the API over public HTTPS. The home k3s cluster is not
 public and the Oracle server is on hold → P3 needs the public server (or a tunnel such as
-Cloudflare Tunnel for `/api/billing/webhooks/*` only).
+Cloudflare Tunnel for `/api/billing/webhooks/*` only). **[BR]** ~~P3 needs the public server~~ —
+with polling-first payOS (above) P3 needs only outbound HTTPS; the webhook waits for the server.
 
 ## 7. Legal and tax (high level — ask an accountant)
 
@@ -548,18 +825,30 @@ Cloudflare Tunnel for `/api/billing/webhooks/*` only).
   - Consent checkbox at sign-up (data) and at checkout (terms).
   - Account deletion: delete or anonymise learning data; keep orders as accounting records
     (`user_id` kept, e-mail removed) for the period the accountant says.
+  - **[BR]** Default retention for orders: 10 years (accounting documents used for bookkeeping,
+    Decree 174/2016 art. 13 [60]); audio recordings 90 days (`AUDIO_RETENTION_DAYS=90`).
+  - **[BR]** AI processors for paying users must be on paid/no-training terms: Gemini free quota
+    is used to improve Google products and may be read by human reviewers [43]; some OpenRouter
+    `:free` providers keep or train on prompts [45]; the Claude subscription bridge may not serve
+    other users [46][47]. Production chain for paid launch: Azure S0 + paid Gemini (or OpenRouter
+    paid with ZDR) only.
+  - **[BR]** Age: consent text "I am 16 or older, or my parent/guardian agrees"; ask the lawyer
+    about children's data and whether voice counts as sensitive data under Law 91/2025.
+  - **[BR]** Marketing: "AI band estimate", never "IELTS score"; no band-outcome promise;
+    trademark notice in the footer.
 
 ## 8. Admin console (frontend `/admin`, hidden unless role ≥ admin)
 
 | Screen | Content | Phase |
 |---|---|---|
-| Users | Search by e-mail; columns role, plan, ends, AI used today, last seen, created. | P1 (plan cols P2) |
+| **[BR]** Overview | Sign-ups, activation, D1/D7/D30 cohorts, WAU, paywall hits, funnel, trial→paid, renewal rate, revenue, AI cost per active user, gross margin (business review §7). | P2 (cohort/activation part from attempts can come in P1 if cheap) |
+| Users | Search by e-mail; columns role, plan, ends, AI used today, last seen, created. **[BR]** + `activated`, `attempts 7d`, `signup_source` (P1); est. AI cost this month (P2). | P1 (plan cols P2) |
 | User detail | Profile; role (owner only); disable/enable; revoke sessions; grant Premium N days; reset a counter; recent attempts count; audit of this user. | P1/P2 |
 | Invites | Create (e-mail, role, optional Premium days), copy link, revoke, used/expired. | P1 |
 | Audit log | Filter by actor, target, action, date. | P1 |
 | Plans & limits | Table plan × metric; prices per period; save with reason. | P2 |
 | Usage & cost | Per metric per day (chart), top 10 users, provider units → estimated cost. | P2 |
-| Orders | List, filters (pending/paid/mismatch), detail with webhook events, mark paid, refund. | P3 |
+| Orders | List, filters (pending/paid/mismatch), detail with webhook events, mark paid, refund. | P3 (**[BR]** manual-payment grants listed from P2) |
 | Reconciliation | Daily report, download CSV. | P3 |
 
 Use the existing design system (`docs/design-system.md`) and i18n messages; no new library.
@@ -644,8 +933,18 @@ Use the existing design system (`docs/design-system.md`) and i18n messages; no n
 | **P3** Payments (payOS) | 000027; provider interface; orders, webhook, reconcile job, reminders e-mail; plans/billing/checkout pages; admin orders; terms + privacy pages | L: ~10–12 days + business/legal setup | Signature tests with payOS sample data; replay; amount mismatch; lost webhook → reconcile; expiry; renewal stacking; payOS sandbox end-to-end on the public server; manual mark-paid audit. |
 | **P4** Orgs/classes | 000028; classes, join codes, teacher views, org seats | L: ~10–14 days | IDOR suite; leave class; seat grant/revoke; teacher sees only aggregates. |
 
-Order: P1 → P2 can ship to the home cluster now. P3 waits for the public server and David's
-business decision. P4 waits for a real teacher.
+~~Order: P1 → P2 can ship to the home cluster now. P3 waits for the public server and David's
+business decision. P4 waits for a real teacher.~~
+
+**[BR] Order and scope changes:**
+
+| Step | Change |
+|---|---|
+| P1 | Unchanged + additive P1-a (`invites.label` → `users.signup_source`), P1-b (consent fields + checkbox), P1-c (admin `activated`, `attempts 7d` columns). |
+| Charging gate (no code) | Azure S0; paid LLM tier (paid Gemini project or OpenRouter paid + ZDR); Claude bridge out of the production chain; terms/privacy/refund pages vi/en; accountant call (Q3). |
+| P2 = first revenue | + `ielts_grading` and `mock_tests` metrics (partial result over the limit); `trial` plan + 7-day reverse trial; founding grant (30 days) + founding prices; manual VietQR page + grant with `amountVnd`/`paymentRef`; `app_events`; admin Overview KPIs; per-user cost alert; prompt cost work. Size: +3–4 days. |
+| P3 | payOS **polling-first** (no public server needed), webhook later; reminder e-mails T-7/T-3/T-1/T0/grace; early-renew bonus; billing pages. |
+| P4 | Only after ≥1 tutor with ≥10 students asks **and** ≥20 paying learners. |
 
 ## 14. Risks
 
@@ -659,6 +958,14 @@ business decision. P4 waits for a real teacher.
 | Tax/legal misstep | Accountant check before taking money (questions 3–4). |
 | Role change not applied | Live DB check on admin routes; revoke sessions on demote. |
 | Scope creep (teachers, coupons) | Phases; P4 only with a real teacher. |
+| **[BR]** Selling on the free AI stack (Claude subscription bridge, Gemini free tier, OpenRouter `:free`, Azure F0) | Charging gate: paid tiers only; ToS [46][47], data use [43][45], volume caps [38][44]. |
+| **[BR]** Price below AI cost for heavy users | 149k+ pricing, Premium daily caps, per-user cost alert, prompt cost work. |
+| **[BR]** Gemini Flash list price doubles 2027-01-01 [42] | No 12-month plan at launch; prices in `plan_prices` can change for new orders only. |
+| **[BR]** Churn at period end (no auto-renew) | Reminder ladder, early-renew bonus, exam-date-based plan suggestion; track renewal rate. |
+| **[BR]** Trial farming / multi-accounts | One trial per normalised e-mail (lowercase, strip `+tag`, gmail dots); e-mail verification; disposable-domain blocklist. |
+| **[BR]** Premium account sharing | Max 3 active sessions on Premium; session count in admin; daily caps. |
+| **[BR]** Misleading score claims / trademark | "AI band estimate", no outcome guarantee, trademark notice. |
+| **[BR]** Minors' and voice data | Consent with parent clause; 90-day audio retention; ask lawyer (Law 91/2025). |
 
 ## 15. Costs
 
@@ -667,7 +974,12 @@ business decision. P4 waits for a real teacher.
 - SePay (if used): free 50 transactions/month.[11]
 - Paddle (only if foreign cards): 5% + 50¢ per checkout.[3]
 - Infra: the public server (planned); DB growth is small (counters ~ users × metrics × days).
-- AI: unknown per learner today — P2 measures it. The plan limits are the cost control.
+- AI: ~~unknown per learner today — P2 measures it. The plan limits are the cost control.~~
+  **[BR]** estimated (business review §3, paid APIs, after prompt cost work): active Free learner
+  ~34k₫/month, typical Premium ~61k₫/month, heavy Premium ~150k₫/month (capped). P2's
+  `usage_events` replaces these estimates with real numbers after 2–4 weeks.
+- **[BR]** Provider minimums for a paid launch: Azure S0 (pay-as-you-go), Gemini paid project or
+  OpenRouter credits; set budget alerts in each console.
 - Dev time: ~5–7 weeks for all four phases (P1+P2 ≈ 3 weeks).
 
 ## Questions for David
@@ -690,6 +1002,29 @@ business decision. P4 waits for a real teacher.
 11. **Public server:** when can the Oracle server go live? P3 needs a public webhook URL.
 12. **Sign-up:** open sign-up (with e-mail verification) or stay invite-only after payments?
 13. **Data:** OK to keep orders after account deletion for accounting (e-mail removed)?
+
+**[BR]** Each question has a safe default below; the build uses it until David answers.
+
+## Default answers used for the build
+
+Set by the business review on 2026-12-28. David confirms or changes them; every value lives in
+data (`plans`, `plan_prices`, `plan_limits`) or config, so a change is not a code change.
+
+| # | Question | Default used for the build | Why it is safe |
+|---|---|---|---|
+| 1 | Price | Premium **149,000₫ / 1 month, 379,000₫ / 3 months, 649,000₫ / 6 months**; no 12-month plan. Founding learners: 99,000₫ / 249,000₫ if bought within 30 days of launch, kept on renewals for 12 months. | Positive margin for typical users at paid-API cost; prices are rows in `plan_prices`. |
+| 2 | Provider | **Manual VietQR + admin grant first (P2)**, then **payOS only**, polling-first (P3). No foreign cards, no Paddle/Polar. | No contract, no business licence, no public server needed. |
+| 3 | Business form | Sell as an **individual** during the invite-only pilot; **accountant call before the first paid order**; register an HKD before open sign-up or when revenue passes ~300 M₫/year (well before the 1 billion ₫ threshold [24]). Do the e-commerce notice before open sign-up. | Legal steps do not block code; money is not taken before the accountant check. |
+| 4 | Bank account | A **separate account in David's name used only for SpeakUp**, at a bank that payOS supports with extra free transactions (MSB or KienlongBank [8]); configured by env. | Clean bookkeeping; easy switch to an HKD account later. |
+| 5 | Trial or refund | **Both:** 7-day reverse trial on first sign-up (plan `trial`, mock tests 3 in total) **and** 7-day refund on the first order, by request (manual transfer, owner action, audited). | Trial costs ~20–40k₫ per active trial user (bounded by trial caps); refunds rare; builds trust. |
+| 6 | Founding learners | **30 days Premium free** for every current learner at P2 launch (`source='grant'`, invite label `founding`) + founding prices. | Gives a conversion signal after 30 days instead of 90; AI cost bounded (~61k₫ per active user). |
+| 7 | Premium-only features | **None are fully hidden**; Premium = higher limits. Gated by limits: full AI band report (`ielts_grading`), mock tests, AI feedback/follow-ups, AI lessons. Own data/history never paywalled. | Simple to explain; learners see the value before the wall. |
+| 8 | Free limits | `speech_scoring` 15/day, `ielts_grading` 2/day, `mock_tests` 1/month, `ai_feedback` 3/day, `ai_lessons` 1/month, `tts_clips` 30/day. Premium: 80, 25, 20/month (3/day), 30, 10/month, 300. | Free active learner ~34k₫/month; heavy Premium capped ~150k₫. |
+| 9 | Teachers | **Deferred (P4).** Only users the owner marks `teacher` can create classes; teachers see aggregates, **not recordings**. First teachers: 1–2 tutors David knows, free Premium. | No new scope before revenue is proven. |
+| 10 | Admins | **Only David (owner).** No other `admin`. | Smallest attack surface. |
+| 11 | Public server | **Not a blocker:** manual VietQR in P2; payOS polling-first in P3; webhook when the server is live. | Revenue does not wait on infra. |
+| 12 | Sign-up | **Invite-only** (allowlist + invites, incl. learner referral invites later) until e-mail verification ships **and** ~30 paying learners show the economics; then open sign-up. | Free-tier farming impossible while invite-only. |
+| 13 | Data | **Yes:** keep orders 10 years (Decree 174/2016 [60]) with e-mail removed and user pseudonymised; delete learning data and audio on account deletion; audio retention 90 days. | Meets accounting and data-protection duties. |
 
 ## Sources
 
@@ -730,6 +1065,32 @@ business decision. P4 waits for a real teacher.
 - [35] https://www.lochana.co/blog/jwt-permission-changes — JWT permission changes (2026-11-14)
 - [36] https://www.postgresql.org/docs/current/ddl-rowsecurity.html — PostgreSQL row security policies
 - [37] https://cname.dev.to/deloar_dev/per-plan-usage-limits-in-a-saas-enforced-on-the-server-without-race-conditions-13og — Per-plan usage limits with atomic counters
+
+Added by the business review (read 2026-12-28):
+
+- [38] https://azure.microsoft.com/en-us/pricing/details/speech/ — Azure Speech pricing (F0 5 h/month, prosody add-on, TTS)
+- [39] https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-pronunciation-assessment — Pronunciation assessment billed as speech to text
+- [40] https://learn.microsoft.com/en-us/answers/questions/5608069/pricing-and-usage-of-pronunciation-assessment-feat — Pronunciation assessment cost per hour (Q&A)
+- [41] https://ttsnavi.com/blog/azure-tts-pricing-explained-2026/ — Azure neural TTS $15 per 1M characters (2026-12-22)
+- [42] https://ai.google.dev/gemini-api/docs/pricing — Gemini API pricing (Flash price change 2027-01-01)
+- [43] https://ai.google.dev/gemini-api/terms — Gemini API terms: unpaid services data use, human review
+- [44] https://openrouter.ai/pricing — OpenRouter free plan: 50 requests/day
+- [45] https://openrouter.ai/docs/guides/privacy/provider-logging — OpenRouter provider logging/training policies
+- [46] https://www.anthropic.com/legal/consumer-terms — Anthropic Consumer Terms (no automated access, no sharing the account)
+- [47] https://www.theregister.com/software/2026/02/20/anthropic-clarifies-ban-on-third-party-tool-access-to-claude/5014546 — Subscription OAuth not allowed in other products
+- [48] https://yofluent.com/vi/app-hoc-tieng-anh — VN App Store prices incl. Speak (2026-12-21)
+- [49] https://vn.elsaspeak.com/bao-gia-hoc-phi-elsa-speak/ — ELSA VN prices 2026
+- [50] https://app-duo.com/en/apps/prep — Prep pricing (VN)
+- [51] https://app-duo.com/en/collections/ielts-self-study — Corodomo Plus 179,000₫/month, ELSA promo
+- [52] https://bandcheck.app/vi/luyen-ielts-speaking-ai-gia-re/ — Cheap IELTS speaking AI options, Preply rates (2026-11-18)
+- [53] https://preply.com/en/online/tutors-ielts — Preply IELTS tutors, average $17/h
+- [54] https://langmaster.edu.vn/hoc-ielts-o-dau-re-va-tot-ha-noi — Local online 1:1 IELTS 260–300k₫/session
+- [55] https://www.thegioididong.com/hoi-dap/hoc-phi-ielts-bao-nhieu-1604873 — IELTS centre fees 2026
+- [56] https://ielts.org/test-centres/idp-ielts-vietnam-washington-english-center-bach-mai — IELTS test fee 4,664,000₫
+- [57] https://baovanhoa.vn/ti-gia-usd-hom-nay-27-12-2026-dong-usd-khep-lai-tuan-giam-gia.html — USD/VND 26,100 (Vietcombank sell, 2026-12-27)
+- [58] https://payos.vn/docs/api/ — payOS API: get payment link info (`GET /v2/payment-requests/{id}`)
+- [59] https://github.com/vietqr/vietqr-node/blob/HEAD/README.en.md — VietQR Quick Link (amount, memo)
+- [60] https://luatvietnam.vn/ke-toan/nghi-dinh-174-2016-nd-cp-chinh-phu-111573-d1.html — Decree 174/2016: accounting records ≥10 years
 
 Sources were read between 2026-12-27 and 2026-12-28. Prices and laws change; check again before
 launch.
