@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { ChunkedText } from "@/components/chunked-text";
 import { useI18n } from "@/lib/i18n";
 import { saveToNotebook } from "@/lib/listening-api";
@@ -32,8 +33,8 @@ function SavePhrase({ phrase, context }: { phrase: string; context: string }) {
     try {
       await saveToNotebook(phrase, context);
       setState("saved");
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
-      void qc.invalidateQueries({ queryKey: ["review"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
+      void qc.invalidateQueries({ queryKey: queryKeys.review() });
     } catch {
       setState("failed");
     }

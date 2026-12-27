@@ -1,4 +1,5 @@
 import { apiFetch, errorFrom } from "./http";
+import { queryKeys } from "./query-keys";
 import { getLang, translate, type MessageKey } from "@/lib/i18n";
 import { createClipSlot, type ClipTurn, type Pausable } from "./clip-slot";
 import { interruptSpeech } from "./chunk-player";
@@ -48,7 +49,7 @@ export type Lesson = LessonSummary & {
 const t = (key: MessageKey) => translate(getLang(), key);
 
 export const lessonsQuery = (source: LessonSource) => ({
-  queryKey: ["lessons", source],
+  queryKey: queryKeys.lessonsBySource(source),
   queryFn: async (): Promise<{ lessons: LessonSummary[]; canGenerate: boolean }> => {
     const res = await apiFetch(`/lessons?source=${source}`);
     if (!res.ok) throw await errorFrom(res, t("listen.err.load"));
@@ -325,7 +326,7 @@ export type NotebookSentence = {
 export type SpeakResult = { sentence: NotebookSentence; score: number; accuracy: number; fluency: number; words: WordScore[] | null; heard: string };
 
 export const notebookQuery = {
-  queryKey: ["notebook"],
+  queryKey: queryKeys.notebook(),
   queryFn: async (): Promise<{ cards: NotebookCard[]; passScore: number }> => {
     const res = await apiFetch("/notebook");
     if (!res.ok) throw await errorFrom(res, t("notebook.err.load"));
@@ -344,7 +345,7 @@ export async function saveToNotebook(text: string, context = "", lessonId: strin
 }
 
 export const sentencesQuery = (cardId: string) => ({
-  queryKey: ["notebook", cardId, "sentences"],
+  queryKey: queryKeys.notebookSentences(cardId),
   queryFn: async (): Promise<{ sentences: NotebookSentence[] }> => {
     const res = await apiFetch(`/notebook/${encodeURIComponent(cardId)}/sentences`);
     if (!res.ok) throw await errorFrom(res, t("notebook.err.load"));

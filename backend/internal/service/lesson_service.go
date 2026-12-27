@@ -21,6 +21,7 @@ import (
 
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/repository"
+	"englishapp/backend/internal/safego"
 )
 
 // Listening lessons (LISTEN-001): AI lessons (the LLM writes the script, Azure TTS reads each
@@ -186,7 +187,7 @@ func (s *LessonService) start(pending *domain.Lesson, userID uuid.UUID) {
 	l := new(domain.Lesson)
 	*l = *pending
 	s.wg.Add(1)
-	go func() {
+	safego.Go(nil, "lesson "+l.ID.String(), func() {
 		defer s.wg.Done()
 		defer s.inflight.Delete(userID)
 		ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
@@ -200,7 +201,7 @@ func (s *LessonService) start(pending *domain.Lesson, userID uuid.UUID) {
 		if err := s.repo.Finish(context.Background(), l); err != nil {
 			log.Printf("lesson %s: save: %v", l.ID, err)
 		}
-	}()
+	})
 }
 
 // ResumePending finishes AI lessons left pending by a restart.

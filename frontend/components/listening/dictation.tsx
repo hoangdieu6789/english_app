@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
 import { compare, hint, type DictationResult } from "@/lib/dictation";
@@ -76,7 +77,7 @@ export function Dictation({ lesson, audio }: { lesson: Lesson; audio: LessonAudi
       const avg = Math.round(all.reduce((a, d) => a + d.result.accuracy, 0) / all.length);
       const last = all[all.length - 1];
       void saveDictation(lesson.id, { segment: last.segment, typed: last.typed, accuracy: last.result.accuracy, done: true, runAccuracy: avg, lines: all.length })
-        .then(() => qc.invalidateQueries({ queryKey: ["lessons"] }))
+        .then(() => qc.invalidateQueries({ queryKey: queryKeys.lessons() }))
         .catch(() => undefined);
     }
   }
@@ -111,7 +112,7 @@ export function Dictation({ lesson, audio }: { lesson: Lesson; audio: LessonAudi
     setSaved((s) => ({ ...s, [word]: true }));
     try {
       await saveToNotebook(word, context, lesson.id);
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
     } catch {
       setSaved((s) => ({ ...s, [word]: false }));
     }

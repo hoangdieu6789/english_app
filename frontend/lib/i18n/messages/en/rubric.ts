@@ -1,7 +1,7 @@
 import type { rubric as source } from "../vi/rubric";
 
 export const rubric: Record<keyof typeof source, string> = {
-  "rubric.title": "Rubric scoring",
+  "rubric.title": "IELTS criteria scoring",
   "rubric.criterion.fluency_coherence": "Fluency & coherence",
   "rubric.criterion.lexical_resource": "Vocabulary",
   "rubric.criterion.grammatical_range_accuracy": "Grammar",
@@ -28,10 +28,10 @@ export const rubric: Record<keyof typeof source, string> = {
   "rubric.bandPronunciation": "pronunciation band",
   "rubric.bandProvisional": "provisional, missing {missing}",
   "rubric.bandOverall": "overall band",
-  "rubric.graderNote": "Pronunciation is always scored by code from Azure data",
+  "rubric.graderNote": "Pronunciation is always scored from the speech analysis, not by AI",
   "rubric.graderPending": "AI is grading fluency, vocabulary, grammar... {secs}s",
-  "rubric.gradedBy": "Fluency, vocabulary, grammar graded by {grader}",
-  "rubric.gradedByCode": "Scored by code from Azure data (no AI)",
+  "rubric.gradedBy": "Fluency, vocabulary and grammar graded by AI",
+  "rubric.gradedByCode": "Scored from the speech analysis (no AI)",
   "rubric.notGraded": "AI could not grade this answer",
   "rubric.pendingOverall": "Grading overall band...",
   "rubric.cefrTitle": "Estimate, not calibrated",
@@ -55,7 +55,7 @@ export const rubric: Record<keyof typeof source, string> = {
   "rubric.fluency.rateHint": "Natural IELTS speaking is about 110–160 words per minute. Too slow sounds hesitant; too fast and sounds get lost.",
   "rubric.fluency.fillers": "Filler words (um, uh): {count}",
   "rubric.fluency.fillersHint": "How often you said “um”, “uh” or “er”. A few are fine; too many sound like you are stuck. Try “Well,” or “Let me think,” instead.",
-  "rubric.fluency.fillersNotMeasured": "Filler words not counted: the transcript (Whisper) leaves out “um” and “uh”.",
+  "rubric.fluency.fillersNotMeasured": "Filler words not counted: the transcript leaves out “um” and “uh”.",
   "rubric.fluency.longPauses": "Long pauses (over 1.5 s): {count}",
   "rubric.fluency.longPausesHint": "Silences of more than 1.5 seconds between two words. Many long pauses lower the Fluency score.",
   "rubric.fluency.midPauses": "Pauses inside a sentence: {count}",

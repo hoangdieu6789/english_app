@@ -8,8 +8,11 @@ import { phonemeToIpa } from "@/lib/phonemes";
 import { progressQuery, type ProgressSummary } from "@/lib/progress-api";
 import { chartRange, localToday } from "@/lib/progress-range";
 import { scoreColor } from "@/lib/score-color";
+import { bandColor, formatHalfBand } from "@/lib/band";
 import { IconTile, type IconName, type IconTone } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
+import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 
 // All numbers come from the learner's own attempts (GET /api/progress/summary).
 
@@ -19,16 +22,6 @@ const CRITERIA: { id: string; label: MessageKey }[] = [
   { id: "grammatical_range_accuracy", label: "progress.criteria.grammatical_range_accuracy" },
   { id: "pronunciation", label: "progress.criteria.pronunciation" },
 ];
-
-function bandColor(band: number): string {
-  if (band >= 7) return "var(--ds-success)";
-  if (band >= 5) return "var(--ds-warning)";
-  return "var(--ds-danger)";
-}
-
-function formatBand(b: number): string {
-  return (Math.round(b * 2) / 2).toFixed(1);
-}
 
 function Card({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
@@ -64,7 +57,7 @@ function StatCards({ p }: { p: ProgressSummary }) {
       icon: "streak" as IconName,
       tone: "warning" as IconTone,
       value: String(p.streak),
-      unit: t("progress.stat.days"),
+      unit: t("progress.stat.days", { n: p.streak }),
       note: t("progress.stat.activeDays", { n: p.activeDays }),
     },
     {
@@ -89,7 +82,7 @@ function StatCards({ p }: { p: ProgressSummary }) {
       label: t("progress.stat.band30"),
       icon: "band" as IconName,
       tone: "success" as IconTone,
-      value: p.last30Days.banded ? formatBand(p.last30Days.band) : "—",
+      value: p.last30Days.banded ? formatHalfBand(p.last30Days.band) : "—",
       unit: "",
       note: p.last30Days.banded ? t("progress.stat.bandedCount", { n: p.last30Days.banded }) : t("progress.stat.noBanded"),
     },
@@ -114,14 +107,16 @@ function StatCards({ p }: { p: ProgressSummary }) {
 
 export default function ProgressPage() {
   const { t, locale } = useI18n();
-  const { data: p, isError, error } = useQuery(progressQuery);
+  const progress = useQuery(progressQuery);
+  const p = progress.data;
+  const view = queryView(progress);
 
   if (!p) {
     return (
       <AppShell>
-        {isError ? (
-          <div role="alert" style={{ maxWidth: 1120, margin: "0 auto", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
-            {t("progress.loadFailed", { error: error.message })}
+        {view.failed ? (
+          <div className="ds-card" style={{ maxWidth: 1120, margin: "0 auto" }}>
+            <ErrorState message={t("progress.loadFailed")} onRetry={() => void progress.refetch()} retrying={view.retrying} />
           </div>
         ) : (
           <Loading label={t("progress.loading")} style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
@@ -206,7 +201,7 @@ export default function ProgressPage() {
                     value={s.band}
                     max={9}
                     color={bandColor(s.band)}
-                    right={t("progress.criteria.samples", { band: formatBand(s.band), n: s.samples })}
+                    right={t("progress.criteria.samples", { band: formatHalfBand(s.band), n: s.samples })}
                   />
                 ) : (
                   <Bar key={c.id} label={t(c.label)} value={0} max={9} color="var(--ds-border-strong)" right={t("progress.criteria.none")} />
@@ -252,8 +247,8 @@ export default function ProgressPage() {
                     <tr key={row.taskType} style={{ borderTop: "1px solid var(--ds-border-subtle)" }}>
                       <td style={{ padding: "8px 0", fontWeight: 600 }}>{taskLabel(row.taskType)}</td>
                       <td style={{ textAlign: "right" }}>{row.attempts}</td>
-                      <td style={{ textAlign: "right", color: row.avgBand ? bandColor(row.avgBand) : undefined }}>{row.avgBand ? formatBand(row.avgBand) : "—"}</td>
-                      <td style={{ textAlign: "right", color: row.bestBand ? bandColor(row.bestBand) : undefined }}>{row.bestBand ? formatBand(row.bestBand) : "—"}</td>
+                      <td style={{ textAlign: "right", color: row.avgBand ? bandColor(row.avgBand) : undefined }}>{row.avgBand ? formatHalfBand(row.avgBand) : "—"}</td>
+                      <td style={{ textAlign: "right", color: row.bestBand ? bandColor(row.bestBand) : undefined }}>{row.bestBand ? formatHalfBand(row.bestBand) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>

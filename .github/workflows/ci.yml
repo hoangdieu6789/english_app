@@ -1,0 +1,68 @@
+# Checks for every pull request and every push to master: Go vet + tests, frontend types,
+# lint, UI rules and unit tests. The image build (images.yml) starts only after this workflow
+# passed for a push to master, so a failing commit never becomes an image.
+name: CI
+
+on:
+  pull_request: {}
+  push:
+    branches: [master]
+    # Same paths as the image build used to have (plus this file): a push that changes none of
+    # them runs no checks and builds no images, as before.
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/images.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to the same pull request cancels its older run; runs on master never cancel
+  # each other (each commit needs its own result for images.yml).
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: go vet
+        run: go vet ./...
+      # The repository tests that need Postgres skip themselves without TEST_DATABASE_URL.
+      - name: go test
+        run: go test ./...
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # the same major as frontend/Dockerfile
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Types
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Lint
+        run: npm run lint
+      - name: UI rules
+        run: npm run check-ui
+      - name: Unit tests
+        run: npm test

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { hasMessage, useI18n, type MessageKey } from "@/lib/i18n";
 import { fluencyChips, type FluencyChip, type FluencyStats, type RateLabel, type Tone } from "@/lib/fluency";
 import type { PronunciationAttempt, RubricResult } from "@/lib/pronunciation-api";
-import { SCORE_AMBER, SCORE_GREEN, SCORE_RED } from "@/lib/score-color";
+import { bandColor, formatBand } from "@/lib/band";
 import { Icon } from "@/components/icon";
 
 // Learner-facing names for the IELTS criteria and the Pronunciation features
@@ -12,17 +12,6 @@ import { Icon } from "@/components/icon";
 function label(t: (key: MessageKey) => string, prefix: string, id: string) {
   const key = `${prefix}.${id}`;
   return hasMessage(key) ? t(key) : id;
-}
-
-// IELTS bands: 7–9 good, 5–6 competent, 1–4 needs work.
-function bandColor(band: number) {
-  if (band >= 7) return SCORE_GREEN;
-  if (band >= 5) return SCORE_AMBER;
-  return SCORE_RED;
-}
-
-function formatBand(band: number) {
-  return Number.isInteger(band) ? `${band}.0` : band.toFixed(1);
 }
 
 // One color per IELTS criterion (bar only); the criterion name is the label.
@@ -164,14 +153,18 @@ export function RubricPanel({
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
           <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("rubric.title")}</div>
-          <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
-            IELTS Speaking · {label(t, "rubric.task", rubric.task_type)} · v{rubric.version}
+          <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }} title={`v${rubric.version}`}>
+            IELTS Speaking · {label(t, "rubric.task", rubric.task_type)}
           </div>
-          <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }} title={t("rubric.graderNote")}>
+          {/* Grader name and version only in the tooltip: learners don't need vendor or model names. */}
+          <div
+            style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}
+            title={grader ? `${t("rubric.graderNote")} · ${grader.provider}${grader.model ? ` · ${grader.model}` : ""}` : t("rubric.graderNote")}
+          >
             {pending
               ? t("rubric.graderPending", { secs: pendingSecs })
               : grader
-              ? t("rubric.gradedBy", { grader: `${grader.provider}${grader.model ? ` · ${grader.model}` : ""}` })
+              ? t("rubric.gradedBy")
               : rubric.task_type === "shadowing"
                 ? t("rubric.gradedByCode")
                 : t("rubric.notGraded")}

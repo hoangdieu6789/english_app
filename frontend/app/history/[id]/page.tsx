@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { ImprovedAnswerBox, SampleAnswerBox } from "@/components/answer-coach";
 import { PhrasingMarks } from "@/components/phrasing-marks";
@@ -14,6 +15,8 @@ import { useI18n } from "@/lib/i18n";
 import { formatDateTime, taskLabel } from "@/lib/task-labels";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
+import { ErrorState } from "@/components/error-state";
+import { isClientError, queryView } from "@/lib/query-state";
 
 const IELTS = ["part1", "part2", "part3"];
 
@@ -23,11 +26,15 @@ export default function AttemptPage() {
   const { t, locale } = useI18n();
   const { id } = useParams<{ id: string }>();
   const q = useQuery({
-    queryKey: ["attempt", id],
+    queryKey: queryKeys.attempt(id),
     queryFn: () => fetchPronunciationAttempt(id),
     refetchInterval: (s) => (s.state.data?.gradingStatus === "pending" ? 3000 : false),
+    // A 4xx (deleted attempt, bad id) will not change: don't refetch it behind the learner's back.
+    refetchOnWindowFocus: (query) => !isClientError(query.state.error),
+    refetchOnReconnect: (query) => !isClientError(query.state.error),
   });
   const a = q.data;
+  const view = queryView(q);
   const ielts = a ? IELTS.includes(a.taskType) : false;
 
   return (
@@ -37,13 +44,22 @@ export default function AttemptPage() {
           <Icon name="back" />
           <span>{t("history.back")}</span>
         </Link>
-        {q.isLoading && (
+        {view.loading && (
           <Loading style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <SkeletonCard lines={2} height={150} />
             <SkeletonCard lines={3} height={170} />
           </Loading>
         )}
-        {q.isError && <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("history.notFound")}</div>}
+        {view.failed && (
+          <div className="ds-card">
+            {/* 404 or a bad id (400 "invalid attempt id"): retrying cannot help. */}
+            {isClientError(q.error) ? (
+              <ErrorState title={t("history.notFound")} message={t("history.notFoundBody")} />
+            ) : (
+              <ErrorState message={t("history.err.loadAttempt")} onRetry={() => void q.refetch()} retrying={view.retrying} />
+            )}
+          </div>
+        )}
         {a && (
           <>
             <div className="ds-card ds-section">

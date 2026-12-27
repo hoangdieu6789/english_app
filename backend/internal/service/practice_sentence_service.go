@@ -17,6 +17,7 @@ import (
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
 	"englishapp/backend/internal/repository"
+	"englishapp/backend/internal/safego"
 )
 
 const (
@@ -116,7 +117,7 @@ func (s *PracticeSentenceService) refillAsync(userID uuid.UUID, lang string) {
 		return
 	}
 	s.wg.Add(1)
-	go func() {
+	safego.Go(nil, "practice sentence refill", func() {
 		defer s.wg.Done()
 		defer s.refilling.Delete(userID)
 		ctx, cancel := context.WithTimeout(context.Background(), sentenceRefillTTL)
@@ -124,8 +125,11 @@ func (s *PracticeSentenceService) refillAsync(userID uuid.UUID, lang string) {
 		if err := s.fillBelow(ctx, userID, sentenceRefillBelow, lang); err != nil {
 			log.Printf("practice sentences: background refill: %v", err)
 		}
-	}()
+	})
 }
+
+// Wait blocks until the background refills have finished (graceful shutdown).
+func (s *PracticeSentenceService) Wait() { s.wg.Wait() }
 
 // fillBelow generates one batch if fewer than min sentences are queued. Calls for the same
 // user run one at a time, and each re-checks the queue after waiting.

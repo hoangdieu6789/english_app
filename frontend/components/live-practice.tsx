@@ -6,53 +6,31 @@
 // the background (the same calls as normal practice) while the examiner goes on; at the end a
 // list of the answers with their bands. Optional (off by default, it uses the free LLM quota):
 // one AI follow-up question after each answer, with the existing followup endpoint.
+// The steps it shares with the mock test (tokens, voice, polling, follow-up) are in
+// lib/ielts-flow/.
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
 import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
+import { BandShort, ExaminerSpeaking, ExaminerThinking, GradingLine, HistoryLink, MicStartingButton, bigBtn } from "@/components/examiner-ui";
 import { fetchFollowup, type QuestionSet } from "@/lib/ielts-api";
-import { canAskFollowup, followupTurns } from "@/lib/examiner";
-import { criterionBands, formatBand, summarizeBands } from "@/lib/mock-test";
-import { fetchPronunciationAttempt, submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
-import { stopTts } from "@/lib/listening-api";
-import { interruptSpeech } from "@/lib/chunk-player";
-import { speakNatural, speakNaturalDone, stopSpeaking } from "@/lib/text-to-speech";
-import { AudioStartError, unlockAudioContext } from "@/lib/wav-recorder";
+import { criterionBands, summarizeBands } from "@/lib/mock-test";
+import { submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
+import { speakNatural, speakNaturalDone } from "@/lib/text-to-speech";
 import { useLiveTurn } from "@/lib/use-live-turn";
-import { SCORE_AMBER, SCORE_GREEN, SCORE_RED } from "@/lib/score-color";
+import { failedAnswer, followupQuestion, isBusyAnswer, pendingAttempts, settleAnswer, type ScoredAnswer } from "@/lib/ielts-flow/flow";
+import { stopVoice, useExaminerTurn } from "@/lib/ielts-flow/use-examiner-turn";
+import { usePollAttempts } from "@/lib/ielts-flow/use-poll-attempts";
 import { useI18n } from "@/lib/i18n";
 
-type Answer =
-  | { state: "sending" }
-  | { state: "done"; attempt: PronunciationAttempt; at: number; stale?: boolean }
-  | { state: "failed"; error: string; quota?: boolean };
-type Item = { question: string; followup: boolean; answer: Answer };
+type Item = { question: string; followup: boolean; answer: ScoredAnswer };
 type Turn = { qi: number; question: string; followup: boolean };
 type Phase = "asking" | "starting" | "recording" | "ready" | "nospeech" | "thinking";
 
-const POLL_LIMIT_MS = 3 * 60 * 1000; // as in the mock test
-const FOLLOWUP_WAIT_MS = 20000;
-const bigBtn: React.CSSProperties = { borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 };
 const chip: React.CSSProperties = { fontSize: "var(--text-xs)", fontWeight: 600, padding: "2px 8px", borderRadius: 99, background: "var(--ds-primary-50)", color: "var(--ds-primary)" };
-
-function stopVoice() {
-  interruptSpeech();
-  stopTts();
-  stopSpeaking();
-}
-
-function bandColor(band: number) {
-  if (band >= 7) return SCORE_GREEN;
-  if (band >= 5) return SCORE_AMBER;
-  return SCORE_RED;
-}
-
-function timeout(ms: number): Promise<null> {
-  return new Promise((resolve) => setTimeout(() => resolve(null), ms));
-}
 
 export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"; set: QuestionSet; onNextSet: () => void }) {
   const { t } = useI18n();
@@ -63,17 +41,10 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
   const [items, setItems] = useState<Item[]>([]);
   const [turn, setTurn] = useState<Turn | null>(null);
   const [phase, setPhase] = useState<Phase>("asking");
-  const [status, setStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  // As in the mock test: every action takes a new token, and a speech or request that ends
-  // later only goes on when nothing happened in between. runRef: uploads of an earlier run.
-  const tokenRef = useRef(0);
-  const runRef = useRef(0);
   const turnRef = useRef<Turn | null>(null);
-  const gotIt = useRef(false); // "Got it" is said together with the next line
   const countRef = useRef(0); // answers in this run (the index of the next one)
-  const audioCtx = useRef<AudioContext | null>(null);
 
   type Handlers = { answer: (wav: Blob) => void; error: (err: Error) => void; noSpeech: () => void };
   const handlers = useRef<Handlers | null>(null);
@@ -82,25 +53,10 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
     onError: (err) => handlers.current?.error(err),
     onNoSpeech: () => handlers.current?.noSpeech(),
   });
-
-  function closeAudio() {
-    void audioCtx.current?.close().catch(() => undefined);
-    audioCtx.current = null;
-  }
-  useEffect(
-    () => () => {
-      tokenRef.current++;
-      stopVoice();
-      void audioCtx.current?.close().catch(() => undefined);
-    },
-    [],
-  );
-
-  function say(text: string) {
-    const pre = gotIt.current ? `${t("live.gotIt")} ` : "";
-    gotIt.current = false;
-    setStatus(pre + text);
-  }
+  // As in the mock test: every action takes a new token, and a speech or request that ends
+  // later only goes on when nothing happened in between. runRef: uploads of an earlier run.
+  const voice = useExaminerTurn({ invalidateOnUnmount: true });
+  const { tokenRef, runRef, status, setStatus, say, closeAudio } = voice;
 
   function ask(next: Turn) {
     const token = ++tokenRef.current;
@@ -121,8 +77,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
     setItems([]);
     setStage("run");
     // Inside the click: this context may run, and every automatic mic start reuses it.
-    closeAudio();
-    audioCtx.current = unlockAudioContext();
+    voice.newAudioContext();
     ask({ qi: 0, question: questions[0] ?? "", followup: false });
   }
 
@@ -132,16 +87,13 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
     setError(null);
     setPhase("starting");
     setStatus("");
-    if (!auto && audioCtx.current?.state !== "running") {
-      closeAudio();
-      audioCtx.current = unlockAudioContext(); // a tap may start audio
-    }
+    voice.unlockOnTap(auto); // a tap may start audio
     let started: boolean;
     try {
-      started = await rec.start(audioCtx.current);
+      started = await rec.start(voice.audioContext());
     } catch (err) {
       if (tokenRef.current !== token) return;
-      setError(err instanceof AudioStartError ? t("live.blocked") : t("common.micDenied"));
+      setError(voice.liveMicError(err));
       setPhase("ready");
       return;
     }
@@ -181,14 +133,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
     const token = ++tokenRef.current;
     setPhase("thinking");
     say(t("live.thinking"));
-    const askAi = async () => {
-      const attempt = await sent;
-      const text = attempt?.recognizedText ?? "";
-      if (!canAskFollowup(part, [], text)) return null;
-      const f = await fetchFollowup(part, set.topic, followupTurns([], from.question, text));
-      return f.question?.trim() || null;
-    };
-    const question = await Promise.race([askAi().catch(() => null), timeout(FOLLOWUP_WAIT_MS)]);
+    const question = await followupQuestion({ part, topic: set.topic, question: from.question, sent, fetchFollowup });
     if (tokenRef.current !== token) return;
     if (question) ask({ qi: from.qi, question, followup: true });
     else advance(from);
@@ -196,7 +141,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
 
   async function submit(k: number, from: Turn, wav: Blob): Promise<PronunciationAttempt | null> {
     const run = runRef.current;
-    const setAnswer = (answer: Answer) => {
+    const setAnswer = (answer: ScoredAnswer) => {
       if (runRef.current === run) setItems((list) => list.map((it, j) => (j === k ? { ...it, answer } : it)));
     };
     try {
@@ -204,13 +149,12 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
       setAnswer({ state: "done", attempt, at: Date.now() });
       return attempt;
     } catch (err) {
-      const quota = (err as { status?: number }).status === 429;
-      setAnswer({ state: "failed", error: err instanceof Error ? err.message : t("common.scoringFailed"), quota });
+      setAnswer(failedAnswer(err, t("common.scoringFailed")));
       return null;
     } finally {
-      queryClient.invalidateQueries({ queryKey: ["ielts-sets", part] });
-      queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
-      queryClient.invalidateQueries({ queryKey: ["review"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.ieltsSetsByPart(part) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.progressSummary() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.review() });
     }
   }
 
@@ -228,8 +172,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
         tokenRef.current++;
         const from = turnRef.current;
         if (!from) return;
-        gotIt.current = true;
-        setStatus(t("live.gotIt"));
+        voice.sayGotIt();
         const k = countRef.current++;
         setItems((list) => [...list, { question: from.question, followup: from.followup, answer: { state: "sending" } }]);
         void afterAnswer(from, submit(k, from, wav));
@@ -247,31 +190,14 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
   });
 
   // Poll the answers the AI is still grading; after POLL_LIMIT_MS an answer is marked stale.
-  const pending = items.flatMap((it) => (it.answer.state === "done" && it.answer.attempt.gradingStatus === "pending" && !it.answer.stale ? [{ id: it.answer.attempt.id, at: it.answer.at, last: it.answer.attempt }] : []));
-  useQueries({
-    queries: pending.map(({ id, at, last }) => ({
-      queryKey: ["live-attempt", id],
-      queryFn: async () => {
-        const expired = Date.now() - at > POLL_LIMIT_MS;
-        let attempt: PronunciationAttempt;
-        try {
-          attempt = await fetchPronunciationAttempt(id);
-        } catch (err) {
-          if (!expired) throw err;
-          attempt = last;
-        }
-        if (attempt.gradingStatus !== "pending" || expired) {
-          const stale = attempt.gradingStatus === "pending";
-          setItems((list) => list.map((it) => (it.answer.state === "done" && it.answer.attempt.id === id ? { ...it, answer: { ...it.answer, attempt, stale } } : it)));
-          if (!stale) queryClient.invalidateQueries({ queryKey: ["progress-summary"] });
-        }
-        return attempt;
-      },
-      refetchInterval: 3000,
-      refetchIntervalInBackground: false,
-      gcTime: 0,
-    })),
-  });
+  usePollAttempts(pendingAttempts(items.map((it) => it.answer)), queryKeys.liveAttempt, (id, attempt, stale) =>
+    setItems((list) =>
+      list.map((it) => {
+        const answer = settleAnswer(it.answer, id, attempt, stale);
+        return answer === it.answer ? it : { ...it, answer };
+      }),
+    ),
+  );
 
   if (stage === "intro") {
     return (
@@ -314,7 +240,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
     );
   }
 
-  const sending = items.filter((it) => it.answer.state === "sending" || (it.answer.state === "done" && it.answer.attempt.gradingStatus === "pending" && !it.answer.stale)).length;
+  const sending = items.filter((it) => isBusyAnswer(it.answer, "grading")).length;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14, alignItems: "center" }}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "center", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
@@ -325,14 +251,9 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
         {turn?.question}
       </div>
       {phase === "asking" ? (
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>
-          <Icon name="listen" />
-          {t("mock.examinerSpeaking")}
-        </span>
+        <ExaminerSpeaking />
       ) : phase === "thinking" ? (
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-primary)", fontWeight: 600 }}>
-          <Icon name="loading" spin />
-        </span>
+        <ExaminerThinking />
       ) : (
         phase !== "recording" &&
         phase !== "starting" && (
@@ -351,10 +272,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
       ) : phase === "nospeech" ? (
         <NoSpeechPanel onRetry={() => void listen(false)} />
       ) : phase === "starting" ? (
-        <button disabled aria-busy="true" className="ds-btn ds-btn-lg" style={bigBtn}>
-          <Icon name="loading" size="lg" spin />
-          <span>{t("mock.micStarting")}</span>
-        </button>
+        <MicStartingButton />
       ) : phase === "ready" ? (
         <>
           <button onClick={() => void listen(false)} className="ds-btn ds-btn-lg" style={bigBtn}>
@@ -378,12 +296,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
           <span>{t("live.stop")}</span>
         </button>
       </div>
-      {items.length > 0 && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", textAlign: "center" }}>
-          {sending > 0 && <Icon name="loading" spin />}
-          {sending > 0 ? t("mock.gradingBackground", { n: items.length, m: sending }) : t("mock.allGraded", { n: items.length })}
-        </div>
-      )}
+      {items.length > 0 && <GradingLine sent={items.length} grading={sending} />}
     </div>
   );
 }
@@ -397,7 +310,7 @@ function SummaryRow({ item }: { item: Item }) {
   if (a.state === "sending") status = t("mock.sending");
   else if (a.state === "failed") status = a.quota ? t("mock.quotaShort") : a.error;
   else if (a.attempt.gradingStatus === "pending") status = a.stale ? t("mock.notScoredYet") : t("history.pending");
-  else if (band != null) status = <b style={{ color: bandColor(band), fontSize: "var(--text-sm)" }}>{t("mock.bandShort", { band: formatBand(band) })}</b>;
+  else if (band != null) status = <BandShort band={band} />;
   else status = t("mock.notScored");
   return (
     <li style={{ display: "flex", flexDirection: "column", gap: 4, padding: "10px 0", borderTop: "1px solid var(--ds-border-subtle)" }}>
@@ -408,12 +321,7 @@ function SummaryRow({ item }: { item: Item }) {
         </span>
         <span style={{ fontSize: "var(--text-xs)", color: a.state === "failed" ? "var(--ds-danger)" : "var(--ds-text-muted)", whiteSpace: "nowrap" }}>{status}</span>
       </div>
-      {a.state === "done" && (
-        <Link href={`/history/${a.attempt.id}`} className="ds-tap" style={{ fontSize: "var(--text-xs)", color: "var(--ds-primary)", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <span>{t("mock.openHistory")}</span>
-          <Icon name="chevronRight" />
-        </Link>
-      )}
+      {a.state === "done" && <HistoryLink id={a.attempt.id} label={t("mock.openHistory")} />}
     </li>
   );
 }

@@ -14,6 +14,7 @@ import (
 
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/repository"
+	"englishapp/backend/internal/safego"
 )
 
 // Seed question bank, written for this app in its own words (no questions copied from IELTS
@@ -175,7 +176,7 @@ func (s *IeltsQuestionService) generateAsync(userID uuid.UUID, kind, part string
 		return
 	}
 	s.wg.Add(1)
-	go func() {
+	safego.Go(nil, "ielts question generation", func() {
 		defer s.wg.Done()
 		defer s.generating.Delete(kind)
 		ctx, cancel := context.WithTimeout(context.Background(), questionSetGenTimeout)
@@ -183,8 +184,11 @@ func (s *IeltsQuestionService) generateAsync(userID uuid.UUID, kind, part string
 		if err := s.generate(ctx, userID, kind, part, questionSetRefillBelow); err != nil {
 			log.Printf("ielts questions: background generate: %v", err)
 		}
-	}()
+	})
 }
+
+// Wait blocks until the background generations have finished (graceful shutdown).
+func (s *IeltsQuestionService) Wait() { s.wg.Wait() }
 
 // generate writes one batch if the learner has fewer than below unseen sets. Batches for the
 // same kind run one at a time; each re-checks after waiting, so parallel callers share one.

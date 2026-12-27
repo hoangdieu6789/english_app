@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { Icon } from "@/components/icon";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { DECK_KEY, DECKS, SOUND_KEY, isDeck, lastAnswers, type Answer, type DeckId, type GameCard } from "@/lib/games/core";
@@ -287,8 +288,8 @@ export function GameFrame({
           });
           best = r.best;
           newBest = r.newBest;
-          void qc.invalidateQueries({ queryKey: ["games"] });
-          void qc.invalidateQueries({ queryKey: ["review"] });
+          void qc.invalidateQueries({ queryKey: queryKeys.games() });
+          void qc.invalidateQueries({ queryKey: queryKeys.review() });
         }
       } catch {
         // The result could not be saved: still show it.

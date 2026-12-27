@@ -85,7 +85,7 @@ func (h *ReviewHandler) Grade(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	case err != nil:
 		log.Printf("review grade: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the rating")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the rating").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, reviewWordJSON(w))
 }
@@ -112,7 +112,7 @@ func (h *ReviewHandler) Goals(c echo.Context) error {
 	g, err := h.vocab.Goals(c.Request().Context(), uid)
 	if err != nil {
 		log.Printf("goals: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, goalsJSON(g))
 }
@@ -137,11 +137,11 @@ func (h *ReviewHandler) SetGoals(c echo.Context) error {
 		if errors.Is(err, service.ErrInvalidBand) {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save goals")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save goals").SetInternal(err)
 	}
 	g, err := h.vocab.Goals(ctx, uid)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, goalsJSON(g))
 }
@@ -164,10 +164,10 @@ func (h *ReviewHandler) AddVocab(c echo.Context) error {
 	case errors.Is(err, service.ErrNoWordsLeft):
 		return echo.NewHTTPError(http.StatusConflict, i18n.T(lang, i18n.MsgNoWordsLeft))
 	case errors.Is(err, service.ErrVocabUnenriched):
-		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgVocabUnenriched))
+		return echo.NewHTTPError(http.StatusServiceUnavailable, i18n.T(lang, i18n.MsgVocabUnenriched)).SetInternal(err)
 	case err != nil:
 		log.Printf("add vocab: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add new words")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add new words").SetInternal(err)
 	}
 	out := make([]map[string]any, 0, len(words))
 	for _, w := range words {
@@ -199,7 +199,7 @@ func (h *ReviewHandler) Queue(c echo.Context) error {
 	q, err := h.svc.Queue(ctx, uid, lang)
 	if err != nil {
 		log.Printf("review queue: %v", err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load review words")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load review words").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"due":      reviewWordsJSON(q.Due),
@@ -241,7 +241,7 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 	defer file.Close()
 	audio, err := io.ReadAll(file)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read audio file").SetInternal(err)
 	}
 
 	lang := i18n.FromRequest(c)
@@ -255,7 +255,7 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(lang, i18n.MsgNoSpeech))
 		}
 		log.Printf("review attempt: user=%s word=%s: %v", uid, id, err)
-		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(lang, i18n.MsgScoringFailed))
+		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(lang, i18n.MsgScoringFailed)).SetInternal(err)
 	}
 	phonemes := make([]map[string]any, 0, len(res.Phonemes))
 	for _, p := range res.Phonemes {
@@ -279,7 +279,7 @@ func (h *ReviewHandler) Remove(c echo.Context) error {
 	}
 	ok, err := h.svc.Remove(c.Request().Context(), uid, id)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to remove word")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to remove word").SetInternal(err)
 	}
 	if !ok {
 		return echo.NewHTTPError(http.StatusNotFound, "word not found")
@@ -303,7 +303,7 @@ func (h *ReviewHandler) SetLang(c echo.Context) error {
 		if errors.Is(err, service.ErrInvalidLang) {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the setting")
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the setting").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"lang": i18n.Normalize(req.Lang)})
 }

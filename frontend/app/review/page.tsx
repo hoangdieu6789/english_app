@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { BoltMark } from "@/components/brand";
@@ -24,10 +25,14 @@ import { useRecorder } from "@/lib/use-recorder";
 import { Icon } from "@/components/icon";
 import { NotebookView } from "@/components/notebook/notebook-view";
 import { Loading, Skeleton } from "@/components/skeleton";
+import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
+import { useTabs } from "@/lib/use-tabs";
 
 // A word is a short recording; stop by itself after a few seconds.
 const MAX_WORD_SECONDS = 5;
 const NEW_WORDS_PER_BATCH = 10;
+const REVIEW_TABS = ["due", "notebook"] as const;
 
 type Phase = "ready" | "recording" | "scoring" | "result" | "error";
 
@@ -74,20 +79,24 @@ export default function ReviewPage() {
     setTab(next);
     history.replaceState(null, "", next === "notebook" ? "#notebook" : window.location.pathname);
   }
+  // Automatic activation: the two views load from the cache and keep no unsaved input.
+  const tabs = useTabs({ tabs: REVIEW_TABS, selected: tab, onSelect: pick, label: t("notebook.tabs") });
   return (
     <AppShell width={720}>
       <div className="fade" style={{ maxWidth: 720, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
-          <div role="tablist" aria-label={t("notebook.tabs")} className="ls-seg">
-            {(["due", "notebook"] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => pick(k)}>
+          <div {...tabs.listProps} className="ls-seg">
+            {REVIEW_TABS.map((k) => (
+              <button key={k} {...tabs.tabProps(k)} onClick={() => pick(k)}>
                 <Icon name={k === "due" ? "refresh" : "notebook"} size="sm" />
                 {t(k === "due" ? "notebook.tab.due" : "notebook.tab.all")}
               </button>
             ))}
           </div>
         </div>
-        {tab === "due" ? <DueReview /> : <NotebookView />}
+        <div {...tabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {tab === "due" ? <DueReview /> : <NotebookView />}
+        </div>
       </div>
     </AppShell>
   );
@@ -97,7 +106,9 @@ function DueReview() {
   const { t, locale } = useI18n();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data, isLoading, isError } = useQuery(reviewQuery);
+  const review = useQuery(reviewQuery);
+  const { data } = review;
+  const reviewView = queryView(review);
   const goals = useQuery(goalsQuery);
   const [phase, setPhase] = useState<Phase>("ready");
   const [result, setResult] = useState<ReviewAttempt | null>(null);
@@ -159,7 +170,7 @@ function DueReview() {
   function next() {
     resetCard();
     setDone((n) => n + 1);
-    queryClient.invalidateQueries({ queryKey: ["review"] });
+    queryClient.invalidateQueries({ queryKey: queryKeys.review() });
   }
 
   async function rate(q: 1 | 3 | 4 | 5) {
@@ -177,8 +188,8 @@ function DueReview() {
     try {
       await removeReviewWord(current.id);
       resetCard();
-      queryClient.invalidateQueries({ queryKey: ["review"] });
-      queryClient.invalidateQueries({ queryKey: ["goals"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.review() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.goals() });
     } catch (err) {
       fail(err instanceof Error ? err.message : t("review.err.removeShort"));
     }
@@ -190,8 +201,8 @@ function DueReview() {
     try {
       const added = await addNewWords(NEW_WORDS_PER_BATCH);
       setAddMsg(t("review.added", { n: added.length, words: added.map((w) => w.word).join(", ") }));
-      queryClient.invalidateQueries({ queryKey: ["review"] });
-      queryClient.invalidateQueries({ queryKey: ["goals"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.review() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.goals() });
     } catch (err) {
       setAddMsg(err instanceof Error ? err.message : t("review.err.addWordsShort"));
     } finally {
@@ -250,7 +261,7 @@ function DueReview() {
         )}
 
         <div className="ds-card" style={{ padding: 32, minHeight: 300, display: "flex", flexDirection: "column", gap: 16 }}>
-          {isLoading && (
+          {reviewView.loading && (
             <Loading style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, padding: "8px 0" }}>
               <Skeleton w="100%" h={24} />
               <Skeleton w={220} h={44} r="var(--ds-radius-md)" />
@@ -258,7 +269,7 @@ function DueReview() {
               <Skeleton w={260} h={56} r="var(--ds-radius-full)" />
             </Loading>
           )}
-          {isError && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{t("review.err.load")}</div>}
+          {reviewView.failed && <ErrorState message={t("review.err.load")} onRetry={() => void review.refetch()} retrying={reviewView.retrying} />}
 
           {data && !word && (
             <div style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 12, alignItems: "center", margin: "auto 0" }}>
@@ -360,6 +371,14 @@ function DueReview() {
               {phase === "recording" && recorder.quiet && (
                 <div style={{ textAlign: "center", fontSize: "var(--text-sm)", color: "var(--ds-warning)" }}>{t("review.quiet")}</div>
               )}
+              {/* Always mounted, so screen readers hear "Scoring…" and then the score. */}
+              <div className="ds-sr-only" aria-live="polite" aria-atomic="true">
+                {phase === "scoring"
+                  ? t("review.scoring")
+                  : phase === "result" && result
+                    ? `${t("review.srScore", { score: Math.round(result.score) })}${isVocab ? "" : ` ${result.passed ? t("review.srPassed") : t("review.srNotPassed")}`}`
+                    : ""}
+              </div>
               {phase === "scoring" && (
                 <div style={{ textAlign: "center", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
                   <Icon name="loading" spin style={{ marginRight: 6 }} />
@@ -384,10 +403,14 @@ function DueReview() {
                       {result.phonemes.map((p, i) => (
                         <span
                           key={i}
-                          title={`${Math.round(p.score)}/100`}
-                          style={{ padding: "3px 8px", borderRadius: 8, background: "var(--ds-surface-subtle)", color: scoreColor(p.score), fontWeight: 600, fontSize: "var(--text-sm)" }}
+                          style={{ display: "inline-flex", alignItems: "baseline", gap: 6, padding: "3px 8px", borderRadius: 8, background: "var(--ds-surface-subtle)", color: scoreColor(p.score), fontWeight: 600, fontSize: "var(--text-sm)" }}
                         >
                           {phonemeToIpa(p.phoneme)}
+                          {/* The score as text, not only a tooltip. */}
+                          <span style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>
+                            {Math.round(p.score)}
+                            <span className="ds-sr-only">/100</span>
+                          </span>
                         </span>
                       ))}
                     </div>
@@ -423,8 +446,10 @@ function DueReview() {
 
               {phase === "ready" && (
                 <button
+                  type="button"
                   onClick={remove}
-                  style={{ alignSelf: "center", border: "none", background: "none", cursor: "pointer", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}
+                  className="ds-btn ds-btn-text"
+                  style={{ alignSelf: "center", padding: "0 12px", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text-muted)" }}
                 >
                   {isVocab ? t("review.removeVocab") : t("review.removePron")}
                 </button>

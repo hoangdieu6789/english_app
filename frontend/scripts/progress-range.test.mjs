@@ -40,3 +40,16 @@ test("months of practice: at most 10 latest weeks", () => {
   assert.equal(w.keys[9], "2026-11-02");
   assert.equal(w.accuracy[9], 88);
 });
+
+// Header streak chip / account band line (lib/load-state.ts, used by components/app-shell.tsx).
+import { loadState, NO_DATA } from "../lib/load-state.ts";
+
+test("streak/band: a failed request is 'failed', never 'empty' (no 'No streak yet')", () => {
+  assert.equal(loadState(undefined, true, 0), "failed");
+  assert.equal(loadState(undefined, false, 0), "loading");
+  assert.equal(loadState({ streak: 0 }, false, 0), "empty");
+  assert.equal(loadState({ streak: 30 }, false, 30), "value");
+  // Data from an earlier success still wins over a failed refetch.
+  assert.equal(loadState({ streak: 30 }, true, 30), "value");
+  assert.equal(NO_DATA, "—");
+});

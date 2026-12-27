@@ -105,8 +105,36 @@ right, 44px tall) are the one card-heading style. `.ds-sub-title` labels a group
 - **Empty states** (`components/empty-state.tsx`): an icon (the bolt by default, or an `IconTile`),
   a short title, one friendly line that says what will fill this place, and at most one action
   (an outline button when the page already has a primary button). A joke may sit in `eyebrow`.
+- **Error states** (`components/error-state.tsx`): when a page's data request fails, show
+  `ErrorState` (danger icon tile, a short title, one plain line, a "Try again" outline button that
+  calls `refetch`) instead of a red text line. The text is `role="alert"`; the button keeps focus
+  and shows a spinner while it retries. Never show raw backend messages. Keep what still works
+  visible (Home keeps the hero and "Start speaking" when the summary fails). Data from an earlier
+  success wins over a failed refetch. Queries retry once, never on a 4xx other than 408/429
+  (`lib/react-query-provider.tsx`). Decide with `queryView(q)` (`lib/query-state.ts`): `failed`
+  stays true while "Try again" runs (React Query v5 puts a never-loaded query back to `pending`,
+  so `isError` would unmount the error state and drop focus); `loading` is for the skeleton.
+  After a successful retry focus moves to the new content's container. A 4xx on a detail page
+  (deleted or bad id) is "not found" with no retry button.
 - Small icon buttons inside cards: `.ds-icon-btn` (44px). "Back to ..." links: `.ds-back` (icon and
   text on one line, 44px tall).
+- **Tabs** (`role="tab"` rows: Practice, Listening library and lesson, Notebook, Sound pairs, mouth
+  picture type): always through `useTabs` (`lib/use-tabs.ts`; key maths in `lib/tab-keys.ts`,
+  `npm run test:tabs`). One Tab stop (the selected tab), Left / Right wrap, Home / End, each tab has
+  `aria-controls` on one `role="tabpanel"` that is `aria-labelledby` the selected tab, and the
+  tablist has an `aria-label`. Activation: **automatic** (the arrows select) when switching only
+  swaps a view (Listening sources, Notebook, 2D / 3D); **manual** (the arrows move the focus,
+  Enter / Space selects) when switching loads code or ends a run: Practice Part tabs (lazy IELTS
+  chunk, prefetched on hover / focus, and a new question set), lesson Dictation, Sound pairs drills.
+  The look stays with the page (`.ls-seg` or the `.ds-tabs` pill row). A choice that is a setting,
+  not a view, is `RadioButtons` (radiogroup).
+- **Pop-ups from a button** (account menu, phone "More"): a disclosure, not `role="menu"`: the
+  button has `aria-expanded` + `aria-controls`, the list comes right after it in the DOM, Tab moves
+  through the items, Tab out of it / a click outside / Escape closes it, and Escape puts the focus
+  back on the button.
+- Status chips and badges with a short visible value (the streak "6", the Notebook badge "3") give
+  screen readers the full sentence as `.ds-sr-only` text ("6-day streak", "3 cards due") and hide
+  the bare value; never `aria-label` on a plain `span`.
 
 ## Shape and motion
 
@@ -168,7 +196,7 @@ Rules:
 ## Layout
 
 - Sidebar (wide screens): logo + slogan, the five main pages, and an account card at the bottom
-  (email on one line, band) that opens a menu: Settings, Sign out.
+  (email on one line, band) that opens a small list (a disclosure): Settings, Sign out.
 - Active nav item: light purple background, purple icon and text, bold. No extra marker.
 - Top bar: one line, the page title on the left; streak chip and a light/dark toggle on the right
   (plus the account button on phones). The page subtitle is the first line of the content.
@@ -178,5 +206,8 @@ Rules:
 - Home: a full-width greeting panel (text and button left, daily ring right; on phones the small
   ring sits next to the title), a row of three stat tiles, then two cards.
 - One looping animation per screen; `prefers-reduced-motion` stops everything.
+- Practice on phones (<= 640px): the shadowing record button sits in a sticky bar right above the
+  tab bar (`.pr-recbar`), so it is on the first screen. Sticky, not fixed: the same button in the
+  same DOM place, so focus order and content stay as they are.
 - Jokes (Platform 9¾, "Mischief managed", spells) only in taglines and empty states, never in buttons,
   always through i18n keys.

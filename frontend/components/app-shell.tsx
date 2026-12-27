@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { APP_NAME } from "@/lib/brand";
 import { progressQuery } from "@/lib/progress-api";
+import { loadState, NO_DATA } from "@/lib/load-state";
 import { reviewQuery } from "@/lib/review-api";
 import { meQuery } from "@/lib/auth-api";
 import { useSessionStore } from "@/lib/session-store";
@@ -21,29 +22,34 @@ function initials(email: string) {
   return email.split("@")[0].slice(0, 2).toUpperCase();
 }
 
-function Badge({ n, small = false }: { n: number; small?: boolean }) {
+function Badge({ n, label, small = false }: { n: number; label: string; small?: boolean }) {
   return (
-    <span
-      style={{
-        marginLeft: small ? 0 : "auto",
-        position: small ? "absolute" : "static",
-        top: 2,
-        right: "calc(50% - 26px)",
-        background: "var(--ds-primary)",
-        color: "var(--ds-primary-contrast)",
-        fontSize: "var(--text-xs)",
-        fontWeight: 800,
-        minWidth: small ? 22 : 24,
-        height: small ? 22 : 24,
-        borderRadius: 99,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "0 6px",
-      }}
-    >
-      {n}
-    </span>
+    <>
+      <span
+        aria-hidden
+        style={{
+          marginLeft: small ? 0 : "auto",
+          position: small ? "absolute" : "static",
+          top: 2,
+          right: "calc(50% - 26px)",
+          background: "var(--ds-primary)",
+          color: "var(--ds-primary-contrast)",
+          fontSize: "var(--text-xs)",
+          fontWeight: 800,
+          minWidth: small ? 22 : 24,
+          height: small ? 22 : 24,
+          borderRadius: 99,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "0 6px",
+        }}
+      >
+        {n}
+      </span>
+      {/* The link's name says what the number means: "Notebook, 3 cards due". */}
+      <span className="ds-sr-only">{label}</span>
+    </>
   );
 }
 
@@ -70,14 +76,19 @@ function Avatar({ email }: { email: string }) {
 }
 
 /**
- * Closes a pop-up on a tap/click outside `ref` or on Escape. pointerdown, not mousedown: iOS Safari
- * sends no mousedown for a tap on a non-clickable area. onEscape: e.g. focus back on the opener.
+ * Closes a pop-up on a tap/click outside `ref`, when the focus moves outside it (Tab past the
+ * last item), or on Escape. pointerdown, not mousedown: iOS Safari sends no mousedown for a tap
+ * on a non-clickable area. onEscape: focus back on the opener.
  */
 function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>, onEscape?: () => void) {
   useEffect(() => {
     if (!open) return;
+    const outside = (target: EventTarget | null) => !!ref.current && target instanceof Node && !ref.current.contains(target);
     const onDown = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) close();
+      if (outside(e.target)) close();
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (outside(e.target)) close();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -85,28 +96,37 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
       onEscape?.();
     };
     document.addEventListener("pointerdown", onDown);
+    document.addEventListener("focusin", onFocusIn);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("keydown", onKey);
     };
   }, [open, close, ref, onEscape]);
 }
 
+// A plain disclosure like the More menu (button with aria-expanded + a list), not role="menu":
+// Tab moves through the two items, Tab past the last one or Escape closes it (Escape puts the
+// focus back on the account button).
 function AccountMenu({ placement, onClose }: { placement: "up" | "down"; onClose: () => void }) {
   const { t } = useI18n();
   const logout = useLogout();
   return (
-    <div id={`account-menu-${placement}`} role="menu" className={`app-menu app-menu-${placement}`}>
-      <Link href="/settings" role="menuitem" className="navitem" onClick={onClose}>
-        <Icon name="settings" size="md" />
-        <span>{t("nav.settings")}</span>
-      </Link>
-      <button type="button" role="menuitem" className="navitem" onClick={logout}>
-        <Icon name="logout" size="md" />
-        <span>{t("nav.logout")}</span>
-      </button>
-    </div>
+    <ul id={`account-menu-${placement}`} className={`app-menu app-menu-${placement}`} aria-label={t("nav.account")}>
+      <li>
+        <Link href="/settings" className="navitem" onClick={onClose}>
+          <Icon name="settings" size="md" />
+          <span>{t("nav.settings")}</span>
+        </Link>
+      </li>
+      <li>
+        <button type="button" className="navitem" onClick={logout}>
+          <Icon name="logout" size="md" />
+          <span>{t("nav.logout")}</span>
+        </button>
+      </li>
+    </ul>
   );
 }
 
@@ -178,9 +198,12 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const topRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
+  const accountUpBtnRef = useRef<HTMLButtonElement>(null);
+  const accountDownBtnRef = useRef<HTMLButtonElement>(null);
   const closeMenu = () => setMenu("");
-  useDismiss(menu === "up", closeMenu, sideRef);
-  useDismiss(menu === "down", closeMenu, topRef);
+  // All three pop-ups are disclosures: Escape closes and puts the focus back on their button.
+  useDismiss(menu === "up", closeMenu, sideRef, () => accountUpBtnRef.current?.focus());
+  useDismiss(menu === "down", closeMenu, topRef, () => accountDownBtnRef.current?.focus());
   useDismiss(menu === "more", closeMenu, moreRef, () => moreBtnRef.current?.focus());
   // The More menu belongs to the phone tab bar: close it when the window grows past phone width
   // (globals.css also hides it there, so it never floats over the desktop layout).
@@ -199,6 +222,9 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const progress = useQuery({ ...progressQuery, enabled: !!data });
   const streak = progress.data?.streak ?? 0;
   const band = progress.data?.last30Days.band ?? 0;
+  // A failed request shows "—", never "No streak yet" (that would read as lost progress).
+  const streakState = loadState(progress.data, progress.isError, streak);
+  const bandState = loadState(progress.data, progress.isError, band);
   const review = useQuery({ ...reviewQuery, enabled: !!data });
   const reviewDue = review.data?.dueCount ?? 0;
 
@@ -222,15 +248,23 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const page = [...NAV_ITEMS, ...OTHER_PAGES].find((i) => pathname === i.href || pathname.startsWith(i.href + "/"))?.key;
   const [pageTitle, pageSubtitle] = page ? [t(`nav.title.${page}`), t(`nav.sub.${page}`)] : ["", ""];
   const email = user?.email ?? "";
-  const streakLabel = streak > 0 ? t("nav.streak", { n: streak }) : t("nav.noStreak");
+  const streakLabel =
+    streakState === "value" ? t("nav.streak", { n: streak }) : streakState === "failed" ? t("nav.streakUnknown") : t("nav.noStreak");
+  const bandLabel =
+    bandState === "value"
+      ? t("nav.band30", { band: band.toFixed(1) })
+      : bandState === "failed"
+        ? t("nav.band30", { band: NO_DATA })
+        : bandState === "loading"
+          ? "\u00a0"
+          : t("nav.noBand");
   const streakSkeletonW = "clamp(56px, 12vw, 140px)";
 
-  const streakChip = progress.isLoading ? (
+  const streakChip = streakState === "loading" ? (
     <Skeleton w={streakSkeletonW} h={36} r="var(--ds-radius-full)" />
   ) : (
     <span
       title={streakLabel}
-      aria-label={streakLabel}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -249,11 +283,14 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
         <Icon name="streak" />
       </span>
       <span className="app-desktop-only" aria-hidden>
-        {streakLabel}
+        {streakState === "failed" ? NO_DATA : streakLabel}
       </span>
       <span className="app-mobile-only" aria-hidden>
-        {streak}
+        {streakState === "failed" ? NO_DATA : streak}
       </span>
+      {/* The name screen readers read (aria-label on a plain span is ignored by many of them;
+          the visible "—" / bare number above is hidden from them instead). */}
+      <span className="ds-sr-only">{streakLabel}</span>
     </span>
   );
 
@@ -278,18 +315,17 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
               <Link key={item.key} href={item.href} className="navitem" aria-current={active ? "page" : undefined}>
                 <Icon name={item.icon} size="md" />
                 <span>{t(`nav.${item.key}`)}</span>
-                {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} />}
+                {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} label={t("nav.reviewDue", { n: reviewDue })} />}
               </Link>
             );
           })}
         </nav>
 
         <div ref={sideRef} className="app-account" style={{ marginTop: "auto", padding: "12px", borderTop: "1px solid var(--ds-border-subtle)" }}>
-          {menu === "up" && <AccountMenu placement="up" onClose={closeMenu} />}
           <button
+            ref={accountUpBtnRef}
             type="button"
             className="app-account-card"
-            aria-haspopup="menu"
             aria-expanded={menu === "up"}
             aria-controls="account-menu-up"
             aria-label={t("nav.account")}
@@ -301,11 +337,13 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
                 {email}
               </span>
               <span className="app-ellipsis" style={{ display: "block", fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
-                {band > 0 ? t("nav.band30", { band: band.toFixed(1) }) : t("nav.noBand")}
+                {bandLabel}
               </span>
             </span>
             <Icon name={menu === "up" ? "chevronDown" : "chevronUp"} style={{ color: "var(--ds-text-muted)" }} />
           </button>
+          {/* After the button in the DOM (Tab goes from the button into the list); CSS shows it above. */}
+          {menu === "up" && <AccountMenu placement="up" onClose={closeMenu} />}
         </div>
       </aside>
 
@@ -322,9 +360,9 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
               {streakChip}
               <ThemeToggle />
               <button
+                ref={accountDownBtnRef}
                 type="button"
                 className="app-iconbtn app-mobile-only"
-                aria-haspopup="menu"
                 aria-expanded={menu === "down"}
                 aria-controls="account-menu-down"
                 aria-label={t("nav.account")}
@@ -361,7 +399,7 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
                 <Icon name={item.icon} size="md" />
                 {/* Short labels (at most SHORT_LABEL_MAX letters, lib/nav.ts): six tabs share a phone's width. */}
                 <span className="app-tab-label">{t(`nav.short.${item.key}`)}</span>
-                {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} small />}
+                {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} label={t("nav.reviewDue", { n: reviewDue })} small />}
               </Link>
             );
           })}

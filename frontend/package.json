@@ -8,6 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "check-ui": "node scripts/check-ui.mjs",
+    "test": "node --experimental-strip-types --no-warnings --test \"scripts/*.test.mjs\"",
+    "test:band": "node --experimental-strip-types --no-warnings --test scripts/band.test.mjs",
+    "test:password": "node --experimental-strip-types --no-warnings --test scripts/password.test.mjs",
+    "test:query-keys": "node --experimental-strip-types --no-warnings --test scripts/query-keys.test.mjs",
     "test:theme": "node --experimental-strip-types --no-warnings --test scripts/theme.test.mjs",
     "test:progress": "node --experimental-strip-types --no-warnings --test scripts/progress-range.test.mjs",
     "test:games": "node --experimental-strip-types --no-warnings --test scripts/games.test.mjs",
@@ -26,9 +30,12 @@
     "test:mouth": "node --experimental-strip-types --no-warnings --test scripts/mouth-shapes.test.mjs",
     "test:mouth3d": "node --experimental-strip-types --no-warnings --test scripts/mouth-3d.test.mjs",
     "test:mock-test": "node --experimental-strip-types --no-warnings --test scripts/mock-test.test.mjs scripts/wav-split.test.mjs",
+    "test:ielts-flow": "node --experimental-strip-types --no-warnings --test scripts/ielts-flow.test.mjs",
     "test:turn-taking": "node --experimental-strip-types --no-warnings --test scripts/turn-taking.test.mjs",
     "test:depth": "node --experimental-strip-types --no-warnings --test scripts/depth.test.mjs",
-    "test:practice-result": "node --experimental-strip-types --no-warnings --test scripts/practice-result.test.mjs"
+    "test:practice-result": "node --experimental-strip-types --no-warnings --test scripts/practice-result.test.mjs",
+    "test:ui-states": "node --experimental-strip-types --no-warnings --test scripts/i18n-plural.test.mjs scripts/query-state.test.mjs",
+    "test:tabs": "node --experimental-strip-types --no-warnings --test scripts/tab-keys.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.2",

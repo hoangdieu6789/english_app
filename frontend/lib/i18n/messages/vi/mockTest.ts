@@ -20,9 +20,10 @@ export const mockTest = {
   "mock.intro.part3": "{n} câu hỏi thảo luận liên quan đến chủ đề Part 2.",
   "mock.intro.noteRecord":
     "Mỗi câu Part 1 và Part 3 ghi âm tối đa {s} giây. Bài nói Part 2 là một bản ghi liền; sau đó được chia ở chỗ ngắt nghỉ thành các đoạn tối đa {s} giây để chấm, rồi gộp điểm lại.",
-  "mock.intro.noteHistory": "Mỗi câu trả lời được lưu vào Lịch sử. Câu hỏi thêm của AI chỉ có ở chế độ trực tiếp, khi bạn bật nó. Tải lại trang sẽ kết thúc bài thi.",
+  "mock.intro.noteHistory": "Mỗi câu trả lời được lưu vào Lịch sử. Câu hỏi thêm của AI chỉ có ở chế độ trực tiếp, khi bạn bật nó.",
+  "mock.intro.reloadWarning": "Đừng tải lại trang khi đang thi: tải lại sẽ kết thúc bài thi.",
   "mock.intro.noteQuota":
-    "Một bài thi đầy đủ dùng khoảng {n} lượt AI (mỗi câu trả lời một lượt chấm, bài nói Part 2 tối đa 3 lượt, và mỗi câu hỏi thêm của AI 2 lượt: viết câu hỏi và chấm câu trả lời của bạn). AI miễn phí cho khoảng {limit} lượt mỗi ngày, nên mỗi ngày bạn làm được vài bài thi đầy đủ.",
+    "Một bài thi đầy đủ dùng khoảng {n} trong {limit} lượt AI miễn phí mỗi ngày, nên mỗi ngày bạn làm được vài bài thi đầy đủ.",
   "mock.options": "Tùy chọn",
   "mock.autoNext": "Tự chuyển sang câu tiếp theo",
   "mock.autoNextHint": "Sau mỗi câu trả lời, giám khảo hỏi ngay câu tiếp. Việc chấm điểm chạy ngầm.",
@@ -54,7 +55,7 @@ export const mockTest = {
   "mock.notScoredYetHint": "AI chấm lâu hơn bình thường. Điểm sẽ hiện trong Lịch sử khi chấm xong.",
   "mock.noAiScore":
     "AI chưa chấm được độ trôi chảy, từ vựng và ngữ pháp (có thể AI đang bận hoặc đã hết lượt miễn phí trong ngày). Ở đây chỉ tính điểm Phát âm.",
-  "mock.quotaShort": "Chưa chấm: đã hết lượt AI trong ngày.",
+  "mock.quotaShort": "Chưa chấm: đã hết lượt AI miễn phí hôm nay.",
   "mock.quotaRest": "Phần còn lại của bài thi này không chấm được hôm nay. Bạn vẫn có thể làm tiếp để luyện tập.",
   "mock.bandShort": "Band {band}",
   "mock.openHistory": "Xem trong Lịch sử",
@@ -68,7 +69,7 @@ export const mockTest = {
   "mock.report.grading": "Đang chấm: {n}. Kết quả tự cập nhật.",
   "mock.report.missing": "Chưa có điểm cho: {missing}. Band chỉ tính từ các tiêu chí còn lại.",
   "mock.report.answered": "Đã trả lời: {n}/{total}",
-  "mock.report.disclaimer": "Đây là ước tính từ Azure và AI, không phải điểm IELTS chính thức.",
+  "mock.report.disclaimer": "Đây là điểm ước tính do máy chấm, không phải điểm IELTS chính thức.",
   "mock.backToPractice": "Về trang luyện nói",
   "mock.again": "Thi thử bài mới",
   "mock.practiceLink.title": "Sẵn sàng thi cả ba phần?",

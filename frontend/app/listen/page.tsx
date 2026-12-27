@@ -3,9 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
 import { useI18n } from "@/lib/i18n";
+import { useTabs } from "@/lib/use-tabs";
 import { goalsQuery } from "@/lib/review-api";
 import {
   AI_KINDS,
@@ -21,6 +23,8 @@ import {
 } from "@/lib/listening-api";
 import { fmtTime } from "@/components/listening/lesson-audio";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 
 // Listening library (LISTEN-001): one tab per source. AI: make a lesson (kind, topic, band).
@@ -43,21 +47,23 @@ export default function ListenPage() {
     setTab(s);
     localStorage.setItem(TAB_KEY, s);
   }
+  // Automatic activation: a source tab only swaps the list (cached per source).
+  const tabs = useTabs({ tabs: SOURCES, selected: tab, onSelect: pick, label: t("listen.tabs") });
 
   return (
     <AppShell width={980}>
       <div className="fade" style={{ maxWidth: 980, margin: "0 auto", display: "flex", flexDirection: "column", gap: 18 }}>
         <div style={{ display: "flex", justifyContent: "safe center", minWidth: 0 }}>
-          <div role="tablist" aria-label={t("listen.tabs")} className="ls-seg">
+          <div {...tabs.listProps} className="ls-seg">
             {SOURCES.map((s) => (
-              <button key={s} type="button" role="tab" id={`tab-${s}`} aria-controls="lesson-panel" aria-selected={tab === s} onClick={() => pick(s)}>
+              <button key={s} {...tabs.tabProps(s)} onClick={() => pick(s)}>
                 <Icon name={s === "ai" ? "ai" : s === "voa" ? "headphones" : "upload"} size="sm" />
                 {t(`listen.tab.${s}`)}
               </button>
             ))}
           </div>
         </div>
-        <div id="lesson-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        <div {...tabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <p style={{ margin: 0, color: "var(--ds-text-muted)", textAlign: "center" }}>{t(`listen.tabHint.${tab}`)}</p>
           <Library key={tab} source={tab} />
         </div>
@@ -75,12 +81,13 @@ function Library({ source }: { source: LessonSource }) {
     refetchInterval: (query) => (query.state.data?.lessons.some((l) => l.status === "pending") ? 5000 : false),
   });
   const lessons = q.data?.lessons ?? [];
+  const view = queryView(q);
 
   async function remove(l: LessonSummary) {
     if (!window.confirm(t("listen.confirmDelete", { title: l.title }))) return;
     try {
       await deleteLesson(l.id);
-      void qc.invalidateQueries({ queryKey: ["lessons", source] });
+      void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource(source) });
     } catch (e) {
       window.alert(e instanceof Error ? e.message : t("listen.err.delete"));
     }
@@ -89,8 +96,12 @@ function Library({ source }: { source: LessonSource }) {
   return (
     <>
       {source === "ai" ? <NewLessonForm canGenerate={q.data?.canGenerate ?? true} /> : <ImportForm source={source} />}
-      {q.isError && <div style={{ color: "var(--ds-danger)" }}>{t("listen.err.load")}</div>}
-      {q.isLoading && (
+      {view.failed && (
+        <div className="ds-card">
+          <ErrorState message={t("listen.err.load")} onRetry={() => void q.refetch()} retrying={view.retrying} />
+        </div>
+      )}
+      {view.loading && (
         <Loading className="ls-grid">
           {[0, 1, 2].map((i) => (
             <SkeletonCard key={i} lines={2} height={150} />
@@ -109,9 +120,12 @@ function Library({ source }: { source: LessonSource }) {
 
 function LessonCard({ l, onDelete }: { l: LessonSummary; onDelete: () => void }) {
   const { t } = useI18n();
+  // A lesson that is still being made can't be deleted (its "Making…" chip must stay visible).
+  const canDelete = l.canDelete && l.status !== "pending";
   const body = (
     <>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {/* The chip row keeps room on the right for the round delete button, so it never covers a chip. */}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingRight: canDelete ? 48 : 0 }}>
         <span className="ls-tag" data-tone="accent">
           {t(`listen.kind.${l.kind}`)}
         </span>
@@ -147,7 +161,7 @@ function LessonCard({ l, onDelete }: { l: LessonSummary; onDelete: () => void })
       ) : (
         <div className="ds-card ls-lesson">{body}</div>
       )}
-      {l.canDelete && (
+      {canDelete && (
         <button type="button" className="ls-round" onClick={onDelete} aria-label={t("listen.delete")} title={t("listen.delete")} style={{ position: "absolute", top: 10, right: 10 }}>
           <Icon name="trash" size="sm" />
         </button>
@@ -174,7 +188,7 @@ function NewLessonForm({ canGenerate }: { canGenerate: boolean }) {
     try {
       await generateLesson(kind, topic, myBand);
       setTopic("");
-      void qc.invalidateQueries({ queryKey: ["lessons", "ai"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource("ai") });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("listen.err.generate"));
     } finally {
@@ -252,7 +266,7 @@ function ImportForm({ source }: { source: "voa" | "mine" }) {
       await importLesson(f);
       setF(EMPTY(source));
       setOpen(false);
-      void qc.invalidateQueries({ queryKey: ["lessons", source] });
+      void qc.invalidateQueries({ queryKey: queryKeys.lessonsBySource(source) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("listen.err.import"));
     } finally {

@@ -4,13 +4,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { AppShell } from "@/components/app-shell";
 import { Icon } from "@/components/icon";
+import { ErrorState } from "@/components/error-state";
+import { isClientError, queryView } from "@/lib/query-state";
+import { Loading, SkeletonCard } from "@/components/skeleton";
 import { useI18n } from "@/lib/i18n";
 import { fetchLesson, lessonAudioSrc, saveLessonProgress, type Lesson } from "@/lib/listening-api";
 import { PlayerControls, useLessonAudio } from "@/components/listening/lesson-audio";
 import { SaveBar, Transcript } from "@/components/listening/transcript";
 import { Dictation } from "@/components/listening/dictation";
+import { useTabs } from "@/lib/use-tabs";
+
+const MODES = ["listen", "dictation"] as const;
 
 // One listening lesson: Listen (player, transcript that can be hidden, save words) and
 // Dictation. YouTube lessons embed the player; the transcript does not follow the video.
@@ -18,7 +25,14 @@ import { Dictation } from "@/components/listening/dictation";
 export default function LessonPage() {
   const { t } = useI18n();
   const params = useParams<{ id: string }>();
-  const q = useQuery({ queryKey: ["lesson", params.id], queryFn: () => fetchLesson(params.id) });
+  const q = useQuery({
+    queryKey: queryKeys.lesson(params.id),
+    queryFn: () => fetchLesson(params.id),
+    // A 4xx (deleted lesson, bad id) will not change: don't refetch it behind the learner's back.
+    refetchOnWindowFocus: (query) => !isClientError(query.state.error),
+    refetchOnReconnect: (query) => !isClientError(query.state.error),
+  });
+  const view = queryView(q);
   return (
     <AppShell width={860}>
       <div className="fade" style={{ maxWidth: 860, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
@@ -26,8 +40,23 @@ export default function LessonPage() {
           <Icon name="back" />
           <span>{t("listen.back")}</span>
         </Link>
-        {q.isLoading && <div style={{ color: "var(--ds-text-muted)" }}>{t("common.loading")}</div>}
-        {q.isError && <div style={{ color: "var(--ds-danger)" }}>{q.error instanceof Error ? q.error.message : t("listen.err.loadLesson")}</div>}
+        {view.loading && (
+          // The shape of the lesson: header, player, transcript.
+          <Loading style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <SkeletonCard lines={2} height={110} />
+            <SkeletonCard lines={2} title={false} height={120} />
+            <SkeletonCard lines={6} height={280} />
+          </Loading>
+        )}
+        {view.failed && (
+          <div className="ds-card">
+            {isClientError(q.error) ? (
+              <ErrorState title={t("listen.notFound")} message={t("listen.notFoundBody")} />
+            ) : (
+              <ErrorState message={t("listen.err.loadLesson")} onRetry={() => void q.refetch()} retrying={view.retrying} />
+            )}
+          </div>
+        )}
         {q.data && <LessonView lesson={q.data} />}
       </div>
     </AppShell>
@@ -54,6 +83,9 @@ function LessonView({ lesson }: { lesson: Lesson }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audio = useLessonAudio(audioRef, onTime);
   const hasText = lesson.segments.length > 0;
+  // Manual activation: leaving Dictation ends the run (typed lines are lost), so the arrows only
+  // move the focus; Enter / Space switches.
+  const modeTabs = useTabs({ tabs: MODES, selected: mode, onSelect: setMode, label: t("listen.mode"), activation: "manual" });
 
   // Start where the learner stopped last time.
   useEffect(() => {
@@ -76,11 +108,9 @@ function LessonView({ lesson }: { lesson: Lesson }) {
             {t(`listen.kind.${lesson.kind}`)}
           </span>
           {lesson.band > 0 && <span className="ls-tag">Band {lesson.band.toFixed(1)}</span>}
-          {lesson.speakers?.map((s) => (
-            <span key={s.name} className="ls-tag">
-              {s.name}
-            </span>
-          ))}
+          {lesson.speakers && lesson.speakers.length > 0 && (
+            <span className="ls-tag">{t("listen.voices", { names: lesson.speakers.map((s) => s.name).join(", ") })}</span>
+          )}
         </div>
         <h2 style={{ margin: 0, font: "700 var(--text-2xl)/1.25 var(--font-display)" }}>{lesson.title}</h2>
         {(lesson.credit || lesson.sourceUrl) && (
@@ -118,9 +148,9 @@ function LessonView({ lesson }: { lesson: Lesson }) {
 
       {hasText ? (
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <div role="tablist" aria-label={t("listen.mode")} className="ls-seg">
-            {(["listen", "dictation"] as const).map((m) => (
-              <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>
+          <div {...modeTabs.listProps} className="ls-seg">
+            {MODES.map((m) => (
+              <button key={m} {...modeTabs.tabProps(m)} onClick={() => setMode(m)}>
                 <Icon name={m === "listen" ? "headphones" : "keyboard"} size="sm" />
                 {t(`listen.mode.${m}`)}
               </button>
@@ -139,35 +169,40 @@ function LessonView({ lesson }: { lesson: Lesson }) {
         </div>
       )}
 
-      {hasText && mode === "listen" && (
-        <>
-          {lesson.phrases.length > 0 && (
-            <div className="ds-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ fontWeight: 700 }}>{t("listen.phrases.title")}</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {lesson.phrases.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    className="ls-chip"
-                    onClick={() => setPhrase({ text: p, context: lesson.segments.find((s) => s.text.toLowerCase().includes(p.toLowerCase()))?.text ?? "" })}
-                    aria-label={t("listen.phrases.save", { text: p })}
-                  >
-                    <Icon name="bookmark" size="sm" />
-                    {p}
-                  </button>
-                ))}
+      {hasText && (
+        <div {...modeTabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {mode === "listen" ? (
+            <>
+              {lesson.phrases.length > 0 && (
+                <div className="ds-card" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ fontWeight: 700 }}>{t("listen.phrases.title")}</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {lesson.phrases.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className="ls-chip"
+                        onClick={() => setPhrase({ text: p, context: lesson.segments.find((s) => s.text.toLowerCase().includes(p.toLowerCase()))?.text ?? "" })}
+                        aria-label={t("listen.phrases.save", { text: p })}
+                      >
+                        <Icon name="bookmark" size="sm" />
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {phrase && <SaveBar key={phrase.text} pick={phrase} lessonId={lesson.id} onClose={() => setPhrase(null)} />}
+              <div className="ds-card" style={{ padding: "14px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+                <p style={{ margin: "0 6px", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{hidden ? t("listen.transcript.hiddenNote") : t("listen.save.hint")}</p>
+                <Transcript lesson={lesson} audio={lesson.videoId ? null : audio} hidden={hidden} />
               </div>
-            </div>
+            </>
+          ) : (
+            <Dictation lesson={lesson} audio={lesson.videoId ? null : audio} />
           )}
-          {phrase && <SaveBar key={phrase.text} pick={phrase} lessonId={lesson.id} onClose={() => setPhrase(null)} />}
-          <div className="ds-card" style={{ padding: "14px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
-            <p style={{ margin: "0 6px", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{hidden ? t("listen.transcript.hiddenNote") : t("listen.save.hint")}</p>
-            <Transcript lesson={lesson} audio={lesson.videoId ? null : audio} hidden={hidden} />
-          </div>
-        </>
+        </div>
       )}
-      {hasText && mode === "dictation" && <Dictation lesson={lesson} audio={lesson.videoId ? null : audio} />}
     </>
   );
 }

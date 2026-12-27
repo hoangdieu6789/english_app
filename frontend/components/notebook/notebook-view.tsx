@@ -3,12 +3,15 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/icon";
 import { useRecorder } from "@/lib/use-recorder";
 import { scoreColor } from "@/lib/score-color";
 import { removeReviewWord } from "@/lib/review-api";
 import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { queryView } from "@/lib/query-state";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import {
   gradeSentence,
@@ -36,6 +39,7 @@ export function NotebookView() {
   const { t } = useI18n();
   const qc = useQueryClient();
   const q = useQuery(notebookQuery);
+  const view = queryView(q);
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -58,8 +62,8 @@ export function NotebookView() {
       setAdd("");
       setOpen(r.card.id);
       setAddMsg(r.lookedUp ? t("listen.save.saved", { word: r.card.word, meaning: r.card.meaning }) : t("listen.save.savedNoMeaning", { word: r.card.word }));
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
-      void qc.invalidateQueries({ queryKey: ["review"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
+      void qc.invalidateQueries({ queryKey: queryKeys.review() });
     } catch (err) {
       setAddMsg(err instanceof Error ? err.message : t("notebook.err.save"));
     } finally {
@@ -98,14 +102,14 @@ export function NotebookView() {
         <input className="ds-input" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("notebook.search")} aria-label={t("notebook.search")} style={{ flex: 1, minWidth: 160 }} />
       </div>
 
-      {q.isLoading && (
+      {view.loading && (
         <Loading style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {[0, 1, 2].map((i) => (
             <SkeletonCard key={i} lines={2} height={120} />
           ))}
         </Loading>
       )}
-      {q.isError && <div style={{ color: "var(--ds-danger)" }}>{t("notebook.err.load")}</div>}
+      {view.failed && <ErrorState message={t("notebook.err.load")} onRetry={() => void q.refetch()} retrying={view.retrying} />}
       {q.data && cards.length === 0 && <EmptyState compact icon="notebook" title={t("notebook.empty")} />}
       {q.data && cards.length > 0 && shown.length === 0 && <div style={{ color: "var(--ds-text-muted)", textAlign: "center", padding: 20 }}>{t("notebook.noMatch")}</div>}
       {q.data && cards.length > 0 && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("notebook.count", { n: shown.length })}</div>}
@@ -129,7 +133,7 @@ function NotebookItem({ card, open, onToggle, passScore }: { card: NotebookCard;
     setBusy(true);
     try {
       await saveToNotebook(card.word, card.context, card.lessonId);
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
     } finally {
       setBusy(false);
     }
@@ -138,8 +142,8 @@ function NotebookItem({ card, open, onToggle, passScore }: { card: NotebookCard;
   async function remove() {
     if (!window.confirm(t("notebook.confirmRemove", { word: card.word }))) return;
     await removeReviewWord(card.id);
-    void qc.invalidateQueries({ queryKey: ["notebook"] });
-    void qc.invalidateQueries({ queryKey: ["review"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
+    void qc.invalidateQueries({ queryKey: queryKeys.review() });
   }
 
   return (
@@ -241,7 +245,7 @@ function SentencePractice({ card, passScore }: { card: NotebookCard; passScore: 
       const s = await gradeSentence(card.id, text);
       setLast(s);
       if (s.accepted) setText("");
-      void qc.invalidateQueries({ queryKey: ["notebook"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.notebook() });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("notebook.err.grade"));
     } finally {

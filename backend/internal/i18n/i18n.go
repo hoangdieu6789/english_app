@@ -104,6 +104,7 @@ const (
 	MsgSentenceBusy    = "sentence_busy"
 	MsgFollowupInvalid = "followup_invalid"
 	MsgExaminerBusy    = "examiner_busy"
+	MsgPasswordTooLong = "password_too_long" // %d: the maximum in bytes
 )
 
 var backendMessages = map[string]map[string]string{
@@ -127,6 +128,7 @@ var backendMessages = map[string]map[string]string{
 		MsgSentenceBusy:    "AI đang bận, chưa tạo được câu mới. Thử lại sau ít phút.",
 		MsgFollowupInvalid: "Chưa gửi được câu trả lời cho giám khảo. Hãy trả lời lại rồi thử lần nữa.",
 		MsgExaminerBusy:    "Giám khảo AI đang bận, chưa đặt được câu hỏi tiếp. Thử lại sau ít phút.",
+		MsgPasswordTooLong: "Mật khẩu quá dài: tối đa %d byte (khoảng 72 chữ không dấu, ít hơn nếu có dấu).",
 		MsgResetBody: "Xin chào,\n\nBạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu Boltwise cho %[1]s.\n" +
 			"Mở link sau trong 30 phút để đặt mật khẩu mới:\n\n%[2]s\n\n" +
 			"Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu cũ vẫn dùng được.\n",
@@ -151,6 +153,7 @@ var backendMessages = map[string]map[string]string{
 		MsgSentenceBusy:    "The AI is busy and could not make a new sentence. Try again in a few minutes.",
 		MsgFollowupInvalid: "Your answer could not be sent to the examiner. Answer again, then try once more.",
 		MsgExaminerBusy:    "The AI examiner is busy and could not ask a follow-up. Try again in a few minutes.",
+		MsgPasswordTooLong: "The password is too long: at most %d bytes (72 plain letters, fewer with accents or emoji).",
 		MsgResetBody: "Hello,\n\nYou (or someone else) asked to reset the Boltwise password for %[1]s.\n" +
 			"Open this link within 30 minutes to set a new password:\n\n%[2]s\n\n" +
 			"If you did not ask for this, ignore this email; your current password still works.\n",

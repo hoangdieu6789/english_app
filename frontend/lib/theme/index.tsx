@@ -22,13 +22,6 @@ function sset(key: string, value: string): void {
     // not saved
   }
 }
-function sdel(key: string): void {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    // nothing to remove
-  }
-}
 export { PALETTES } from "./boot";
 
 // The learner's theme lives in localStorage (per device). React reads it with
@@ -208,12 +201,6 @@ function subscribeHtmlClass(cb: () => void) {
 /** True when the page is dark right now (whatever the mode). */
 export function useResolvedDark(): boolean {
   return useSyncExternalStore(subscribeHtmlClass, () => document.documentElement.classList.contains("dark"), () => false);
-}
-
-/** Forgets the saved location (the next "time" pick asks again). */
-export function clearGeo() {
-  sdel(GEO_KEY);
-  emit();
 }
 
 /** Today's sunrise and sunset at geo (for the switch's note). */
