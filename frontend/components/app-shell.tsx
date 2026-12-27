@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +16,7 @@ import { Brand } from "@/components/brand";
 import { Icon } from "@/components/icon";
 import { Loading, Skeleton } from "@/components/skeleton";
 import { isLang, useI18n } from "@/lib/i18n";
-import { NAV_ITEMS, OTHER_PAGES, PHONE_MORE, PHONE_QUERY, PHONE_TABS } from "@/lib/nav";
+import { NAV_GROUPS, NAV_ITEMS, OTHER_PAGES, PHONE_MORE, PHONE_QUERY, PHONE_TABS } from "@/lib/nav";
 
 function initials(email: string) {
   return email.split("@")[0].slice(0, 2).toUpperCase();
@@ -159,11 +159,21 @@ function ShellSkeleton({ width }: { width: number }) {
           <Skeleton w={150} h={40} r="var(--ds-radius-lg)" />
           <Skeleton w={170} h={12} />
         </div>
-        <div style={{ padding: 12, display: "flex", flexDirection: "column", gap: 4 }}>
-          {Array.from({ length: 7 }, (_, i) => (
-            <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 48, padding: "0 14px" }}>
-              <Skeleton w={20} h={20} r="var(--ds-radius-sm)" />
-              <Skeleton w={90 + ((i * 23) % 40)} h={14} />
+        {/* Home, then each group: a label line and its pages (the same rows as the real nav). */}
+        <div className="app-nav">
+          {[null, ...NAV_GROUPS].map((g) => (
+            <div key={g ?? "home"} className="app-nav-group">
+              {g && (
+                <div className="app-nav-label">
+                  <Skeleton w={70} h={12} />
+                </div>
+              )}
+              {NAV_ITEMS.filter((i) => i.group === g).map((item, i) => (
+                <div key={item.key} className="navitem">
+                  <Skeleton w={20} h={20} r="var(--ds-radius-sm)" />
+                  <Skeleton w={80 + ((i * 23) % 40)} h={14} />
+                </div>
+              ))}
             </div>
           ))}
         </div>
@@ -256,7 +266,8 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   }
 
   const page = [...NAV_ITEMS, ...OTHER_PAGES].find((i) => pathname === i.href || pathname.startsWith(i.href + "/"))?.key;
-  const [pageTitle, pageSubtitle] = page ? [t(`nav.title.${page}`), t(`nav.sub.${page}`)] : ["", ""];
+  // One name per page: the title is the nav label (nav.<page>).
+  const [pageTitle, pageSubtitle] = page ? [t(`nav.${page}`), t(`nav.sub.${page}`)] : ["", ""];
   const email = user?.email ?? "";
   const streakLabel =
     streakState === "value" ? t("nav.streak", { n: streak }) : streakState === "failed" ? t("nav.streakUnknown") : t("nav.noStreak");
@@ -318,15 +329,25 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
           <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", marginTop: 6 }}>{t("nav.tagline")}</div>
         </div>
 
-        <nav aria-label={t("nav.menu")} style={{ padding: "12px", display: "flex", flexDirection: "column", gap: 4 }}>
-          {NAV_ITEMS.map((item) => {
-            const active = item.key === page;
-            return (
-              <Link key={item.key} href={item.href} className="navitem" aria-current={active ? "page" : undefined}>
+        {/* Home, then the pages grouped by what the learner does. Each group is role="group"
+            named by its visible label (not a heading: the page's h1 comes after the sidebar). */}
+        <nav aria-label={t("nav.menu")} className="app-nav">
+          {[null, ...NAV_GROUPS].map((g) => {
+            const links = NAV_ITEMS.filter((i) => i.group === g).map((item) => (
+              <Link key={item.key} href={item.href} className="navitem" aria-current={item.key === page ? "page" : undefined}>
                 <Icon name={item.icon} size="md" />
                 <span>{t(`nav.${item.key}`)}</span>
                 {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} label={t("nav.reviewDue", { n: reviewDue })} />}
               </Link>
+            ));
+            if (!g) return <Fragment key="home">{links}</Fragment>;
+            return (
+              <div key={g} role="group" aria-labelledby={`nav-group-${g}`} className="app-nav-group">
+                <div id={`nav-group-${g}`} className="app-nav-label">
+                  {t(`nav.group.${g}`)}
+                </div>
+                {links}
+              </div>
             );
           })}
         </nav>
@@ -409,12 +430,11 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
           {PHONE_TABS.map((item) => {
             const active = item.key === page;
             return (
-              // The accessible name is the visible short label (WCAG 2.5.3, voice control: "click Stats");
-              // the full name is the tooltip / description.
-              <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined} title={t(`nav.${item.key}`)}>
+              // The label is the page's one name (the same as the sidebar and the title); a two-word
+              // name may wrap onto two lines (every word fits a tab at 320px: TAB_WORD_MAX_PX, lib/nav.ts).
+              <Link key={item.key} href={item.href} aria-current={active ? "page" : undefined}>
                 <Icon name={item.icon} size="md" />
-                {/* Short labels (at most SHORT_LABEL_MAX letters, lib/nav.ts): six tabs share a phone's width. */}
-                <span className="app-tab-label">{t(`nav.short.${item.key}`)}</span>
+                <span className="app-tab-label">{t(`nav.${item.key}`)}</span>
                 {item.key === "review" && reviewDue > 0 && <Badge n={reviewDue} label={t("nav.reviewDue", { n: reviewDue })} small />}
               </Link>
             );

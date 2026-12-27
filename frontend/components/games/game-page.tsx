@@ -24,7 +24,7 @@ export function GamePage({ id, board }: { id: GameId; board: (deck: GameDeck) =>
       <div className="fade" style={{ display: "grid", gap: 16 }}>
         <Link href="/games" className="ds-back">
           <Icon name="back" />
-          <span>{t("games.backToGames")}</span>
+          <span>{t("nav.backTo")} {t("nav.games")}</span>
         </Link>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <span className="game-tile-icon" aria-hidden>

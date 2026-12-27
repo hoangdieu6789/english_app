@@ -18,7 +18,7 @@ export const chunking: Record<keyof typeof source, string> = {
   "chunk.marks.wordMissing": "Pause briefly before \"{word}\"",
   "chunk.marks.count": "{n} to fix",
 
-  "chunk.save": "Save to notebook",
+  "chunk.save": "Save to My words",
   "chunk.saved": "Saved",
   "chunk.saveFailed": "Could not save, try again",
 

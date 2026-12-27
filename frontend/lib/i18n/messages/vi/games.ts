@@ -11,7 +11,7 @@ export const games = {
   "games.deck.band6": "Band 6",
   "games.deck.band7": "Band 7",
   "games.deck.band8": "Band 8",
-  "games.deck.mineHint": "Từ bạn phát âm sai và từ mới trong mục Ôn từ, từ chơi sai được hỏi trước. Ít từ thì thêm từ theo band của bạn.",
+  "games.deck.mineHint": "Từ bạn phát âm sai và từ mới trong Sổ từ, từ chơi sai được hỏi trước. Ít từ thì thêm từ theo band của bạn.",
   "games.deck.bandHint": "Từ thông dụng (NGSL/NAWL) ở mức band này, chọn ngẫu nhiên.",
 
   "games.hud.score": "Điểm",
@@ -30,13 +30,12 @@ export const games = {
   "games.next": "Câu tiếp",
   "games.again": "Chơi lại",
   "games.changeDeck": "Đổi bộ từ",
-  "games.backToGames": "Về danh sách trò chơi",
 
   "games.end.correct": "Đúng {n}/{total}",
   "games.end.best": "Kỷ lục {n}",
   "games.end.newBest": "Kỷ lục mới!",
   "games.end.learn": "{n} từ cần nhớ",
-  "games.end.reviewNote": "Từ nằm trong mục Ôn từ sẽ được đưa lên để ôn ngay.",
+  "games.end.reviewNote": "Từ nằm trong Sổ từ sẽ được đưa lên để ôn ngay.",
   "games.end.perfect": "Không sai từ nào. Tuyệt!",
   "games.end.great": "Xuất sắc!",
   "games.end.good": "Làm tốt lắm!",

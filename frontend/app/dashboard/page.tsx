@@ -99,7 +99,7 @@ function AccuracyTrend({ p }: { p: ProgressSummary }) {
       <div className="ds-section-head">
         <h2 id="dash-trend-title" className="ds-section-title">{t("dashboard.trend.title")}</h2>
         <Link href="/progress" className="ds-tap" style={{ fontSize: "var(--text-sm)", fontWeight: 600 }}>
-          {t("dashboard.details")} <Icon name="chevronRight" />
+          {t("nav.progress")} <Icon name="chevronRight" />
         </Link>
       </div>
       {weeks.length === 0 ? (

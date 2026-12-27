@@ -8,7 +8,6 @@ export const history: Record<keyof typeof source, string> = {
   "history.empty": "No speaking attempts yet.",
   "history.emptyJoke": "No spells cast yet.",
   "history.practiceNow": "Start practising",
-  "history.back": "Speaking history",
   "history.notFound": "This attempt was not found.",
   "history.notFoundBody": "It may have been deleted. Go back to your history to pick another one.",
   "history.err.loadAttempt": "Could not open this attempt. Check your connection and try again.",

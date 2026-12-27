@@ -40,7 +40,7 @@ export const review: Record<keyof typeof source, string> = {
   "review.practice": "Practise speaking",
   "review.badge.vocab": "New word · band {band}",
   "review.badge.pron": "Pronunciation · wrong {n, plural, one {once} other {# times}}",
-  "review.badge.saved": "Notebook · saved",
+  "review.badge.saved": "Saved by you",
   "review.streak": "Remembered {n, plural, one {# time} other {# times}} in a row",
   "review.lapses": "Forgot {n, plural, one {once} other {# times}}",
   "review.newCard": "New card",
