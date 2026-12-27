@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/google/uuid"
@@ -121,13 +124,16 @@ func toCatalogJSON(c *service.Catalog) catalogJSON {
 // learnerPlansJSON: GET /api/billing/plans. Only active prices; founding prices only when
 // the learner may buy them (foundingUntil = the last day of the founding price).
 type learnerPlansJSON struct {
-	Prices          []priceJSON       `json:"prices"`
-	Limits          []limitJSON       `json:"limits"`
-	PaymentsEnabled bool              `json:"paymentsEnabled"`
-	FoundingUntil   *time.Time        `json:"foundingUntil"`
-	Bank            *bankJSON         `json:"bank"`
-	Orders          []orderJSON       `json:"orders"`
-	Entitlements    *entitlementsJSON `json:"entitlements,omitempty"`
+	Prices          []priceJSON `json:"prices"`
+	Limits          []limitJSON `json:"limits"`
+	PaymentsEnabled bool        `json:"paymentsEnabled"`
+	// PaymentMode: "payos" (checkout through payOS), "manual" (VietQR transfer matched by
+	// hand) or "" (off).
+	PaymentMode   string            `json:"paymentMode"`
+	FoundingUntil *time.Time        `json:"foundingUntil"`
+	Bank          *bankJSON         `json:"bank"`
+	Orders        []orderJSON       `json:"orders"`
+	Entitlements  *entitlementsJSON `json:"entitlements,omitempty"`
 	// TermsAccepted: the learner accepted the terms (needed before the first order);
 	// TermsVersion is the version to send to POST /api/me/accept-terms.
 	TermsAccepted bool   `json:"termsAccepted"`
@@ -141,7 +147,7 @@ type bankJSON struct {
 	BankName    string `json:"bankName"`
 }
 
-// orderJSON: a manual order (learner and admin).
+// orderJSON: an order (learner and admin). provider: manual | payos.
 type orderJSON struct {
 	ID         uuid.UUID   `json:"id"`
 	Code       string      `json:"code"`
@@ -155,7 +161,49 @@ type orderJSON struct {
 	ExpiresAt  time.Time   `json:"expiresAt"`
 	CreatedAt  time.Time   `json:"createdAt"`
 	Expired    bool        `json:"expired"`
+	Provider   string      `json:"provider"`
 	VietQR     *vietQRJSON `json:"vietqr,omitempty"`
+	// PayOS: the payOS checkout of a pending, unexpired payOS order (P3).
+	PayOS *payOSCheckoutJSON `json:"payos,omitempty"`
+}
+
+// payOSCheckoutJSON: where to pay a payOS order: the payOS page (checkoutUrl) or the QR
+// (qrImageUrl: VietQR Quick Link of the account and memo payOS gave; qrCode: the raw VietQR
+// payload) with the same data as text.
+type payOSCheckoutJSON struct {
+	CheckoutURL   string `json:"checkoutUrl"`
+	QRCode        string `json:"qrCode"`
+	QRImageURL    string `json:"qrImageUrl"`
+	BankBIN       string `json:"bankBin"`
+	AccountNumber string `json:"accountNumber"`
+	AccountName   string `json:"accountName"`
+	Description   string `json:"description"`
+	Amount        int64  `json:"amount"`
+}
+
+func toPayOSCheckout(o sqlcgen.PaymentOrder) *payOSCheckoutJSON {
+	if o.Provider != service.ProviderPayOS || !o.CheckoutUrl.Valid {
+		return nil
+	}
+	out := &payOSCheckoutJSON{CheckoutURL: o.CheckoutUrl.String, QRCode: o.QrCode.String, Amount: o.AmountVnd, Description: o.Code}
+	var to service.PayTo
+	if len(o.PayTo) > 0 && json.Unmarshal(o.PayTo, &to) == nil && to.BIN != "" && to.AccountNumber != "" {
+		out.BankBIN, out.AccountNumber, out.AccountName = to.BIN, to.AccountNumber, to.AccountName
+		if to.Description != "" {
+			out.Description = to.Description
+		}
+		if to.Amount > 0 {
+			out.Amount = to.Amount
+		}
+		q := url.Values{}
+		q.Set("amount", fmt.Sprint(out.Amount))
+		q.Set("addInfo", out.Description)
+		if to.AccountName != "" {
+			q.Set("accountName", to.AccountName)
+		}
+		out.QRImageURL = fmt.Sprintf("https://img.vietqr.io/image/%s-%s-compact2.png?%s", url.PathEscape(to.BIN), url.PathEscape(to.AccountNumber), q.Encode())
+	}
+	return out
 }
 
 type vietQRJSON struct {
@@ -180,10 +228,14 @@ func toOrderJSON(o sqlcgen.PaymentOrder, now time.Time, qr *service.VietQR) orde
 		ID: o.ID, Code: o.Code, PriceID: o.PriceID, Plan: o.PlanCode, Months: o.Months, AmountVND: o.AmountVnd,
 		Status: o.Status, PaymentRef: textPtr(o.PaymentRef.String, o.PaymentRef.Valid), PaidAt: repository.TimePtr(o.PaidAt),
 		ExpiresAt: o.ExpiresAt.Time.UTC(), CreatedAt: o.CreatedAt.Time.UTC(),
-		Expired: o.Status == "pending" && !now.Before(o.ExpiresAt.Time),
+		Expired:  o.Status == "pending" && !now.Before(o.ExpiresAt.Time),
+		Provider: o.Provider,
 	}
-	if qr != nil && o.Status == "pending" && !out.Expired {
+	if qr != nil && o.Status == "pending" && !out.Expired && o.Provider != service.ProviderPayOS {
 		out.VietQR = &vietQRJSON{BankBIN: qr.BankBIN, AccountNo: qr.AccountNo, AccountName: qr.AccountName, Amount: qr.Amount, Content: qr.Content, ImageURL: qr.ImageURL, BankName: qr.BankName}
+	}
+	if o.Status == "pending" && !out.Expired {
+		out.PayOS = toPayOSCheckout(o)
 	}
 	return out
 }
@@ -194,11 +246,26 @@ type createdOrderJSON struct {
 	Created bool      `json:"created"` // false = the open order for this price was reused
 }
 
-// adminOrderJSON: GET /api/admin/orders rows.
+// adminOrderJSON: GET /api/admin/orders rows (P3: + the provider state).
 type adminOrderJSON struct {
 	orderJSON
-	UserID uuid.UUID `json:"userId"`
-	Email  string    `json:"email"`
+	UserID            uuid.UUID  `json:"userId"`
+	Email             string     `json:"email"`
+	ProviderOrderCode *int64     `json:"providerOrderCode"`
+	ProviderStatus    *string    `json:"providerStatus"`
+	ProviderCheckedAt *time.Time `json:"providerCheckedAt"`
+	ProviderChecks    int32      `json:"providerChecks"`
+	ProviderError     *string    `json:"providerError"`
+	ClosedAt          *time.Time `json:"closedAt"`
+}
+
+func toAdminOrderJSON(o sqlcgen.PaymentOrder, email string, now time.Time) adminOrderJSON {
+	j := toOrderJSON(o, now, nil)
+	j.PayOS = nil // the checkout is the learner's
+	return adminOrderJSON{orderJSON: j, UserID: o.UserID, Email: email,
+		ProviderOrderCode: repository.Int8Ptr(o.ProviderOrderCode), ProviderStatus: textPtr(o.ProviderStatus.String, o.ProviderStatus.Valid),
+		ProviderCheckedAt: repository.TimePtr(o.ProviderCheckedAt), ProviderChecks: o.ProviderChecks,
+		ProviderError: textPtr(o.ProviderError.String, o.ProviderError.Valid), ClosedAt: repository.TimePtr(o.ClosedAt)}
 }
 
 type adminOrderListJSON struct {
@@ -213,10 +280,83 @@ func toAdminOrderListJSON(rows []sqlcgen.AdminListOrdersRow, total int64, page, 
 	for _, r := range rows {
 		o := sqlcgen.PaymentOrder{ID: r.ID, Code: r.Code, UserID: r.UserID, PriceID: r.PriceID, PlanCode: r.PlanCode, Months: r.Months,
 			AmountVnd: r.AmountVnd, Provider: r.Provider, Status: r.Status, PaymentRef: r.PaymentRef, PaidAt: r.PaidAt, PaidBy: r.PaidBy,
-			ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt}
-		out.Items = append(out.Items, adminOrderJSON{orderJSON: toOrderJSON(o, now, nil), UserID: r.UserID, Email: r.Email})
+			ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, ProviderOrderCode: r.ProviderOrderCode, ProviderRef: r.ProviderRef,
+			ProviderStatus: r.ProviderStatus, ProviderCheckedAt: r.ProviderCheckedAt, ProviderChecks: r.ProviderChecks,
+			ProviderError: r.ProviderError, ClosedAt: r.ClosedAt}
+		out.Items = append(out.Items, toAdminOrderJSON(o, r.Email, now))
 	}
 	return out
+}
+
+// paymentTxnJSON: one provider transaction (admin order detail). Payer account: last 4 only.
+type paymentTxnJSON struct {
+	Reference           string    `json:"reference"`
+	AmountVND           int64     `json:"amountVnd"`
+	TransactionAt       *string   `json:"transactionAt"`
+	CounterAccountName  *string   `json:"counterAccountName"`
+	CounterAccountLast4 *string   `json:"counterAccountLast4"`
+	CounterBank         *string   `json:"counterBank"`
+	Source              string    `json:"source"`
+	CreatedAt           time.Time `json:"createdAt"`
+}
+
+// webhookEventJSON: one webhook call (admin order detail). payload: as stored (masked).
+type webhookEventJSON struct {
+	ID          int64           `json:"id"`
+	Reference   *string         `json:"reference"`
+	AmountVND   *int64          `json:"amountVnd"`
+	SignatureOK bool            `json:"signatureOk"`
+	Outcome     *string         `json:"outcome"`
+	Error       *string         `json:"error"`
+	ReceivedAt  time.Time       `json:"receivedAt"`
+	ProcessedAt *time.Time      `json:"processedAt"`
+	Payload     json.RawMessage `json:"payload"`
+}
+
+// adminOrderDetailJSON: GET /api/admin/orders/:id.
+type adminOrderDetailJSON struct {
+	Order        adminOrderJSON     `json:"order"`
+	Transactions []paymentTxnJSON   `json:"transactions"`
+	Webhooks     []webhookEventJSON `json:"webhooks"`
+	PayOSEnabled bool               `json:"payosEnabled"`
+}
+
+func toAdminOrderDetailJSON(d *service.OrderDetail, now time.Time, payosOn bool) adminOrderDetailJSON {
+	out := adminOrderDetailJSON{Order: toAdminOrderJSON(d.Order, d.Email, now), Transactions: make([]paymentTxnJSON, 0, len(d.Transactions)),
+		Webhooks: make([]webhookEventJSON, 0, len(d.Webhooks)), PayOSEnabled: payosOn}
+	for _, t := range d.Transactions {
+		out.Transactions = append(out.Transactions, paymentTxnJSON{Reference: t.Reference, AmountVND: t.AmountVnd,
+			TransactionAt: textPtr(t.TransactionAt.String, t.TransactionAt.Valid), CounterAccountName: textPtr(t.CounterAccountName.String, t.CounterAccountName.Valid),
+			CounterAccountLast4: textPtr(t.CounterAccountLast4.String, t.CounterAccountLast4.Valid), CounterBank: textPtr(t.CounterBank.String, t.CounterBank.Valid),
+			Source: t.Source, CreatedAt: t.CreatedAt.Time.UTC()})
+	}
+	for _, w := range d.Webhooks {
+		payload := json.RawMessage(w.Payload)
+		if len(payload) == 0 {
+			payload = json.RawMessage(`{}`)
+		}
+		out.Webhooks = append(out.Webhooks, webhookEventJSON{ID: w.ID, Reference: textPtr(w.Reference.String, w.Reference.Valid),
+			AmountVND: repository.Int8Ptr(w.AmountVnd), SignatureOK: w.SignatureOk, Outcome: textPtr(w.Outcome.String, w.Outcome.Valid),
+			Error: textPtr(w.Error.String, w.Error.Valid), ReceivedAt: w.ReceivedAt.Time.UTC(), ProcessedAt: repository.TimePtr(w.ProcessedAt), Payload: payload})
+	}
+	return out
+}
+
+// checkNowJSON: POST /api/admin/orders/:id/check.
+type checkNowJSON struct {
+	Order     adminOrderJSON `json:"order"`
+	Checked   bool           `json:"checked"`
+	Throttled bool           `json:"throttled"`
+	Status    string         `json:"providerStatus"`
+	Outcome   string         `json:"outcome"`
+	Error     string         `json:"error"`
+}
+
+// learnerOrderJSON: GET /api/billing/orders/:id (the order page polls it).
+type learnerOrderJSON struct {
+	Order        orderJSON  `json:"order"`
+	PremiumUntil *time.Time `json:"premiumUntil"`
+	PollAfterMs  int        `json:"pollAfterMs"` // when to ask again (0 = done)
 }
 
 // markPaidJSON: POST /api/admin/orders/:id/mark-paid.

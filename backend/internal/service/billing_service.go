@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/rbac"
@@ -142,21 +143,38 @@ func (c Costs) Cost(metric, unit string, calls int64, units float64) float64 {
 	return 0
 }
 
-// BillingService is the P2 admin and payment logic.
+// BillingService is the P2 admin and payment logic (P3: plus the payOS provider).
 type BillingService struct {
 	db    *repository.Billing
 	ent   *EntitlementService
 	bank  BankConfig
 	costs Costs
+	// P3: payOS (nil = off; manual VietQR stays the way to pay when BANK_* is set).
+	provider PaymentProvider
+	pay      PaymentOptions
 }
 
 // NewBillingService returns the service.
 func NewBillingService(db *repository.Billing, ent *EntitlementService, bank BankConfig, costs Costs) *BillingService {
-	return &BillingService{db: db, ent: ent, bank: bank, costs: costs}
+	return &BillingService{db: db, ent: ent, bank: bank, costs: costs, pay: DefaultPaymentOptions()}
 }
 
 // Bank is the transfer account (Enabled() false = the feature is off).
 func (s *BillingService) Bank() BankConfig { return s.bank }
+
+// PaymentsEnabled: learners can pay (payOS on, or the manual VietQR account set).
+func (s *BillingService) PaymentsEnabled() bool { return s.provider != nil || s.bank.Enabled() }
+
+// PaymentMode is "payos" when payOS is on, "manual" when only VietQR is set, "" when off.
+func (s *BillingService) PaymentMode() string {
+	switch {
+	case s.provider != nil:
+		return ProviderPayOS
+	case s.bank.Enabled():
+		return "manual"
+	}
+	return ""
+}
 
 // Catalog is plans, prices and limits.
 type Catalog struct {
@@ -556,7 +574,8 @@ func (s *BillingService) CreateOrder(ctx context.Context, userID uuid.UUID, pric
 }
 
 func (s *BillingService) createOrder(ctx context.Context, userID uuid.UUID, priceID string, retry int) (*sqlcgen.PaymentOrder, bool, error) {
-	if !s.bank.Enabled() {
+	mode := s.PaymentMode()
+	if mode == "" {
 		return nil, false, ErrPaymentsOff
 	}
 	price, err := s.db.GetPlanPrice(ctx, priceID)
@@ -592,7 +611,7 @@ func (s *BillingService) createOrder(ctx context.Context, userID uuid.UUID, pric
 		if !u.TermsAcceptedAt.Valid {
 			return ErrTermsRequired
 		}
-		if o, err := tx.FindPendingOrder(ctx, sqlcgen.FindPendingOrderParams{UserID: userID, PriceID: priceID, Now: repository.TS(now)}); err == nil {
+		if o, err := tx.FindPendingOrder(ctx, sqlcgen.FindPendingOrderParams{UserID: userID, PriceID: priceID, Now: repository.TS(now), Provider: mode}); err == nil {
 			out = o
 			return nil
 		} else if !repository.IsNoRows(err) {
@@ -609,10 +628,23 @@ func (s *BillingService) createOrder(ctx context.Context, userID uuid.UUID, pric
 		if err != nil {
 			return err
 		}
-		o, err := tx.CreateOrder(ctx, sqlcgen.CreateOrderParams{
-			Code: code, UserID: userID, PriceID: price.ID, PlanCode: price.PlanCode, Months: price.Months,
-			AmountVnd: price.PriceVnd, ExpiresAt: repository.TS(now.Add(OrderTTL)), CreatedAt: repository.TS(now),
-		})
+		var o sqlcgen.PaymentOrder
+		if mode == ProviderPayOS {
+			pcode, perr := newProviderOrderCode()
+			if perr != nil {
+				return perr
+			}
+			o, err = tx.CreateProviderOrder(ctx, sqlcgen.CreateProviderOrderParams{
+				Code: code, UserID: userID, PriceID: price.ID, PlanCode: price.PlanCode, Months: price.Months,
+				AmountVnd: price.PriceVnd, ExpiresAt: repository.TS(now.Add(s.pay.LinkTTL)), CreatedAt: repository.TS(now),
+				Provider: ProviderPayOS, ProviderOrderCode: pgtype.Int8{Int64: pcode, Valid: true},
+			})
+		} else {
+			o, err = tx.CreateOrder(ctx, sqlcgen.CreateOrderParams{
+				Code: code, UserID: userID, PriceID: price.ID, PlanCode: price.PlanCode, Months: price.Months,
+				AmountVnd: price.PriceVnd, ExpiresAt: repository.TS(now.Add(OrderTTL)), CreatedAt: repository.TS(now),
+			})
+		}
 		if repository.IsUniqueViolation(err) {
 			return errOrderCodeTaken // a code collision aborts the transaction: retry outside
 		}
@@ -630,7 +662,16 @@ func (s *BillingService) createOrder(ctx context.Context, userID uuid.UUID, pric
 	}
 	if created {
 		uid := userID
-		_ = s.ent.Event(ctx, &uid, EventOrderCreated, map[string]any{"priceId": price.ID, "amountVnd": price.PriceVnd})
+		_ = s.ent.Event(ctx, &uid, EventOrderCreated, map[string]any{"priceId": price.ID, "amountVnd": price.PriceVnd, "provider": mode})
+	}
+	// payOS: the link is made after the commit (no network call while the user row is
+	// locked). A reused order whose link failed before gets a new try.
+	if out.Provider == ProviderPayOS && !out.CheckoutUrl.Valid {
+		linked, err := s.ensureLink(ctx, out)
+		if err != nil {
+			return nil, created, err
+		}
+		out = linked
 	}
 	return &out, created, nil
 }
@@ -712,30 +753,12 @@ func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid
 		if _, err := tx.LockUserForBilling(ctx, o.UserID); err != nil {
 			return err
 		}
-		oid, amount := o.ID, o.AmountVnd
-		months := int(o.Months)
-		sub, err := s.appendBlock(ctx, tx, o.UserID, o.PlanCode, func(start time.Time) time.Time {
-			return start.AddDate(0, months, 0)
-		}, blockMeta{source: "manual_payment", amount: &amount, ref: paymentRef, reason: reason, order: &oid, actor: &actor.ID})
-		if err != nil {
-			return err
-		}
-		paid, err := tx.MarkOrderPaid(ctx, sqlcgen.MarkOrderPaidParams{
-			ID: o.ID, Now: repository.TS(now), PaidBy: repository.UUIDParam(&actor.ID), PaymentRef: repository.Text(paymentRef),
-		})
+		paid, err := s.payOrder(ctx, tx, o, orderPayment{source: "manual_payment", ref: paymentRef, reason: reason, actor: &actor.ID, ip: actor.IP, via: "mark_paid"})
 		if err != nil {
 			return err
 		}
 		out = paid
-		return tx.InsertAudit(ctx, domain.AuditRecord{
-			ActorID: &actor.ID, Action: AuditOrderPaid, TargetType: "order", TargetID: o.ID.String(),
-			Detail: map[string]any{
-				"code": o.Code, "user": o.UserID.String(), "priceId": o.PriceID, "amountVnd": o.AmountVnd, "from": o.Status,
-				"paymentRef": paymentRef, "reason": reason, "subscription": sub.ID.String(),
-				"endsAt": sub.EndsAt.Time.UTC().Format(time.RFC3339),
-			},
-			IP: actor.IP,
-		})
+		return nil
 	})
 	if err != nil {
 		return nil, false, err
@@ -744,6 +767,65 @@ func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid
 		return nil, false, ErrOrderMismatch
 	}
 	return &out, already, nil
+}
+
+// orderPayment is how an order got paid (P2 mark paid, or payOS seen by polling / webhook /
+// check now).
+type orderPayment struct {
+	source         string // subscriptions.source: manual_payment (owner) or payment (provider)
+	ref            string // bank transaction reference
+	reason         string
+	actor          *uuid.UUID // nil = system (payOS confirmed it)
+	ip             string
+	via            string // mark_paid, poll, reconcile, webhook, check_now
+	providerStatus string
+	requestedBy    *uuid.UUID // check now: the owner who asked
+}
+
+// payOrder marks a locked pending/mismatch order paid and appends its plan months, with the
+// order.paid audit row: the one path for P2 mark paid and every P3 payOS confirmation. Call
+// inside a transaction holding the order row (LockOrder / LockOrderByProviderCode) and the
+// user row (LockUserForBilling). subscriptions.order_id UNIQUE is the last guard against a
+// second block.
+func (s *BillingService) payOrder(ctx context.Context, tx *repository.Billing, o sqlcgen.PaymentOrder, p orderPayment) (sqlcgen.PaymentOrder, error) {
+	now := s.ent.Now()
+	oid, amount := o.ID, o.AmountVnd
+	months := int(o.Months)
+	sub, err := s.appendBlock(ctx, tx, o.UserID, o.PlanCode, func(start time.Time) time.Time {
+		return start.AddDate(0, months, 0)
+	}, blockMeta{source: p.source, amount: &amount, ref: p.ref, reason: p.reason, order: &oid, actor: p.actor})
+	if err != nil {
+		return sqlcgen.PaymentOrder{}, err
+	}
+	paid, err := tx.MarkOrderPaid(ctx, sqlcgen.MarkOrderPaidParams{
+		ID: o.ID, Now: repository.TS(now), PaidBy: repository.UUIDParam(p.actor), PaymentRef: repository.Text(clipUTF8(p.ref, 120)),
+	})
+	if err != nil {
+		return sqlcgen.PaymentOrder{}, err
+	}
+	if p.providerStatus != "" {
+		if err := tx.SetOrderProviderStatus(ctx, sqlcgen.SetOrderProviderStatusParams{ID: o.ID, ProviderStatus: repository.Text(p.providerStatus)}); err != nil {
+			return sqlcgen.PaymentOrder{}, err
+		}
+		paid.ProviderStatus = repository.Text(p.providerStatus)
+	}
+	detail := map[string]any{
+		"code": o.Code, "user": o.UserID.String(), "priceId": o.PriceID, "amountVnd": o.AmountVnd, "from": o.Status,
+		"paymentRef": p.ref, "reason": p.reason, "subscription": sub.ID.String(),
+		"endsAt": sub.EndsAt.Time.UTC().Format(time.RFC3339), "provider": o.Provider, "via": p.via,
+	}
+	if o.ProviderOrderCode.Valid {
+		detail["providerOrderCode"] = o.ProviderOrderCode.Int64
+	}
+	if p.requestedBy != nil {
+		detail["requestedBy"] = p.requestedBy.String()
+	}
+	if err := tx.InsertAudit(ctx, domain.AuditRecord{
+		ActorID: p.actor, Action: AuditOrderPaid, TargetType: "order", TargetID: o.ID.String(), Detail: detail, IP: p.ip,
+	}); err != nil {
+		return sqlcgen.PaymentOrder{}, err
+	}
+	return paid, nil
 }
 
 // CancelOrder cancels a pending order. Owner only; audited.
@@ -772,6 +854,7 @@ func (s *BillingService) CancelOrder(ctx context.Context, actor Actor, orderID u
 	if err != nil {
 		return nil, err
 	}
+	s.cancelLink(ctx, out, "canceled by the owner")
 	return &out, nil
 }
 

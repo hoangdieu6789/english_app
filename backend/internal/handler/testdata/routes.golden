@@ -4,6 +4,7 @@ DELETE /api/review/words/:id auth=true meter=- authRateLimit=false bodyLimit32M=
 GET /api/admin/audit auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.audit.read
 GET /api/admin/invites auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.invites.write
 GET /api/admin/orders auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.read
+GET /api/admin/orders/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.read
 GET /api/admin/overview auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.read
 GET /api/admin/plans auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
 GET /api/admin/stats auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
@@ -13,6 +14,7 @@ GET /api/admin/users/:id auth=true meter=- authRateLimit=false bodyLimit32M=fals
 GET /api/admin/users/:id/billing auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
 GET /api/auth/me auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/billing/orders auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/billing/orders/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/billing/plans auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/games auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/games/deck auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
@@ -36,6 +38,7 @@ GET /readyz auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /uploads/* auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 POST /api/admin/invites auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.invites.write
 POST /api/admin/orders/:id/cancel auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
+POST /api/admin/orders/:id/check auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
 POST /api/admin/orders/:id/mark-paid auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
 POST /api/admin/users/:id/disable auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
 POST /api/admin/users/:id/enable auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
@@ -51,6 +54,7 @@ POST /api/auth/refresh auth=false meter=- authRateLimit=false bodyLimit32M=false
 POST /api/auth/register auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
 POST /api/auth/reset-password auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
 POST /api/billing/orders auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/billing/payos/webhook auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
 POST /api/client-errors auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
 POST /api/coach/sample auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
 POST /api/events auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-

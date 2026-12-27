@@ -19,7 +19,9 @@ import (
 // handlers because only some requests use them: tts_clips (GET /api/tts cache misses) and
 // ielts_grading (the LLM step of an IELTS answer in POST /api/pronunciation/attempts).
 // POST /api/client-errors (browser error reports) works signed out: OptionalAuth + its own
-// per-IP rate limit. Every /api/admin route has RequireAuth + Perm(permission) (SUB-001 P1:
+// per-IP rate limit. POST /api/billing/payos/webhook (SUB-001 P3) is public too: payOS signs
+// the body (checked in the service), 64 KB, its own per-IP limit, 404 while payOS is off.
+// Every /api/admin route has RequireAuth + Perm(permission) (SUB-001 P1:
 // the role is read from the database per request; the route table fails without it).
 
 // RouteMiddleware is the route middleware handlers put on their routes.
@@ -38,6 +40,8 @@ type RouteMiddleware struct {
 	OptionalAuth echo.MiddlewareFunc
 	// ClientErrorLimit is the per-IP limit of the browser error reports; nil = no limit.
 	ClientErrorLimit echo.MiddlewareFunc
+	// WebhookLimit is the per-IP limit of the payOS webhook (public); nil = no limit.
+	WebhookLimit echo.MiddlewareFunc
 	// Perm checks a permission of the signed-in user's role (read from the DB); after
 	// RequireAuth.
 	Perm func(p rbac.Permission) echo.MiddlewareFunc
@@ -77,6 +81,7 @@ func newRouteMiddleware(jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFu
 		RequireAuth: jwtAuth.RequireAuth, Meter: jwtAuth.Meter, MeterOrMock: jwtAuth.MeterOrMock, AuthLimit: authLimit,
 		OptionalAuth:     jwtAuth.OptionalAuth,
 		ClientErrorLimit: middleware.NewAuthRateLimit(ClientErrorsPerMinute),
+		WebhookLimit:     middleware.NewAuthRateLimit(WebhooksPerMinute),
 		Perm:             jwtAuth.RequirePermission,
 	}
 }

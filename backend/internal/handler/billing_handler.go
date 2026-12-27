@@ -34,6 +34,13 @@ func (h *BillingHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	api.GET("/billing/plans", h.Plans, mw.RequireAuth)
 	api.GET("/billing/orders", h.MyOrders, mw.RequireAuth)
 	api.POST("/billing/orders", h.CreateOrder, mw.RequireAuth)
+	api.GET("/billing/orders/:id", h.MyOrder, mw.RequireAuth)
+	// payOS webhook (P3): public, signature checked in the service, own per-IP limit.
+	var hook []echo.MiddlewareFunc
+	if mw.WebhookLimit != nil {
+		hook = append(hook, mw.WebhookLimit)
+	}
+	api.POST("/billing/payos/webhook", h.PayOSWebhook, hook...)
 	api.POST("/events", h.Event, mw.RequireAuth)
 
 	guard := func(p rbac.Permission) []echo.MiddlewareFunc {
@@ -45,6 +52,8 @@ func (h *BillingHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	g.GET("/plans", h.AdminPlans, guard(rbac.UsersRead)...)
 	g.PUT("/plans", h.UpdatePlans, guard(rbac.PlansWrite)...)
 	g.GET("/orders", h.AdminOrders, guard(rbac.BillingRead)...)
+	g.GET("/orders/:id", h.AdminOrder, guard(rbac.BillingRead)...)
+	g.POST("/orders/:id/check", h.CheckOrder, guard(rbac.BillingWrite)...)
 	g.POST("/orders/:id/mark-paid", h.MarkPaid, guard(rbac.BillingWrite)...)
 	g.POST("/orders/:id/cancel", h.CancelOrder, guard(rbac.BillingWrite)...)
 	g.GET("/users/:id/billing", h.UserBilling, guard(rbac.UsersRead)...)
@@ -129,7 +138,8 @@ func (h *BillingHandler) Plans(c echo.Context) error {
 		return billingError(c, err, "load entitlements")
 	}
 	now := h.ent.Now()
-	out := learnerPlansJSON{Prices: []priceJSON{}, Limits: []limitJSON{}, Orders: []orderJSON{}, PaymentsEnabled: h.bill.Bank().Enabled()}
+	out := learnerPlansJSON{Prices: []priceJSON{}, Limits: []limitJSON{}, Orders: []orderJSON{}, PaymentsEnabled: h.bill.PaymentsEnabled(),
+		PaymentMode: h.bill.PaymentMode()}
 	sold := map[string]bool{}
 	for _, p := range cat.Plans {
 		sold[p.Code] = p.Sold && p.Active

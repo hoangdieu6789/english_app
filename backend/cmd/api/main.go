@@ -102,7 +102,23 @@ func main() {
 	if bank := bankConfig(cfg); bank.Enabled() {
 		log.Printf("payments: manual VietQR transfer on (bank %s)", cfg.BankBIN)
 	} else {
-		log.Printf("payments: off (%v); the upgrade page says \"not available yet\"", bank.Validate())
+		log.Printf("payments: manual VietQR off (%v)", bank.Validate())
+	}
+	// SUB-001 P3: payOS, polling-first (outbound calls only); the webhook works once the API
+	// is public. Off = manual VietQR (or "not available yet" when BANK_* is empty too).
+	provider, perr := paymentProvider(cfg)
+	switch {
+	case perr != nil:
+		log.Printf("payments: payOS off: %v", perr)
+	case provider == nil:
+		log.Printf("payments: payOS off (PAYOS_CLIENT_ID / PAYOS_API_KEY / PAYOS_CHECKSUM_KEY not set)")
+	default:
+		billingService.UsePayments(provider, paymentOptions(cfg))
+		if _, fake := provider.(*service.FakeProvider); fake {
+			log.Printf("payments: WARNING payOS FAKE provider (PAYOS_FAKE=1): links are marked paid after 20 s; local development only")
+		} else {
+			log.Printf("payments: payOS on (polling-first; webhook POST /api/billing/payos/webhook)")
+		}
 	}
 	if cfg.SignupAllowedEmails != "" {
 		log.Printf("sign-up: limited by SIGNUP_ALLOWED_EMAILS")
@@ -284,6 +300,27 @@ func main() {
 	ieltsHandler.UseMockSessions(entitlements)
 	// Usage counters older than 90 days and usage events older than 180 days: once a day.
 	safego.Go(nil, "usage clean-up", func() { entitlements.RunCleanup(bgCtx, time.Hour) })
+	// payOS: reconcile pending orders every 10 minutes (lost webhooks, closed tabs); bad
+	// webhook calls are deleted after 30 days.
+	if billingService.Provider() != nil {
+		safego.Go(nil, "payos reconcile", func() { billingService.RunReconcile(bgCtx, service.ReconcileEvery) })
+		safego.Go(nil, "payos webhook clean-up", func() {
+			t := time.NewTicker(24 * time.Hour)
+			defer t.Stop()
+			for {
+				billingService.CleanupWebhookEvents(bgCtx)
+				select {
+				case <-bgCtx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		})
+	}
+	// Renewal reminder e-mails (T-7, T-3, T-1, last day, last day of grace), hourly; log only
+	// without SMTP.
+	reminders := service.NewReminderService(billingDB, mailer, cfg.SMTPHost != "", cfg.FrontendOrigin)
+	safego.Go(nil, "renewal reminders", func() { reminders.Run(bgCtx, service.ReminderEvery) })
 	// Model answers and improved answers at the learner's target band.
 	coachHandler := handler.NewCoachHandler(service.NewCoachService(graderLLM, repository.NewCoachRepository(pool), pronunciationRepo, vocabService))
 

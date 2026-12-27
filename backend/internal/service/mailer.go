@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"mime"
 	"net/smtp"
 	"strings"
 	"time"
@@ -36,7 +37,8 @@ func (m *SMTPMailer) Send(_ context.Context, to, subject, body string) error {
 	msg := strings.Join([]string{
 		"From: " + m.from,
 		"To: " + to,
-		"Subject: " + subject,
+		// RFC 2047: Vietnamese subjects (renewal reminders) are not ASCII.
+		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
 		"Date: " + time.Now().Format(time.RFC1123Z),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
