@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
   },
   images: { unoptimized: true },
   poweredByHeader: false,
+  // Dependency upgrades wait for David's decision (docs/optimize-plan.md section D): don't let
+  // `next dev`/`next build` stop and tell coding agents to upgrade by themselves.
+  experimental: { agentUpgrade: false },
 };
 
 export default nextConfig;
