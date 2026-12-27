@@ -42,7 +42,6 @@ services:
       PORT: 8080
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/english_app?sslmode=disable
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-access-secret}
-      JWT_REFRESH_PEPPER: ${JWT_REFRESH_PEPPER:-dev-refresh-pepper}
       FRONTEND_ORIGIN: http://localhost:3000
       COOKIE_SECURE: "false"
       AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}

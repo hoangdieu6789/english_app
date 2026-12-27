@@ -13,7 +13,6 @@ type Config struct {
 	Port              string
 	DatabaseURL       string
 	JWTAccessSecret   string
-	JWTRefreshPepper  string
 	AccessTokenTTL    time.Duration
 	RefreshTokenTTL   time.Duration
 	FrontendOrigin    string
@@ -79,19 +78,21 @@ type Config struct {
 	AuthRateLimitPerMinute int
 }
 
+// Load reads the settings from the environment (and a .env file when there is one).
+// JWT_REFRESH_PEPPER is not read: refresh tokens are 256-bit random values stored as plain
+// SHA-256 hashes (service.hashToken). An old deployment may still set it; it is ignored.
 func Load() *Config {
 	_ = godotenv.Load()
 
 	return &Config{
-		Port:             getEnv("PORT", "8080"),
-		DatabaseURL:      getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/english_app?sslmode=disable"),
-		JWTAccessSecret:  mustGetEnv("JWT_ACCESS_SECRET"),
-		JWTRefreshPepper: mustGetEnv("JWT_REFRESH_PEPPER"),
-		AccessTokenTTL:   15 * time.Minute,
-		RefreshTokenTTL:  30 * 24 * time.Hour,
-		FrontendOrigin:   getEnv("FRONTEND_ORIGIN", "http://localhost:3000"),
-		CookieDomain:     getEnv("COOKIE_DOMAIN", ""),
-		CookieSecure:     getEnv("COOKIE_SECURE", "false") == "true",
+		Port:            getEnv("PORT", "8080"),
+		DatabaseURL:     getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/english_app?sslmode=disable"),
+		JWTAccessSecret: mustGetEnv("JWT_ACCESS_SECRET"),
+		AccessTokenTTL:  15 * time.Minute,
+		RefreshTokenTTL: 30 * 24 * time.Hour,
+		FrontendOrigin:  getEnv("FRONTEND_ORIGIN", "http://localhost:3000"),
+		CookieDomain:    getEnv("COOKIE_DOMAIN", ""),
+		CookieSecure:    getEnv("COOKIE_SECURE", "false") == "true",
 
 		AzureSpeechKey:         getEnv("AZURE_SPEECH_KEY", ""),
 		AzureSpeechRegion:      getEnv("AZURE_SPEECH_REGION", ""),
