@@ -564,6 +564,20 @@ a:hover {
 .ds-btn-outline:active:not(:disabled) {
   box-shadow: 0 1px 0 var(--ds-border);
 }
+.ds-btn-danger {
+  background: var(--ds-surface);
+  color: var(--ds-danger);
+  border-color: var(--ds-danger);
+  box-shadow: 0 4px 0 var(--ds-danger-border);
+}
+.ds-btn-danger:hover {
+  background: var(--ds-danger-bg);
+  border-color: var(--ds-danger);
+  color: var(--ds-danger);
+}
+.ds-btn-danger:active:not(:disabled) {
+  box-shadow: 0 1px 0 var(--ds-danger-border);
+}
 .ds-btn-text {
   background: transparent;
   border-color: transparent;
@@ -3082,6 +3096,16 @@ a:hover {
   transition: transform var(--ds-dur) var(--ds-ease), box-shadow var(--ds-dur) var(--ds-ease);
 }
 a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md); }
+/* Delete, asked inside the lesson card (app/listen/page.tsx). */
+.ls-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ds-border-subtle);
+  font-size: var(--text-sm);
+}
 .ls-meta {
   display: flex;
   flex-wrap: wrap;
