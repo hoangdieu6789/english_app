@@ -34,39 +34,59 @@ func (a *JWTAuth) AIQuota(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error { return a.quota.Limit(next)(c) } // a.quota read per request
 }
 
-// RequireAuth reads the access token from the Authorization: Bearer header
+// RequireAuth reads the access token from the Authorization: Bearer ***
 // first (mobile clients), falling back to the httpOnly cookie (web clients).
 func (a *JWTAuth) RequireAuth(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		raw := a.extractToken(c)
-		if raw == "" {
-			return echo.NewHTTPError(http.StatusUnauthorized, "missing access token")
-		}
-
-		token, err := jwt.Parse(raw, func(t *jwt.Token) (interface{}, error) {
-			if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
-			}
-			return []byte(a.cfg.JWTAccessSecret), nil
-		})
-		if err != nil || !token.Valid {
-			return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")
-		}
-
-		claims, ok := token.Claims.(jwt.MapClaims)
-		if !ok {
-			return echo.NewHTTPError(http.StatusUnauthorized, "invalid token claims")
-		}
-
-		sub, _ := claims["sub"].(string)
-		userID, err := uuid.Parse(sub)
+		userID, err := a.userID(c)
 		if err != nil {
-			return echo.NewHTTPError(http.StatusUnauthorized, "invalid subject claim")
+			return err
 		}
-
 		c.Set(ContextKeyUserID, userID)
 		return next(c)
 	}
+}
+
+// OptionalAuth sets the learner's id like RequireAuth when the request has a valid access
+// token, and lets the request through without one (or with a bad one): for routes that also
+// work signed out (POST /api/client-errors).
+func (a *JWTAuth) OptionalAuth(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		if userID, err := a.userID(c); err == nil {
+			c.Set(ContextKeyUserID, userID)
+		}
+		return next(c)
+	}
+}
+
+// userID is the subject of the request's access token, or the 401 RequireAuth answers.
+func (a *JWTAuth) userID(c echo.Context) (uuid.UUID, error) {
+	raw := a.extractToken(c)
+	if raw == "" {
+		return uuid.UUID{}, echo.NewHTTPError(http.StatusUnauthorized, "missing access token")
+	}
+
+	token, err := jwt.Parse(raw, func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
+		}
+		return []byte(a.cfg.JWTAccessSecret), nil
+	})
+	if err != nil || !token.Valid {
+		return uuid.UUID{}, echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")
+	}
+
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return uuid.UUID{}, echo.NewHTTPError(http.StatusUnauthorized, "invalid token claims")
+	}
+
+	sub, _ := claims["sub"].(string)
+	userID, err := uuid.Parse(sub)
+	if err != nil {
+		return uuid.UUID{}, echo.NewHTTPError(http.StatusUnauthorized, "invalid subject claim")
+	}
+	return userID, nil
 }
 
 func (a *JWTAuth) extractToken(c echo.Context) string {

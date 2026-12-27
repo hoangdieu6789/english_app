@@ -7,6 +7,7 @@ import { I18nProvider } from "@/lib/i18n";
 import { DEFAULT_LANG, LANG_COOKIE, isLang, type Lang } from "@/lib/i18n/languages";
 import { bootScript } from "@/lib/theme/boot";
 import { ThemeSync } from "@/components/theme-sync";
+import { ErrorReporting } from "@/components/error-reporting";
 
 // Same family as the David Studio hub (Nunito body). Headings use Baloo 2 instead of the
 // hub's Fredoka, which has no Vietnamese letters. Almendra: logo word only.
@@ -72,6 +73,7 @@ export default async function RootLayout({
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeSync />
+        <ErrorReporting />
         <I18nProvider initialLang={lang}>
           <ReactQueryProvider>{children}</ReactQueryProvider>
         </I18nProvider>

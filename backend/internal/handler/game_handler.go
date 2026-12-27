@@ -32,28 +32,6 @@ func (h *GameHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	g.POST("/results", h.Save)
 }
 
-func gameCardJSON(c *domain.GameCard) map[string]any {
-	return map[string]any{
-		"id": c.ID, "word": c.Word, "band": c.Band, "pos": c.POS, "ipa": c.IPA, "meaning": c.Meaning,
-		"exampleEn": c.ExampleEN, "exampleTranslation": c.ExampleTranslation, "missed": c.Missed,
-	}
-}
-
-func gameCardsJSON(cs []*domain.GameCard) []map[string]any {
-	out := make([]map[string]any, 0, len(cs))
-	for _, c := range cs {
-		out = append(out, gameCardJSON(c))
-	}
-	return out
-}
-
-func gameDeckJSON(d *service.GameDeck) map[string]any {
-	return map[string]any{
-		"deck": d.Deck, "cards": gameCardsJSON(d.Cards), "distractors": gameCardsJSON(d.Distractors),
-		"level": d.Level, "levelBand": d.LevelBand,
-	}
-}
-
 func (h *GameHandler) deckError(c echo.Context, err error) error {
 	lang := middleware.RequestLang(c)
 	switch {
@@ -78,13 +56,7 @@ func (h *GameHandler) Summary(c echo.Context) error {
 		log.Printf("games summary: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load the games").SetInternal(err)
 	}
-	bests := make([]map[string]any, 0, len(sum.Bests))
-	for _, b := range sum.Bests {
-		bests = append(bests, map[string]any{"game": b.Game, "best": b.Best, "plays": b.Plays, "lastPlayed": b.LastPlayed})
-	}
-	return c.JSON(http.StatusOK, map[string]any{
-		"bests": bests, "level": sum.Level, "levelBand": sum.LevelBand, "levels": service.GameLevels, "myWords": sum.MyWords,
-	})
+	return c.JSON(http.StatusOK, toGameSummaryJSON(sum))
 }
 
 // Deck: GET /games/deck?deck=mine|band-4..band-8&n=40
@@ -98,7 +70,7 @@ func (h *GameHandler) Deck(c echo.Context) error {
 	if err != nil {
 		return h.deckError(c, err)
 	}
-	return c.JSON(http.StatusOK, gameDeckJSON(d))
+	return c.JSON(http.StatusOK, toGameDeckJSON(d))
 }
 
 // Level: GET /games/level?level=N (no level = the learner's start level; "placed" tells
@@ -120,10 +92,7 @@ func (h *GameHandler) Level(c echo.Context) error {
 	if err != nil {
 		return h.deckError(c, err)
 	}
-	out := gameDeckJSON(d)
-	out["placed"] = placed
-	out["levels"] = service.GameLevels
-	return c.JSON(http.StatusOK, out)
+	return c.JSON(http.StatusOK, toGameLevelJSON(d, placed))
 }
 
 type gameResultRequest struct {
@@ -165,11 +134,11 @@ func (h *GameHandler) Save(c echo.Context) error {
 		log.Printf("games save: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the game").SetInternal(err)
 	}
-	resp := map[string]any{"best": best, "newBest": service.IsNewBest(best, req.Score)}
+	resp := gameSaveJSON{Best: best, NewBest: service.IsNewBest(best, req.Score)}
 	if req.Level > 0 {
 		band, err := h.svc.LevelBandOf(c.Request().Context(), req.Level)
 		if err == nil {
-			resp["levelBand"] = band
+			resp.LevelBand = &band
 		}
 	}
 	return c.JSON(http.StatusCreated, resp)

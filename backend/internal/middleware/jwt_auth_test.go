@@ -99,3 +99,34 @@ func TestRequireAuth(t *testing.T) {
 		}
 	}
 }
+
+// OptionalAuth sets the learner's id for a valid token and lets every other request through
+// (no token, a bad one) without an id.
+func TestOptionalAuth(t *testing.T) {
+	a := NewJWTAuth(&config.Config{JWTAccessSecret: jwtTestSecret})
+	uid := uuid.New()
+	good := signed(t, jwt.SigningMethodHS256, []byte(jwtTestSecret), jwt.MapClaims{"sub": uid.String(), "exp": time.Now().Add(time.Hour).Unix()})
+	expired := signed(t, jwt.SigningMethodHS256, []byte(jwtTestSecret), jwt.MapClaims{"sub": uid.String(), "exp": time.Now().Add(-time.Hour).Unix()})
+	for name, tc := range map[string]struct {
+		token string
+		want  uuid.UUID
+	}{
+		"valid": {good, uid}, "none": {"", uuid.Nil}, "expired": {expired, uuid.Nil}, "garbage": {"x.y.z", uuid.Nil},
+	} {
+		e := echo.New()
+		var got uuid.UUID
+		e.GET("/x", func(c echo.Context) error {
+			got, _ = c.Get(ContextKeyUserID).(uuid.UUID)
+			return c.NoContent(http.StatusNoContent)
+		}, a.OptionalAuth)
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		if tc.token != "" {
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent || got != tc.want {
+			t.Errorf("%s: status %d user %v, want 204 %v", name, rec.Code, got, tc.want)
+		}
+	}
+}

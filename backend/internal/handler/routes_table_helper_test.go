@@ -22,5 +22,6 @@ func registerRoutesForTable(e *echo.Echo, jwtAuth *middleware.JWTAuth, limit ech
 		Coach:         &CoachHandler{},
 		Games:         &GameHandler{},
 		Listening:     &ListeningHandler{},
+		ClientErrors:  NewClientErrorHandler(nil),
 	})
 }

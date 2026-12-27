@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -100,11 +99,7 @@ func (h *IeltsHandler) Next(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load question set").SetInternal(err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{
-		"set":         toQuestionSetJSON(*next.Set),
-		"seen":        next.Seen,
-		"unseenCount": next.Unseen,
-	})
+	return c.JSON(http.StatusOK, toIeltsNextJSON(next))
 }
 
 // List returns every set for ?part= with the learner's progress, done sets first.
@@ -120,15 +115,5 @@ func (h *IeltsHandler) List(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list question sets").SetInternal(err)
 	}
-	type item struct {
-		questionSetJSON
-		AttemptCount  int        `json:"attemptCount"`
-		LastAttemptAt *time.Time `json:"lastAttemptAt"`
-		BestBand      *float32   `json:"bestBand"`
-	}
-	out := make([]item, 0, len(sets))
-	for _, s := range sets {
-		out = append(out, item{toQuestionSetJSON(s.QuestionSet), s.AttemptCount, s.LastAttemptAt, s.BestBand})
-	}
-	return c.JSON(http.StatusOK, map[string]any{"sets": out})
+	return c.JSON(http.StatusOK, toIeltsListJSON(sets))
 }

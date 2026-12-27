@@ -50,7 +50,7 @@ func (h *SettingsHandler) SetDailyGoal(c echo.Context) error {
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save daily goal").SetInternal(err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"dailyGoal": req.DailyGoal})
+	return c.JSON(http.StatusOK, dailyGoalJSON{DailyGoal: req.DailyGoal})
 }
 
 type sampleVoiceRequest struct {
@@ -75,20 +75,7 @@ func (h *SettingsHandler) SetSampleVoice(c echo.Context) error {
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save sample voice").SetInternal(err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"sampleVoice": req.SampleVoice})
-}
-
-func goalsJSON(g *service.Goals) map[string]any {
-	return map[string]any{
-		"measuredBand": g.MeasuredBand,
-		"selfBand":     g.SelfBand,
-		"targetBand":   g.TargetBand,
-		"lang":         g.Lang,
-		"currentBand":  g.CurrentBand,
-		"bandFrom":     g.BandFrom,
-		"bandTo":       g.BandTo,
-		"remaining":    g.Remaining,
-	}
+	return c.JSON(http.StatusOK, sampleVoiceJSON{SampleVoice: req.SampleVoice})
 }
 
 // Goals returns the learner's bands and the band range of new words.
@@ -102,7 +89,7 @@ func (h *SettingsHandler) Goals(c echo.Context) error {
 		log.Printf("goals: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals").SetInternal(err)
 	}
-	return c.JSON(http.StatusOK, goalsJSON(g))
+	return c.JSON(http.StatusOK, toGoalsJSON(g))
 }
 
 type goalsRequest struct {
@@ -131,7 +118,7 @@ func (h *SettingsHandler) SetGoals(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load goals").SetInternal(err)
 	}
-	return c.JSON(http.StatusOK, goalsJSON(g))
+	return c.JSON(http.StatusOK, toGoalsJSON(g))
 }
 
 // SetLang saves the learner's language: {"lang": "<code>"} (internal/i18n).

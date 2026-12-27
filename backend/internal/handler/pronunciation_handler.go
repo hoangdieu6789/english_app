@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
-	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
 	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/service"
@@ -106,7 +104,7 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(middleware.RequestLang(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
 
-	return c.JSON(http.StatusCreated, attemptJSON(attempt))
+	return c.JSON(http.StatusCreated, toAttemptJSON(attempt))
 }
 
 // GetAttempt returns one of the learner's attempts. While gradingStatus is "pending" the
@@ -127,41 +125,7 @@ func (h *PronunciationHandler) GetAttempt(c echo.Context) error {
 	if attempt == nil {
 		return echo.NewHTTPError(http.StatusNotFound, "attempt not found")
 	}
-	return c.JSON(http.StatusOK, attemptJSON(attempt))
-}
-
-func attemptJSON(attempt *domain.PronunciationAttempt) map[string]any {
-	var grader any // null when no LLM scored the attempt (shadowing, LLM failure, still pending)
-	if attempt.GraderProvider != nil {
-		grader = map[string]string{"provider": *attempt.GraderProvider, "model": deref(attempt.GraderModel)}
-	}
-	var rubricResult any // null when grading failed
-	if len(attempt.Rubric) > 0 {
-		rubricResult = json.RawMessage(attempt.Rubric)
-	}
-	return map[string]any{
-		"id":                attempt.ID,
-		"audioUrl":          attempt.AudioURL,
-		"referenceText":     attempt.ReferenceText,
-		"recognizedText":    attempt.RecognizedText,
-		"taskType":          attempt.TaskType,
-		"taskPrompt":        attempt.TaskPrompt,
-		"feedbackLang":      attempt.FeedbackLang,
-		"overallScore":      attempt.OverallScore,
-		"fluencyScore":      attempt.FluencyScore,
-		"completenessScore": attempt.CompletenessScore,
-		"prosodyScore":      attempt.ProsodyScore,
-		"pronScore":         attempt.PronScore,
-		"wordScores":        attempt.WordScores,
-		"phonemeScores":     attempt.PhonemeScores,
-		"rubric":            rubricResult,
-		"grader":            grader,
-		"gradingStatus":     attempt.GradingStatus,
-		"transcriptSource":  attempt.TranscriptSource,
-		"improvedAnswer":    improvedJSON(attempt.ImprovedAnswer),
-		"fluency":           attempt.Fluency,
-		"createdAt":         attempt.CreatedAt,
-	}
+	return c.JSON(http.StatusOK, toAttemptJSON(attempt))
 }
 
 // questionSetID reads the optional questionSetId field and checks that the set exists and
@@ -215,36 +179,7 @@ func (h *PronunciationHandler) History(c echo.Context) error {
 		log.Printf("history: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load history").SetInternal(err)
 	}
-	items := make([]map[string]any, 0, len(hist.Attempts))
-	for _, a := range hist.Attempts {
-		items = append(items, map[string]any{
-			"id":             a.ID,
-			"createdAt":      a.CreatedAt,
-			"taskType":       a.TaskType,
-			"taskPrompt":     a.TaskPrompt,
-			"referenceText":  a.ReferenceText,
-			"recognizedText": a.RecognizedText,
-			"topic":          a.Topic,
-			"overallScore":   a.OverallScore,
-			"fluencyScore":   a.FluencyScore,
-			"prosodyScore":   a.ProsodyScore,
-			"band":           a.RubricScore,
-			"cefr":           a.CEFRLevel,
-			"gradingStatus":  a.GradingStatus,
-		})
-	}
-	var next any
-	if hist.Next != nil {
-		next = hist.Next.Format(time.RFC3339Nano)
-	}
-	return c.JSON(http.StatusOK, map[string]any{"attempts": items, "counts": hist.Counts, "next": next})
-}
-
-func improvedJSON(raw json.RawMessage) any {
-	if len(raw) == 0 {
-		return nil
-	}
-	return raw
+	return c.JSON(http.StatusOK, toHistoryJSON(hist))
 }
 
 // ScoreWord scores one recording of a single word (multipart "audio" + "word"); not saved.
@@ -281,7 +216,7 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 		log.Printf("score word: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(middleware.RequestLang(c), i18n.MsgScoringFailed)).SetInternal(err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{"word": word, "score": res.Score, "heard": res.Heard, "phonemes": res.Phonemes})
+	return c.JSON(http.StatusOK, toScoreWordJSON(word, res))
 }
 
 // attemptLang: the "lang" form field, else the request language header.

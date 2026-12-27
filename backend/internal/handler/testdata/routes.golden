@@ -26,6 +26,7 @@ POST /api/auth/logout auth=false aiQuota=false authRateLimit=false bodyLimit32M=
 POST /api/auth/refresh auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
 POST /api/auth/register auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
 POST /api/auth/reset-password auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
+POST /api/client-errors auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
 POST /api/coach/sample auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
 POST /api/games/results auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
 POST /api/ielts/followup auth=true aiQuota=true authRateLimit=false bodyLimit32M=false

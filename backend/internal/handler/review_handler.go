@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
-	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
 	"englishapp/backend/internal/middleware"
 	"englishapp/backend/internal/repository"
@@ -32,32 +31,6 @@ func (h *ReviewHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	r.POST("/words/:id/grade", h.Grade, mw.RequireAuth)
 	r.DELETE("/words/:id", h.Remove, mw.RequireAuth)
 	r.POST("/vocab", h.AddVocab, mw.RequireAuth, mw.AIQuota)
-}
-
-func reviewWordJSON(w *domain.ReviewWord) map[string]any {
-	out := map[string]any{
-		"id":           w.ID,
-		"kind":         w.Kind,
-		"word":         w.Word,
-		"lastScore":    w.LastScore,
-		"misses":       w.Misses,
-		"intervalDays": w.IntervalDays,
-		"reps":         w.Reps,
-		"lapses":       w.Lapses,
-		"dueAt":        w.DueAt,
-		"vocab":        nil,
-	}
-	if w.Vocab != nil {
-		out["vocab"] = vocabInfoJSON(*w.Vocab)
-	}
-	return out
-}
-
-func vocabInfoJSON(v domain.VocabInfo) map[string]any {
-	return map[string]any{
-		"pos": v.POS, "ipa": v.IPA, "meaning": v.Meaning,
-		"exampleEn": v.ExampleEN, "exampleTranslation": v.ExampleTranslation, "band": v.Band,
-	}
 }
 
 type gradeRequest struct {
@@ -86,7 +59,7 @@ func (h *ReviewHandler) Grade(c echo.Context) error {
 		log.Printf("review grade: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to save the rating").SetInternal(err)
 	}
-	return c.JSON(http.StatusOK, reviewWordJSON(w))
+	return c.JSON(http.StatusOK, toReviewWordJSON(w))
 }
 
 type addVocabRequest struct {
@@ -112,19 +85,7 @@ func (h *ReviewHandler) AddVocab(c echo.Context) error {
 		log.Printf("add vocab: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to add new words").SetInternal(err)
 	}
-	out := make([]map[string]any, 0, len(words))
-	for _, w := range words {
-		out = append(out, map[string]any{"word": w.Word, "band": w.Band, "vocab": vocabInfoJSON(w.Info)})
-	}
-	return c.JSON(http.StatusCreated, map[string]any{"added": out})
-}
-
-func reviewWordsJSON(ws []*domain.ReviewWord) []map[string]any {
-	out := make([]map[string]any, 0, len(ws))
-	for _, w := range ws {
-		out = append(out, reviewWordJSON(w))
-	}
-	return out
+	return c.JSON(http.StatusCreated, toAddVocabJSON(words))
 }
 
 // Queue returns the words due now (up to 20), the next ones and the counts.
@@ -144,12 +105,7 @@ func (h *ReviewHandler) Queue(c echo.Context) error {
 		log.Printf("review queue: %v", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load review words").SetInternal(err)
 	}
-	return c.JSON(http.StatusOK, map[string]any{
-		"due":      reviewWordsJSON(q.Due),
-		"upcoming": reviewWordsJSON(q.Upcoming),
-		"dueCount": q.DueCount,
-		"total":    q.Total,
-	})
+	return c.JSON(http.StatusOK, toReviewQueueJSON(q))
 }
 
 func (h *ReviewHandler) wordID(c echo.Context) (uuid.UUID, uuid.UUID, error) {
@@ -200,18 +156,7 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 		log.Printf("review attempt: user=%s word=%s: %v", uid, id, err)
 		return echo.NewHTTPError(http.StatusInternalServerError, i18n.T(lang, i18n.MsgScoringFailed)).SetInternal(err)
 	}
-	phonemes := make([]map[string]any, 0, len(res.Phonemes))
-	for _, p := range res.Phonemes {
-		phonemes = append(phonemes, map[string]any{"phoneme": p.Phoneme, "score": p.Score})
-	}
-	return c.JSON(http.StatusOK, map[string]any{
-		"word":     reviewWordJSON(res.Word),
-		"score":    res.Score,
-		"quality":  res.Quality,
-		"passed":   res.Passed(),
-		"heard":    res.Heard,
-		"phonemes": phonemes,
-	})
+	return c.JSON(http.StatusOK, toReviewAttemptJSON(res))
 }
 
 // Remove takes a word off the review list.
