@@ -11,6 +11,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AppEvent struct {
+	ID        int64              `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	Name      string             `json:"name"`
+	Props     []byte             `json:"props"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuditLog struct {
 	ID         int64              `json:"id"`
 	ActorID    pgtype.UUID        `json:"actor_id"`
@@ -113,6 +121,15 @@ type LessonProgress struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type MockTestSession struct {
+	ID        uuid.UUID          `json:"id"`
+	UserID    uuid.UUID          `json:"user_id"`
+	Uses      int32              `json:"uses"`
+	MaxUses   int32              `json:"max_uses"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type NotebookEntry struct {
 	ReviewWordID uuid.UUID     `json:"review_word_id"`
 	Lang         string        `json:"lang"`
@@ -146,6 +163,50 @@ type PasswordResetToken struct {
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 	UsedAt    pgtype.Timestamptz `json:"used_at"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type PaymentOrder struct {
+	ID         uuid.UUID          `json:"id"`
+	Code       string             `json:"code"`
+	UserID     uuid.UUID          `json:"user_id"`
+	PriceID    string             `json:"price_id"`
+	PlanCode   string             `json:"plan_code"`
+	Months     int32              `json:"months"`
+	AmountVnd  int64              `json:"amount_vnd"`
+	Provider   string             `json:"provider"`
+	Status     string             `json:"status"`
+	PaymentRef pgtype.Text        `json:"payment_ref"`
+	PaidAt     pgtype.Timestamptz `json:"paid_at"`
+	PaidBy     pgtype.UUID        `json:"paid_by"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type Plan struct {
+	Code      string `json:"code"`
+	NameVi    string `json:"name_vi"`
+	NameEn    string `json:"name_en"`
+	Rank      int32  `json:"rank"`
+	Sold      bool   `json:"sold"`
+	GraceDays int32  `json:"grace_days"`
+	Active    bool   `json:"active"`
+}
+
+type PlanLimit struct {
+	PlanCode string `json:"plan_code"`
+	Metric   string `json:"metric"`
+	Period   string `json:"period"`
+	MaxUnits int32  `json:"max_units"`
+}
+
+type PlanPrice struct {
+	ID       string `json:"id"`
+	PlanCode string `json:"plan_code"`
+	Months   int32  `json:"months"`
+	PriceVnd int64  `json:"price_vnd"`
+	Founding bool   `json:"founding"`
+	Sort     int32  `json:"sort"`
+	Active   bool   `json:"active"`
 }
 
 type PracticeSentence struct {
@@ -227,6 +288,43 @@ type SampleAnswer struct {
 	Lang         string             `json:"lang"`
 	Content      []byte             `json:"content"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type Subscription struct {
+	ID         uuid.UUID          `json:"id"`
+	UserID     uuid.UUID          `json:"user_id"`
+	PlanCode   string             `json:"plan_code"`
+	Source     string             `json:"source"`
+	Campaign   pgtype.Text        `json:"campaign"`
+	StartsAt   pgtype.Timestamptz `json:"starts_at"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
+	OrderID    pgtype.UUID        `json:"order_id"`
+	AmountVnd  pgtype.Int8        `json:"amount_vnd"`
+	PaymentRef pgtype.Text        `json:"payment_ref"`
+	Reason     pgtype.Text        `json:"reason"`
+	CreatedBy  pgtype.UUID        `json:"created_by"`
+	CanceledAt pgtype.Timestamptz `json:"canceled_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type UsageCounter struct {
+	UserID      uuid.UUID          `json:"user_id"`
+	Metric      string             `json:"metric"`
+	Period      string             `json:"period"`
+	PeriodStart pgtype.Date        `json:"period_start"`
+	Used        int32              `json:"used"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type UsageEvent struct {
+	ID        int64              `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	Metric    string             `json:"metric"`
+	Provider  string             `json:"provider"`
+	Unit      string             `json:"unit"`
+	Units     pgtype.Numeric     `json:"units"`
+	CoveredBy pgtype.Text        `json:"covered_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type User struct {
