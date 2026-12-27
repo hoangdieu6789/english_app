@@ -7,7 +7,7 @@ export const settings = {
   "settings.dailyGoal.label": "Số bài mỗi ngày",
   "settings.dailyGoal.choice": "{n} bài",
   "settings.dailyGoal.what": "Một bài là một lần ghi âm được chấm điểm: một câu shadowing ở trang Luyện nói, hoặc một câu trả lời IELTS Part 1–3. Trò chơi, ôn từ trong Sổ từ, nghe chép, luyện nghe và cặp âm chưa được tính.",
-  "settings.dailyGoal.streak": "Streak chỉ cần một bài mỗi ngày, nên đổi mục tiêu không làm mất streak.",
+  "settings.dailyGoal.streak": "Chuỗi ngày học chỉ cần một bài mỗi ngày, nên đổi mục tiêu không làm đứt chuỗi.",
   "settings.dailyGoal.saved": "Đã lưu: {n} bài mỗi ngày.",
   "settings.dailyGoal.failed": "Chưa lưu được mục tiêu. Bạn thử lại nhé.",
   "settings.voice.title": "Giọng đọc mẫu",

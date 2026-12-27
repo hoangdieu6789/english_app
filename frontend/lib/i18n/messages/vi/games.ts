@@ -51,7 +51,7 @@ export const games = {
   "games.skill.recall": "Nhớ nghĩa",
   "games.skill.speed": "Phản xạ",
 
-  "games.hub.title": "Chọn game",
+  "games.hub.title": "Chọn trò chơi",
   "games.hub.subtitle": "Mọi game dùng từ của bạn ({n} từ) hoặc bộ từ theo band.",
   "games.hub.subtitleNoCount": "Mọi game dùng từ của bạn hoặc bộ từ theo band.",
   "games.hub.levelTitle": "Tầng tháp phép thuật",
