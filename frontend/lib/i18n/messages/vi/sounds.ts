@@ -36,7 +36,7 @@ export const sounds = {
   "sounds.note": "Lưu ý",
   "sounds.listen": "Nghe {word}",
   "sounds.listenSlow": "Nghe chậm {word}",
-  "sounds.pairs": "Luyện trong Cặp âm",
+  "sounds.pairs": "Luyện ở trang Cặp âm",
   "sounds.pairLink": "Luyện cặp {pair}",
   "sounds.allSounds": "Tất cả các âm",
   "sounds.legend.air": "Luồng hơi",

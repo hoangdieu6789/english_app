@@ -55,7 +55,7 @@ export const listen = {
   "listen.lessons": "Your lessons",
   "listen.open": "Open lesson",
   "listen.mode": "Mode",
-  "listen.mode.listen": "Listen",
+  "listen.mode.listen": "Listen through",
   "listen.mode.dictation": "Dictation",
   "listen.transcript": "Transcript",
   "listen.transcript.show": "Show transcript",

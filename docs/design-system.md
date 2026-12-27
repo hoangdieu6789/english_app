@@ -218,7 +218,8 @@ Rules:
   Sound pairs), Listening and vocabulary (Listen, My words, Games), Your progress (Stats, History);
   an account card at the bottom (email on one line, band) opens a small list (a disclosure):
   Settings, Sign out. A group is `role="group"` named by its visible label (`aria-labelledby`), not a
-  heading (the sidebar comes before the page's `h1`). 44px rows, so it fits a 768px-tall window.
+  heading (the sidebar comes before the page's `h1`). 44px rows and tight group labels: the whole
+  sidebar is 763px tall, so it fits a 768px-tall window with no scroll (shorter windows scroll it).
 - **One name per page**: `nav.<page>` is the sidebar label, the page title, the phone tab, the More
   item, and the name every link, Home card and back link uses ("Back to History" =
   `nav.backTo` + `nav.history`). Never a second name (no separate title or short label); a tab

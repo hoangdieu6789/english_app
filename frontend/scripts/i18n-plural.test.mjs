@@ -156,5 +156,5 @@ test("the known English mistakes read correctly for 1", async () => {
   assert.equal(f("games.hud.hearts", { n: 1 }), "1 life left");
   assert.equal(f("games.hud.hearts", { n: 3 }), "3 lives left");
   assert.equal(f("listen.lines", { n: 1 }), "1 line");
-  assert.equal(f("review.total", { n: 2 }), "2 cards in your review list");
+  assert.equal(f("review.total", { n: 2 }), "2 cards in My words");
 });

@@ -12,7 +12,7 @@ export const nav = {
   "nav.group.speak": "Nói",
   "nav.group.sounds": "Phát âm",
   "nav.group.words": "Nghe và từ vựng",
-  "nav.group.track": "Theo dõi",
+  "nav.group.track": "Kết quả",
   "nav.more": "Các trang khác",
   "nav.short.more": "Thêm",
   "nav.backTo": "Về",
