@@ -29,6 +29,35 @@ P2 (plans, counters), P3 (payOS) and P4 (teachers, classes) are not built.
 
 Both migrations: up → down 2 → up gives a byte-identical `pg_dump -s`.
 
+### Business review additions (P1-a/b/c, edited into 000024/000025: never deployed)
+
+- **P1-a** `invites.label TEXT NULL` (CHECK `^[a-z0-9:_-]{1,40}$`; the API trims and
+  lower-cases, so ` Tutor:Lan ` → `tutor:lan`, and rejects anything else with 400) is copied to
+  `users.signup_source TEXT NULL` in the same INSERT as the invited account. NULL = signed up
+  without an invite, an invite without a label, or an account older than P1. Shown in the invite
+  list (chip), the admin user list (Source) and detail; the label is in the `invite.create` and
+  `invite.redeem` audit rows.
+- **P1-b** `users.terms_accepted_at TIMESTAMPTZ NULL` + `users.terms_version TEXT NULL`
+  (CHECK both-or-neither). `POST /auth/register` needs `"acceptTerms": true` → otherwise 400
+  `terms_required` with a vi/en message; checked before the invite is used, so a refused sign-up
+  spends no invite use. Both sign-up paths store `now()` and `TermsVersion = "2026-12-draft"`
+  in the account's INSERT. The one box covers terms + privacy notice + "16 or older, or a
+  parent/guardian agrees". **Existing accounts stay NULL**: they must be asked to accept later
+  (before P2 charging; e.g. a one-time box after sign-in that sets the two fields). Bump
+  `TermsVersion` (backend `service.TermsVersion` + frontend `lib/terms.ts`) when the text changes.
+  **/terms and /privacy are DRAFT placeholders** ("the official text is coming", noindex):
+  **David must supply the real terms and privacy text** before any paid order.
+- **P1-c** admin user list gains `activated` / `activatedAt` and `attempts7d`.
+  *Activated* = the account has at least one row in `pronunciation_attempts`. Every row there is
+  a scored answer: `PronunciationService` writes it only after Azure returned scores
+  (`overall_score`/`fluency_score` are NOT NULL; a failed Azure call writes nothing), whatever
+  the later LLM grading status. `activatedAt` = the first row's `created_at`. *Attempts 7d* =
+  rows with `created_at > now() - 7 days`. One statement: the page of users (filters, ORDER,
+  LIMIT/OFFSET) is cut first, then one `CROSS JOIN LATERAL` aggregate per row; no new index —
+  the existing `idx_pronunciation_attempts_user_created (user_id, created_at DESC)` gives an
+  index-only scan per user (checked with EXPLAIN). The user detail shows activation, source and
+  the consent record.
+
 ## Permission matrix (backend/internal/rbac)
 
 | permission            | owner | admin | teacher | learner |
@@ -71,7 +100,8 @@ disable works for at most its 15-minute TTL, then refresh is refused (`account_d
 | GET  /api/auth/invite/:token | public + auth rate limit |
 
 Changed: `POST /api/auth/register` takes optional `inviteToken` (a valid invite skips
-`SIGNUP_ALLOWED_EMAILS`; the role comes from the invite, a `role` in the body is ignored);
+`SIGNUP_ALLOWED_EMAILS`; the role comes from the invite, a `role` in the body is ignored) and
+requires `acceptTerms: true` (P1-b);
 login answers 403 `account_disabled` (only after a correct password, so it does not reveal
 which accounts exist); refresh answers 401 `account_disabled`; `GET /api/auth/me` gains
 `role` (all other fields identical, pinned by `TestDTOAuth`). Error bodies keep `message` and
@@ -117,18 +147,30 @@ Changing the owner later is a DB operation on purpose (rare, high stakes).
 - Unit: `TestPermissionMatrix`, `TestAssignableAndRank`, `TestMayAct`, `TestSetOwnerBootstrap`,
   `TestSetRoleNeedsRolesWrite`, `TestDisabledAccountCannotSignInOrRefresh`,
   `TestInviteSignupWithoutStore`; frontend `scripts/roles.test.mjs`.
+- P1-a/b/c: `TestDBInviteLabelAndConsent` (bad labels 400, normalisation, label in list and
+  audit; invite and plain sign-up without consent → 400 `terms_required`, no account, no
+  invite use, vi message; with consent → time + version stored, `signup_source` = label or
+  NULL; old rows stay NULL; list/detail fields), `TestDBAdminActivation` (activated / total /
+  7-day counts incl. the 7-day edge, activatedAt = first attempt, no per-row subplan),
+  `TestSignupNeedsConsent`, `TestNormalizeInviteLabel`.
 
 ## Frontend
 
 `/admin` (overview, Users / Invites / Audit log tabs) and `/admin/users/[id]`. The link is in
 the account menu for owner/admin only; other roles get a "for admins only" state (the API is
 the real boundary). Invite link shown once with copy; `/register?invite=` shows who the invite
-is for (masked) and sends the token. vi + en.
+is for (masked) and sends the token. Sign-up (plain and invite) has the required consent box
+(our message + focus when unticked; links open /terms and /privacy in a new tab). vi + en.
 
 ## Deferred / known
 
 - Changing the owner (transfer) has no UI or command; do it in SQL with an audit row.
 - Usage stats are the existing tables only (no AI cost per user: that is P2 metering).
 - No audit-log retention job yet (the table is small; add one with P2 cleanup).
-- `i18n-plural.test.mjs` "Vietnamese has only 'other'" fails on this machine's Node ICU, on
-  the base commit too (not caused by P1).
+- Real terms + privacy text (David), and asking existing accounts to accept (P1-b).
+- The Vietnamese plural test failure (400/401 last round) was the machine, not the app:
+  Homebrew upgraded node to 26.15.1 (linked to icu4c 79.1 / CLDR 49) on 2026-12-28; CLDR 49
+  gives Vietnamese a `one` category (`Intl.PluralRules('vi').select(1) === 'one'`), Node 26.12.1
+  (ICU 78.3 / CLDR 48) still says `other`. The formatter follows Intl and no vi message uses a
+  plural block, so the UI is unaffected. The test now follows Intl and a new test enforces "no
+  plural blocks in vi messages"; 402/402 on both Node builds.
