@@ -106,6 +106,17 @@ export const AUDIT_ACTIONS = [
   "invite.revoke",
   "invite.redeem",
   "owner.bootstrap",
+  // SUB-001 P4 classes.
+  "class.create",
+  "class.update",
+  "class.archive",
+  "class.unarchive",
+  "class.delete",
+  "class.code.regenerate",
+  "class.code.disable",
+  "class.member.join",
+  "class.member.leave",
+  "class.member.remove",
 ] as const;
 
 export const ADMIN_PAGE_SIZE = 25;

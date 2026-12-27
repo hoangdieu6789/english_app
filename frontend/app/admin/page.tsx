@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { AdminAudit } from "@/components/admin/admin-audit";
+import { AdminClasses } from "@/components/admin/admin-classes";
 import { AdminInvites } from "@/components/admin/admin-invites";
 import { AdminStats } from "@/components/admin/admin-stats";
 import { AdminUsers } from "@/components/admin/admin-users";
@@ -14,7 +15,7 @@ import { useI18n } from "@/lib/i18n";
 import { canSetRoles, isStaff } from "@/lib/roles";
 import { useTabs } from "@/lib/use-tabs";
 
-const TABS = ["overview", "users", "orders", "plans", "usage", "invites", "audit"] as const;
+const TABS = ["overview", "users", "orders", "plans", "usage", "invites", "classes", "audit"] as const;
 type Tab = (typeof TABS)[number];
 
 // The admin console (SUB-001 P1): overview, users, invites and the audit log. Only owners and
@@ -68,6 +69,7 @@ export default function AdminPage() {
             {tab === "plans" && <AdminPlans canWrite={canSetRoles(role)} />}
             {tab === "usage" && <AdminUsage />}
             {tab === "invites" && <AdminInvites myRole={role} />}
+            {tab === "classes" && <AdminClasses />}
             {tab === "audit" && <AdminAudit title={t("admin.audit.title")} />}
           </div>
         </div>

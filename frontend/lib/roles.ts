@@ -6,8 +6,9 @@ export type Role = "owner" | "admin" | "teacher" | "learner";
 
 export const ROLES: readonly Role[] = ["owner", "admin", "teacher", "learner"];
 
-/** Roles the admin API can set (owner only by the `api set-owner` command; teacher is P4). */
-export const ASSIGNABLE_ROLES: readonly Role[] = ["learner", "admin"];
+/** Roles the owner can set in the admin console (owner only by the `api set-owner` command;
+ * teacher since P4). */
+export const ASSIGNABLE_ROLES: readonly Role[] = ["learner", "teacher", "admin"];
 
 function rank(role: string | undefined): number {
   switch (role) {
@@ -25,6 +26,11 @@ function rank(role: string | undefined): number {
 /** Owner or admin: sees the admin console. */
 export function isStaff(role: string | undefined): boolean {
   return role === "owner" || role === "admin";
+}
+
+/** Teacher or owner: sees the teacher pages (classes.manage). An admin is not a teacher. */
+export function canTeach(role: string | undefined): boolean {
+  return role === "teacher" || role === "owner";
 }
 
 /** Only the owner sets roles and invites admins (admin.roles.write). */

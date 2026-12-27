@@ -1,7 +1,7 @@
 // Pages in the app shell (components/app-shell.tsx). No React here, so scripts/nav.test.mjs can check it.
 import type { IconName } from "@/components/icon";
 
-export type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking" | "pairs" | "mockTest" | "sounds" | "admin" | "upgrade";
+export type PageKey = "dashboard" | "practice" | "listen" | "history" | "review" | "games" | "progress" | "settings" | "chunking" | "pairs" | "mockTest" | "sounds" | "admin" | "upgrade" | "teacher" | "join";
 
 // Sidebar groups, by what the learner does (heading: nav.group.<key>). Home sits above them.
 export type NavGroup = "speak" | "sounds" | "words" | "track";
@@ -35,6 +35,9 @@ export const OTHER_PAGES: { key: PageKey; href: string }[] = [
   { key: "chunking", href: "/chunking" },
   { key: "admin", href: "/admin" },
   { key: "upgrade", href: "/upgrade" },
+  // SUB-001 P4: teacher pages (account menu, teachers and the owner only) and the join page.
+  { key: "teacher", href: "/teacher" },
+  { key: "join", href: "/join" },
 ];
 
 // Phone tab bar (same value as `max-width: 899px` in app/globals.css).

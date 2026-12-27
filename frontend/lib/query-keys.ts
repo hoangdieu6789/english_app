@@ -43,4 +43,11 @@ export const queryKeys = {
   adminUsage: <T>(days: T) => ["admin", "usage", days] as const,
   adminOrders: <T>(filter: T) => ["admin", "orders", filter] as const,
   adminUserBilling: <T>(id: T) => ["admin", "user", id, "billing"] as const,
+  /** SUB-001 P4: a teacher's classes (prefix of the class and its progress), the learner's
+   * classes, the admin class list. */
+  teacherClasses: () => ["teacher-classes"] as const,
+  teacherClass: <T>(id: T) => ["teacher-classes", id] as const,
+  teacherClassProgress: <T>(id: T) => ["teacher-classes", id, "progress"] as const,
+  myClasses: () => ["my-classes"] as const,
+  adminClasses: <T>(filter: T) => ["admin", "classes", filter] as const,
 };

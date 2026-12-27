@@ -21,5 +21,6 @@ import { sounds } from "./sounds";
 import { live } from "./live";
 import { admin } from "./admin";
 import { billing } from "./billing";
+import { classes } from "./classes";
 
-export const en = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs, ...mockTest, ...sounds, ...live, ...admin, ...billing };
+export const en = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs, ...mockTest, ...sounds, ...live, ...admin, ...billing, ...classes };
