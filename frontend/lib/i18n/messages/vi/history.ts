@@ -2,6 +2,7 @@
 export const history = {
   "history.pending": "đang chấm...",
   "history.bandUnit": "band",
+  "history.listTitle": "Các bài nói của bạn",
   "history.all": "Tất cả",
   "history.err.load": "Không tải được lịch sử. Kiểm tra mạng rồi thử lại.",
   "history.empty": "Chưa có bài nói nào.",
