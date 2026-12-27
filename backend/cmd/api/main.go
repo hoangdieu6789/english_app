@@ -32,6 +32,14 @@ func main() {
 		debug.SetMemoryLimit(defaultMemoryLimit)
 	}
 	cfg := config.Load()
+	if cfg.CookieSecure {
+		log.Printf("auth cookies: Secure on (sent over HTTPS only)")
+	} else {
+		log.Printf("auth cookies: Secure off (COOKIE_SECURE=false; plain http only, e.g. local dev)")
+	}
+	if w := cfg.CookieSecureWarning(); w != "" {
+		log.Printf("WARNING: %s", w)
+	}
 
 	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
@@ -77,6 +85,10 @@ func main() {
 	// Background jobs stop when bgCtx is cancelled (shutdown).
 	bgCtx, stopBackground := context.WithCancel(context.Background())
 	defer stopBackground()
+	// Expired/revoked refresh tokens (7 days after) and used/expired reset links (1 day after)
+	// are deleted every hour.
+	tokenCleanup := service.NewTokenCleanup(repository.NewTokenCleanupRepository(pool))
+	safego.Go(nil, "token clean-up", func() { tokenCleanup.Run(bgCtx, service.TokenCleanupEvery) })
 	// Attempt recordings older than AUDIO_RETENTION_DAYS are deleted once a day (0 = keep).
 	if cfg.AudioRetentionDays > 0 {
 		retention := time.Duration(cfg.AudioRetentionDays) * 24 * time.Hour

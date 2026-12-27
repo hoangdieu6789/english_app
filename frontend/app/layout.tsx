@@ -61,12 +61,14 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const lang = await cookieLang();
+  // Per-request CSP nonce from proxy.ts (Next adds it to its own scripts by itself).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     // suppressHydrationWarning: the boot script adds class="dark" before React hydrates.
     <html lang={lang} className={`${nunito.variable} ${baloo.variable} ${almendra.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         {/* Sets the theme before the first paint (no flash of the wrong theme). */}
-        <script dangerouslySetInnerHTML={{ __html: bootScript() }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: bootScript() }} />
       </head>
       <body className="min-h-full flex flex-col">
         <ThemeSync />

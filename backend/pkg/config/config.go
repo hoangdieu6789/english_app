@@ -1,23 +1,27 @@
 package config
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	Port              string
-	DatabaseURL       string
-	JWTAccessSecret   string
-	JWTRefreshPepper  string
-	AccessTokenTTL    time.Duration
-	RefreshTokenTTL   time.Duration
-	FrontendOrigin    string
-	CookieDomain      string
+	Port            string
+	DatabaseURL     string
+	JWTAccessSecret string
+	AccessTokenTTL  time.Duration
+	RefreshTokenTTL time.Duration
+	FrontendOrigin  string
+	CookieDomain    string
+	// CookieSecure: the auth cookies get the Secure flag (sent over HTTPS only). On unless
+	// COOKIE_SECURE=false; plain-http setups (local dev, Compose, the k3s cluster on the Mac)
+	// set it to false explicitly.
 	CookieSecure      bool
 	AzureSpeechKey    string
 	AzureSpeechRegion string
@@ -79,19 +83,57 @@ type Config struct {
 	AuthRateLimitPerMinute int
 }
 
+// MinAccessSecretBytes is the shortest JWT_ACCESS_SECRET the API accepts (HS256 key).
+const MinAccessSecretBytes = 32
+
+// DefaultDatabaseURL is used when DATABASE_URL is not set: a local Postgres without a
+// password in the URL (peer/trust auth or PGPASSWORD). Set DATABASE_URL for anything else.
+const DefaultDatabaseURL = "postgres://postgres@localhost:5432/english_app?sslmode=disable"
+
+// Load reads the settings from the environment (and a .env file when there is one). It stops
+// the process with a clear message when a required setting is missing or unsafe.
 func Load() *Config {
 	_ = godotenv.Load()
+	cfg, err := FromEnv(os.Getenv)
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	return cfg
+}
+
+// FromEnv builds the Config from getenv (os.Getenv in Load; a map in tests). An empty value
+// counts as unset. JWT_REFRESH_PEPPER is no longer read (refresh tokens are stored as plain
+// SHA-256 hashes of 256-bit random values); it may still be set and is ignored.
+func FromEnv(getenv func(string) string) (*Config, error) {
+	getEnv := func(key, fallback string) string {
+		if v := getenv(key); v != "" {
+			return v
+		}
+		return fallback
+	}
+	getEnvInt := func(key string, fallback int) int { return parseInt(key, getenv(key), fallback) }
+
+	secret := getenv("JWT_ACCESS_SECRET")
+	if secret == "" {
+		return nil, fmt.Errorf("missing required env var JWT_ACCESS_SECRET (at least %d bytes, e.g. `openssl rand -hex 32`)", MinAccessSecretBytes)
+	}
+	if len(secret) < MinAccessSecretBytes {
+		return nil, fmt.Errorf("JWT_ACCESS_SECRET is %d bytes; it must be at least %d bytes (e.g. `openssl rand -hex 32`)", len(secret), MinAccessSecretBytes)
+	}
+	cookieSecure, err := parseCookieSecure(getenv("COOKIE_SECURE"))
+	if err != nil {
+		return nil, err
+	}
 
 	return &Config{
-		Port:             getEnv("PORT", "8080"),
-		DatabaseURL:      getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/english_app?sslmode=disable"),
-		JWTAccessSecret:  mustGetEnv("JWT_ACCESS_SECRET"),
-		JWTRefreshPepper: mustGetEnv("JWT_REFRESH_PEPPER"),
-		AccessTokenTTL:   15 * time.Minute,
-		RefreshTokenTTL:  30 * 24 * time.Hour,
-		FrontendOrigin:   getEnv("FRONTEND_ORIGIN", "http://localhost:3000"),
-		CookieDomain:     getEnv("COOKIE_DOMAIN", ""),
-		CookieSecure:     getEnv("COOKIE_SECURE", "false") == "true",
+		Port:            getEnv("PORT", "8080"),
+		DatabaseURL:     getEnv("DATABASE_URL", DefaultDatabaseURL),
+		JWTAccessSecret: secret,
+		AccessTokenTTL:  15 * time.Minute,
+		RefreshTokenTTL: 30 * 24 * time.Hour,
+		FrontendOrigin:  getEnv("FRONTEND_ORIGIN", "http://localhost:3000"),
+		CookieDomain:    getEnv("COOKIE_DOMAIN", ""),
+		CookieSecure:    cookieSecure,
 
 		AzureSpeechKey:         getEnv("AZURE_SPEECH_KEY", ""),
 		AzureSpeechRegion:      getEnv("AZURE_SPEECH_REGION", ""),
@@ -130,18 +172,32 @@ func Load() *Config {
 		AIDailyLimitPerUser:    getEnvInt("AI_DAILY_LIMIT_PER_USER", 0),
 		TTSDailyMissLimit:      getEnvInt("TTS_DAILY_MISS_LIMIT", 300),
 		AuthRateLimitPerMinute: getEnvInt("AUTH_RATE_LIMIT_PER_MINUTE", 20),
-	}
+	}, nil
 }
 
-func getEnv(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+// parseCookieSecure: unset = true (safe default); "true"/"false" (also 1/0, case-insensitive)
+// as written; anything else stops the start, so a typo cannot silently drop the Secure flag.
+func parseCookieSecure(v string) (bool, error) {
+	if v == "" {
+		return true, nil
 	}
-	return fallback
+	b, err := strconv.ParseBool(strings.TrimSpace(v))
+	if err != nil {
+		return false, fmt.Errorf("COOKIE_SECURE=%q: use true or false (unset = true)", v)
+	}
+	return b, nil
 }
 
-func getEnvInt(key string, fallback int) int {
-	v := os.Getenv(key)
+// CookieSecureWarning returns a startup warning when the cookie setting looks wrong for
+// FRONTEND_ORIGIN (Secure off with an https origin), or "".
+func (c *Config) CookieSecureWarning() string {
+	if !c.CookieSecure && strings.HasPrefix(strings.ToLower(c.FrontendOrigin), "https://") {
+		return "COOKIE_SECURE=false but FRONTEND_ORIGIN is https: auth cookies are also sent over plain http"
+	}
+	return ""
+}
+
+func parseInt(key, v string, fallback int) int {
 	if v == "" {
 		return fallback
 	}
@@ -151,12 +207,4 @@ func getEnvInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
-}
-
-func mustGetEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		panic("missing required env var: " + key)
-	}
-	return v
 }

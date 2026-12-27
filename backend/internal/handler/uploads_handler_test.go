@@ -120,6 +120,9 @@ func TestUploadsOwnerOnly(t *testing.T) {
 	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=86400" {
 		t.Errorf("Cache-Control = %q", cc)
 	}
+	if v := rec.Header().Get("X-Content-Type-Options"); v != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", v)
+	}
 	if rec.Header().Get("Accept-Ranges") != "bytes" {
 		t.Errorf("Accept-Ranges = %q, want bytes", rec.Header().Get("Accept-Ranges"))
 	}

@@ -332,6 +332,8 @@ func generateRandomToken() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
+// hashToken is a plain SHA-256: refresh and reset tokens are 256-bit random values, so a
+// leaked hash cannot be reversed or guessed (no pepper / HMAC key needed).
 func hashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])

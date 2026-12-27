@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { STATIC_SECURITY_HEADERS } from "./lib/csp";
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -12,6 +13,11 @@ const nextConfig: NextConfig = {
   // Dependency upgrades wait for David's decision (docs/optimize-plan.md section D): don't let
   // `next dev`/`next build` stop and tell coding agents to upgrade by themselves.
   experimental: { agentUpgrade: false },
+  // X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy on every response. The
+  // Content-Security-Policy needs a per-request nonce, so proxy.ts sets it (pages only).
+  async headers() {
+    return [{ source: "/:path*", headers: STATIC_SECURITY_HEADERS }];
+  },
 };
 
 export default nextConfig;
