@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/http";
-import { formatVnd, METRICS, meterRows, meterState, type Metric, type Period } from "@/lib/billing";
+import { formatVnd, METRICS, meterRows, meterState, monthsLabel, type Metric, type Period } from "@/lib/billing";
 import { billingAdminApi, type AdminCatalog, type LimitEdit, type PriceEdit, type Rate } from "@/lib/billing-api";
 import { queryKeys } from "@/lib/query-keys";
 import { queryView } from "@/lib/query-state";
@@ -213,7 +213,7 @@ export function AdminPlans({ canWrite }: { canWrite: boolean }) {
               return (
                 <tr key={p.id}>
                   <th scope="row">
-                    <span className="adm-mono">{p.id}</span> · {t("upgrade.months", { n: p.months })}
+                    <span className="adm-mono">{p.id}</span> · {monthsLabel(t, p.months)}
                     {p.founding && <span className="adm-chip" data-tone="success" style={{ marginLeft: 8 }}>{t("upgrade.founding")}</span>}
                   </th>
                   <td>
@@ -430,7 +430,7 @@ export function AdminOrders({ canWrite }: { canWrite: boolean }) {
             const amount = formatVnd(o.amountVnd, locale);
             const open = o.status === "pending" || o.status === "expired" || o.expired;
             return (
-              <li key={o.id} className="ds-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <li key={o.id} className="ds-card pay-card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
                   <span className="adm-mono" style={{ fontWeight: 700 }}>
                     {o.code}
@@ -439,7 +439,7 @@ export function AdminOrders({ canWrite }: { canWrite: boolean }) {
                     {t(`upgrade.status.${o.expired ? "expired" : o.status}` as MessageKey)}
                   </span>
                   <span style={{ fontWeight: 700 }}>{amount}</span>
-                  <span style={{ color: "var(--ds-text-muted)", fontSize: "var(--text-sm)" }}>{t("upgrade.months", { n: o.months })}</span>
+                  <span style={{ color: "var(--ds-text-muted)", fontSize: "var(--text-sm)" }}>{monthsLabel(t, o.months)}</span>
                 </div>
                 <div style={{ fontSize: "var(--text-sm)", display: "flex", flexWrap: "wrap", gap: 10 }}>
                   <Link className="adm-user-link" href={`/admin/users/${o.userId}`}>

@@ -141,9 +141,15 @@ export function savePct(priceVnd: number, months: number, monthlyVnd: number): n
   return Math.max(0, Math.round((1 - priceVnd / (months * monthlyVnd)) * 100));
 }
 
-/** The hero card: the 3-month plan when sold (the business review's exam-sprint plan). */
+/** The hero card: the 3-month plan (the business review's exam-sprint plan), the founding one when offered. */
 export function heroPrice(prices: Price[]): string | null {
-  return prices.find((p) => !p.founding && p.months === 3)?.id ?? prices[0]?.id ?? null;
+  return prices.find((p) => p.founding && p.months === 3)?.id ?? prices.find((p) => p.months === 3)?.id ?? prices[0]?.id ?? null;
+}
+
+/** "1 month" / "3 months" (vi has no plural: "1 tháng" / "3 tháng"). */
+export function monthsLabel(t: (key: never, params?: Record<string, string | number>) => string, n: number): string {
+  const tt = t as unknown as (key: string, params?: Record<string, string | number>) => string;
+  return n === 1 ? tt("upgrade.month1") : tt("upgrade.months", { n });
 }
 
 /** Whole days from now to iso (at least 0, rounded up). */

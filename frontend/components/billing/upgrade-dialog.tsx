@@ -65,14 +65,13 @@ export function UpgradeDialog() {
           </p>
           {when && <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("paywall.resets", { when })}</p>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end" }}>
-            <button type="button" className="ds-btn ds-btn-outline" onClick={close} autoFocus={premium}>
+            <button type="button" className="ds-btn ds-btn-outline" onClick={close} autoFocus>
               {t("paywall.later")}
             </button>
             {quota.upgrade && (
               <Link
                 href="/upgrade"
                 className="ds-btn"
-                autoFocus
                 onClick={() => {
                   sendEvent("upgrade_clicked", { from: "paywall", metric: quota.metric });
                   close();

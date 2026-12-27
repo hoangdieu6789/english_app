@@ -63,7 +63,8 @@ test("prices: per day, saving, hero plan, VND format", () => {
     { id: "founding_3m", months: 3, founding: true },
     { id: "premium_3m", months: 3, founding: false },
   ];
-  assert.equal(heroPrice(prices), "premium_3m");
+  assert.equal(heroPrice(prices), "founding_3m", "the founding 3-month price leads when offered");
+  assert.equal(heroPrice(prices.filter((p) => !p.founding)), "premium_3m");
   assert.equal(heroPrice([]), null);
   assert.match(formatVnd(149000, "vi"), /149\.000/);
   assert.match(formatVnd(149000, "en"), /149,000/);

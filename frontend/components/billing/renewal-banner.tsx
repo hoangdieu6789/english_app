@@ -37,7 +37,7 @@ export function RenewalBanner() {
       <Icon name="premium" />
       <p>{t(msg.key as MessageKey, msg.params)}</p>
       <Link href="/upgrade" className="ds-btn ds-btn-sm" onClick={() => sendEvent("renew_banner_clicked", { kind: banner.kind, daysLeft: banner.daysLeft })}>
-        {t("billing.banner.renew")}
+        {banner.kind.startsWith("trial") ? t("paywall.cta") : t("billing.banner.renew")}
       </Link>
       <button
         type="button"

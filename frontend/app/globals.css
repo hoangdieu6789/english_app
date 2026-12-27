@@ -3691,6 +3691,7 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
 /* The paywall is a native <dialog> (showModal: focus stays inside, Escape closes). */
 .pay-dialog {
   width: min(440px, calc(100vw - 32px));
+  margin: auto;
   padding: 0;
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--ds-radius-xl);
@@ -3741,6 +3742,10 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: var(--ds-space-3);
 }
+.pay-price,
+.pay-card {
+  padding: var(--ds-card-pad);
+}
 .pay-price {
   display: flex;
   flex-direction: column;
@@ -3776,8 +3781,8 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   border-bottom: 1px solid var(--ds-border-subtle);
   text-align: left;
 }
-.pay-compare td + td,
-.pay-compare th + th {
+.pay-compare td,
+.pay-compare thead th:not(:first-child) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

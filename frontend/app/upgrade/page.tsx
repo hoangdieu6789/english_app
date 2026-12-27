@@ -12,7 +12,7 @@ import { AppShell } from "@/components/app-shell";
 import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
-import { formatVnd, heroPrice, METRICS, openOrder, perDay, savePct, type BillingPlans, type Order, type PlanLimit } from "@/lib/billing";
+import { formatVnd, heroPrice, METRICS, monthsLabel, openOrder, perDay, savePct, type BillingPlans, type Order, type PlanLimit } from "@/lib/billing";
 import { billingPlansQuery, createOrder, sendEvent } from "@/lib/billing-api";
 import { queryKeys } from "@/lib/query-keys";
 import { queryView } from "@/lib/query-state";
@@ -120,7 +120,7 @@ function Prices({ data }: { data: BillingPlans }) {
     <>
       <section className="ds-card ds-section" aria-labelledby="prices-title">
         <h2 id="prices-title" className="ds-section-title">
-          {t("nav.upgrade")}
+          {t("upgrade.choosePlan")}
         </h2>
         {data.foundingUntil && <p style={{ margin: 0, fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-primary)" }}>{t("upgrade.foundingUntil", { date: new Date(data.foundingUntil).toLocaleDateString(locale) })}</p>}
         {!data.paymentsEnabled && (
@@ -136,7 +136,7 @@ function Prices({ data }: { data: BillingPlans }) {
               <div key={p.id} className="ds-card pay-price" data-hero={isHero || undefined} data-chosen={chosen === p.id || undefined}>
                 {isHero && <span className="adm-chip" data-tone="primary" style={{ alignSelf: "flex-start" }}>{t("upgrade.hero")}</span>}
                 {p.founding && <span className="adm-chip" data-tone="success" style={{ alignSelf: "flex-start" }}>{t("upgrade.founding")}</span>}
-                <div style={{ font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{t("upgrade.months", { n: p.months })}</div>
+                <div style={{ font: "700 var(--text-lg)/1.3 var(--font-display)" }}>{monthsLabel(t, p.months)}</div>
                 <div style={{ font: "800 var(--text-2xl)/1.2 var(--font-display)" }}>{formatVnd(p.priceVnd, locale)}</div>
                 <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>
                   {p.months > 1 ? t("upgrade.perMonth", { price: formatVnd(Math.round(p.priceVnd / p.months / 1000) * 1000, locale) }) : null}
@@ -156,7 +156,7 @@ function Prices({ data }: { data: BillingPlans }) {
                     order.mutate(p.id);
                   }}
                 >
-                  {chosen === p.id && order.isPending ? t("upgrade.creating") : chosen === p.id && shown ? t("upgrade.chosen") : t("upgrade.choose", { n: p.months })}
+                  {chosen === p.id && order.isPending ? t("upgrade.creating") : chosen === p.id && shown ? t("upgrade.chosen") : t("upgrade.choose", { label: monthsLabel(t, p.months) })}
                 </button>
               </div>
             );
@@ -197,7 +197,7 @@ export default function UpgradePage() {
           </Loading>
         ) : (
           <>
-            <div className="ds-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="ds-card pay-card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <div style={{ fontWeight: 700 }}>
                 {e.endsAt ? t("upgrade.currentUntil", { plan, date: new Date(e.inGrace && e.graceEndsAt ? e.graceEndsAt : e.endsAt).toLocaleDateString(locale) }) : t("upgrade.current", { plan })}
               </div>
@@ -243,7 +243,7 @@ export default function UpgradePage() {
                   {d.orders.map((o) => (
                     <li key={o.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", fontSize: "var(--text-sm)" }}>
                       <span className="adm-mono">{o.code}</span>
-                      <span>{t("upgrade.months", { n: o.months })}</span>
+                      <span>{monthsLabel(t, o.months)}</span>
                       <span style={{ fontWeight: 700 }}>{formatVnd(o.amountVnd, locale)}</span>
                       <span className="adm-chip" data-tone={o.status === "paid" ? "success" : o.status === "pending" && !o.expired ? "warning" : undefined}>
                         {t(`upgrade.status.${o.expired ? "expired" : o.status}` as MessageKey)}
