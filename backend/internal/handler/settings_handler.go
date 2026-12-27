@@ -53,6 +53,10 @@ func (h *SettingsHandler) SetDailyGoal(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"dailyGoal": req.DailyGoal})
 }
 
+type sampleVoiceRequest struct {
+	SampleVoice string `json:"sampleVoice" validate:"sample_voice"`
+}
+
 // SetSampleVoice saves the voice for sample sentences: {"sampleVoice": one of
 // service.SampleVoices}. An unknown voice is a 400. It answers {"sampleVoice": v}; GET
 // /auth/me returns it too.
@@ -61,14 +65,9 @@ func (h *SettingsHandler) SetSampleVoice(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	var req struct {
-		SampleVoice string `json:"sampleVoice"`
-	}
-	if err := c.Bind(&req); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
-	}
-	if !service.ValidSampleVoice(req.SampleVoice) {
-		return echo.NewHTTPError(http.StatusBadRequest, service.ErrInvalidSampleVoice.Error())
+	var req sampleVoiceRequest
+	if err := bindValid(c, &req, "invalid request body", service.ErrInvalidSampleVoice.Error()); err != nil {
+		return err
 	}
 	if err := h.voices.Set(c.Request().Context(), uid, req.SampleVoice); err != nil {
 		if errors.Is(err, service.ErrInvalidSampleVoice) {

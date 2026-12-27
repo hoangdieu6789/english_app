@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/go-playground/validator/v10"
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/i18n"
@@ -18,8 +17,6 @@ const (
 	accessCookieName  = "access_token"
 	refreshCookieName = "refresh_token"
 )
-
-var validate = validator.New()
 
 // maxPasswordBytes: bcrypt uses at most 72 bytes and Go's bcrypt refuses longer passwords
 // (it would be a 500), so register and reset answer 400 above it.

@@ -253,7 +253,7 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 		return err
 	}
 	word := strings.TrimSpace(c.FormValue("word"))
-	if word == "" || len(word) > 40 || strings.ContainsAny(word, " \t\n") {
+	if validate.Var(word, "one_word") != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "one word is required")
 	}
 	fileHeader, err := c.FormFile("audio")

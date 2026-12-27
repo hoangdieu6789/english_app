@@ -61,8 +61,10 @@ func vocabInfoJSON(v domain.VocabInfo) map[string]any {
 }
 
 type gradeRequest struct {
-	Quality int `json:"quality"` // 1 forgot, 3 hard, 4 good, 5 easy
+	Quality int `json:"quality" validate:"min=0,max=5"` // 1 forgot, 3 hard, 4 good, 5 easy
 }
+
+const gradeRequestMsg = "quality must be 0-5"
 
 // Grade schedules a vocab card from the learner's own rating.
 func (h *ReviewHandler) Grade(c echo.Context) error {
@@ -71,8 +73,8 @@ func (h *ReviewHandler) Grade(c echo.Context) error {
 		return err
 	}
 	var req gradeRequest
-	if err := c.Bind(&req); err != nil || req.Quality < 0 || req.Quality > 5 {
-		return echo.NewHTTPError(http.StatusBadRequest, "quality must be 0-5")
+	if err := bindValid(c, &req, gradeRequestMsg, gradeRequestMsg); err != nil {
+		return err
 	}
 	w, err := h.svc.Grade(c.Request().Context(), uid, id, req.Quality, middleware.RequestLang(c))
 	switch {
