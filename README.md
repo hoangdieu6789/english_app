@@ -13,7 +13,9 @@ docs/       Plans and notes
 ## Architecture decisions — Phase 1
 
 ### Refresh token: stored in the database, rotated on use
-Refresh tokens are stored in the `refresh_tokens` table (SHA-256 hash, never the raw token) instead of stateless JWTs, so they can be revoked early (logout, password change, suspected break-in). Every call to `/api/auth/refresh` revokes the old token at once and issues a new one (rotation). This blocks replay attacks when a stolen refresh token has already been used once.
+Refresh tokens are stored in the `refresh_tokens` table (SHA-256 hash, never the raw token) instead of stateless JWTs, so they can be revoked early (logout, password change, suspected break-in). Every call to `/api/auth/refresh` revokes the old token at once and issues a new one (rotation). This blocks replay attacks when a stolen refresh token has already been used once. The revoke is one conditional `UPDATE ... WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() RETURNING ...` in the same transaction as the new token, so of two parallel refreshes with the same token exactly one wins and the other gets 401.
+
+**Reuse detection:** presenting a token that was already rotated (column `rotated`, migration `000021`) more than 30 s ago means a copy of it leaked, so every refresh token of that user is revoked and all their devices must sign in again. Inside the 30 s grace period (a second tab refreshing at the same moment) the token is only refused; the frontend then repeats the call once with the cookie the other tab got. Tokens revoked by logout or a password reset are only refused, they do not end other sessions. Password reset (use link → new hash → revoke sessions) also runs in one transaction.
 
 - Access token: JWT HS256, 15 minutes, signing method checked explicitly (prevents algorithm-confusion attacks).
 - Refresh token: random 256-bit hex, 30 days.

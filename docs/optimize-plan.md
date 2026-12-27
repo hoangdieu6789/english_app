@@ -46,7 +46,7 @@ Rules for every round
 
 ## D: waiting for David's decision (behaviour / security / data)
 - CODE-02 dependency upgrades (next critical CVE fixed > 16.4.4; echo v4.16.0; x/net; Go 1.26.12). Recommended first.
-- CODE-03 + CODE-05 atomic refresh-token rotation + DB transactions (reset password, refresh).
+- CODE-03 + CODE-05 atomic refresh-token rotation + DB transactions (reset password, refresh). **Done (opt/auth-sec):** one conditional `UPDATE ... RETURNING` + new token in one tx (two parallel refreshes: exactly one wins, the other 401); reuse detection (a token rotated > 30 s ago revokes all of the user's refresh tokens; logout/reset-revoked tokens are only refused), migration `000021_refresh_token_rotated`; `repository.WithTx` / `AuthTxRunner`, reset password in one tx; `apiFetch` repeats the call once after a failed refresh (multi-tab race). Postgres tests `service/auth_db_test.go`, `repository/tx_db_test.go`. Vocab `AddCard` / review `Upsert` loops not changed yet.
 - CODE-04 JWT_REFRESH_PEPPER unused: use it as HMAC key (everyone logs in again) or remove it.
 - CODE-06 put `/api/tts` cache misses behind the AI quota.
 - CODE-07 `/uploads/*` voice recordings served without auth.

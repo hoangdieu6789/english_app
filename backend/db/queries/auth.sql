@@ -26,6 +26,28 @@ UPDATE refresh_tokens
 SET revoked_at = now()
 WHERE id = $1;
 
+-- name: RotateRefreshToken :one
+-- Revokes a valid refresh token and returns it, in one statement: of two parallel refreshes
+-- with the same token only one gets the row (the other waits for the row lock, then finds
+-- revoked_at set). No row when the token is unknown, expired or already revoked.
+UPDATE refresh_tokens
+SET revoked_at = now(), rotated = true
+WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+RETURNING *;
+
+-- name: RevokeRefreshFamilyOnReuse :execrows
+-- Reuse detection: when the presented token was already rotated more than grace_seconds ago,
+-- every live refresh token of its user is revoked. The grace period lets a parallel refresh
+-- from a second tab fail without signing the learner out everywhere.
+UPDATE refresh_tokens
+SET revoked_at = now()
+WHERE revoked_at IS NULL
+  AND user_id = (
+    SELECT r.user_id FROM refresh_tokens r
+    WHERE r.token_hash = sqlc.arg(token_hash) AND r.rotated
+      AND r.revoked_at < now() - make_interval(secs => sqlc.arg(grace_seconds)::float8)
+    LIMIT 1);
+
 -- name: RevokeAllUserRefreshTokens :exec
 UPDATE refresh_tokens
 SET revoked_at = now()

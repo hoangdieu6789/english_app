@@ -47,6 +47,7 @@ func main() {
 	userRepo := repository.NewUserRepository(pool)
 	refreshTokenRepo := repository.NewRefreshTokenRepository(pool)
 	authService := service.NewAuthService(userRepo, refreshTokenRepo, cfg)
+	authService.UseTransactions(repository.NewAuthTxRunner(pool))
 	var mailer service.Mailer = service.LogMailer{}
 	if cfg.SMTPHost != "" {
 		from := cfg.SMTPFrom

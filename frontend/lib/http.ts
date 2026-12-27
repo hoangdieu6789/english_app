@@ -1,7 +1,9 @@
 // Every API call goes through apiFetch. The access token cookie lives 15 minutes; when a
 // call gets 401, apiFetch renews it once with the refresh token (POST /api/auth/refresh,
-// rotated by the backend) and repeats the call. Parallel calls share one refresh. If the
-// refresh fails too, the session is over and the learner is sent to the login page.
+// rotated by the backend) and repeats the call. Parallel calls share one refresh. When the
+// refresh fails (e.g. another tab won the race for the same token), the call is repeated once
+// with whatever cookie the browser now has; if that fails too, the session is over and the
+// learner is sent to the login page.
 
 import { getCurrentLang } from "@/lib/i18n/current";
 
@@ -29,10 +31,12 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   let res = await call();
   if (res.status !== 401 || NO_REFRESH.includes(path)) return res;
 
-  if (await refreshSession()) {
-    res = await call();
-    if (res.status !== 401) return res;
-  }
+  // The call is repeated even when the refresh fails: another tab may have rotated the same
+  // refresh token a moment earlier (only one parallel refresh wins), and its new access
+  // cookie is shared by this tab.
+  await refreshSession();
+  res = await call();
+  if (res.status !== 401) return res;
   const onAuthPage = typeof window !== "undefined" && /^\/(login|register|forgot-password|reset-password)/.test(window.location.pathname);
   if (typeof window !== "undefined" && !onAuthPage) {
     window.location.assign("/login");

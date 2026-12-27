@@ -60,10 +60,22 @@ type AuthService struct {
 	cfg           *config.Config
 	resets        repository.PasswordResetRepository // nil = password reset off
 	mailer        Mailer
+	tx            repository.AuthTxRunner // nil = no transactions (tests with in-memory repos)
 }
 
 func NewAuthService(users repository.UserRepository, refreshTokens repository.RefreshTokenRepository, cfg *config.Config) *AuthService {
 	return &AuthService{users: users, refreshTokens: refreshTokens, cfg: cfg}
+}
+
+// UseTransactions runs refresh rotation and password reset in DB transactions (main sets it;
+// in-memory test repositories run without one).
+func (s *AuthService) UseTransactions(tx repository.AuthTxRunner) { s.tx = tx }
+
+func (s *AuthService) inTx(ctx context.Context, fn func(r repository.AuthRepos) error) error {
+	if s.tx == nil {
+		return fn(repository.AuthRepos{Users: s.users, RefreshTokens: s.refreshTokens, Resets: s.resets})
+	}
+	return s.tx.InTx(ctx, fn)
 }
 
 // EnablePasswordReset turns on "forgot password": links are stored in resets and sent with
@@ -116,29 +128,33 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, email string) er
 }
 
 // ResetPassword sets a new password with a reset link token and signs the account out
-// everywhere (all refresh tokens revoked).
+// everywhere (all refresh tokens revoked). Using the link, changing the hash and revoking
+// the sessions are one transaction: either all of it happens or none.
 func (s *AuthService) ResetPassword(ctx context.Context, rawToken, newPassword string) error {
 	if s.resets == nil {
 		return errors.New("password reset is not configured")
 	}
-	userID, err := s.resets.Use(ctx, hashToken(strings.TrimSpace(rawToken)))
-	if errors.Is(err, repository.ErrNotFound) {
-		return ErrInvalidResetToken
-	}
-	if err != nil {
-		return fmt.Errorf("use reset token: %w", err)
-	}
+	// bcrypt is slow (~100 ms): hash before the transaction so it holds no locks meanwhile.
 	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)
 	}
-	if err := s.users.UpdatePassword(ctx, userID, string(hash)); err != nil {
-		return fmt.Errorf("update password: %w", err)
-	}
-	if err := s.refreshTokens.RevokeAllForUser(ctx, userID); err != nil {
-		return fmt.Errorf("revoke sessions: %w", err)
-	}
-	return nil
+	return s.inTx(ctx, func(r repository.AuthRepos) error {
+		userID, err := r.Resets.Use(ctx, hashToken(strings.TrimSpace(rawToken)))
+		if errors.Is(err, repository.ErrNotFound) {
+			return ErrInvalidResetToken
+		}
+		if err != nil {
+			return fmt.Errorf("use reset token: %w", err)
+		}
+		if err := r.Users.UpdatePassword(ctx, userID, string(hash)); err != nil {
+			return fmt.Errorf("update password: %w", err)
+		}
+		if err := r.RefreshTokens.RevokeAllForUser(ctx, userID); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+		return nil
+	})
 }
 
 // Register creates the account and signs the learner in (remembered), so they go straight
@@ -195,33 +211,46 @@ func (s *AuthService) Login(ctx context.Context, email, password string, remembe
 	return user, tokens, nil
 }
 
-// Refresh rotates the refresh token: the presented token is revoked and a new
-// pair is issued, so a stolen-but-already-used token cannot be replayed.
+// reuseGrace: a rotated token presented again within this time is only refused (likely a
+// parallel refresh from a second tab); after it, it counts as a replayed (stolen) token.
+const reuseGrace = 30 * time.Second
+
+// Refresh rotates the refresh token: the presented token is revoked and a new pair is
+// issued in the same transaction. The revoke is one conditional UPDATE, so of two parallel
+// refreshes with the same token exactly one wins; the other gets ErrInvalidRefreshToken.
+//
+// Reuse detection: presenting a token that was already rotated (more than reuseGrace ago)
+// means a copy of it leaked, so every refresh token of that user is revoked and all their
+// devices must sign in again. Tokens revoked by logout or a password reset are only refused.
 func (s *AuthService) Refresh(ctx context.Context, rawRefreshToken string) (*AuthTokens, error) {
 	hash := hashToken(rawRefreshToken)
-
-	existing, err := s.refreshTokens.GetByHash(ctx, hash)
-	if err != nil {
+	var tokens *AuthTokens
+	err := s.inTx(ctx, func(r repository.AuthRepos) error {
+		existing, err := r.RefreshTokens.Rotate(ctx, hash)
 		if errors.Is(err, repository.ErrNotFound) {
-			return nil, ErrInvalidRefreshToken
+			return ErrInvalidRefreshToken
 		}
-		return nil, fmt.Errorf("get refresh token: %w", err)
+		if err != nil {
+			return fmt.Errorf("rotate refresh token: %w", err)
+		}
+		user, err := r.Users.GetByID(ctx, existing.UserID)
+		if err != nil {
+			return fmt.Errorf("get user: %w", err)
+		}
+		tokens, err = s.issueTokensWith(ctx, r.RefreshTokens, user.ID, user.Email, existing.Remember)
+		return err
+	})
+	if errors.Is(err, ErrInvalidRefreshToken) {
+		if n, rerr := s.refreshTokens.RevokeFamilyOnReuse(ctx, hash, reuseGrace); rerr != nil {
+			log.Printf("auth: reuse check: %v", rerr)
+		} else if n > 0 {
+			log.Printf("auth: refresh token reused; revoked %d sessions of its user", n)
+		}
 	}
-
-	if existing.RevokedAt != nil || existing.ExpiresAt.Before(time.Now()) {
-		return nil, ErrInvalidRefreshToken
-	}
-
-	if err := s.refreshTokens.Revoke(ctx, existing.ID); err != nil {
-		return nil, fmt.Errorf("revoke refresh token: %w", err)
-	}
-
-	user, err := s.users.GetByID(ctx, existing.UserID)
 	if err != nil {
-		return nil, fmt.Errorf("get user: %w", err)
+		return nil, err
 	}
-
-	return s.issueTokens(ctx, user.ID, user.Email, existing.Remember)
+	return tokens, nil
 }
 
 func (s *AuthService) Logout(ctx context.Context, rawRefreshToken string) error {
@@ -251,6 +280,12 @@ func (s *AuthService) Me(ctx context.Context, userID uuid.UUID) (*domain.User, e
 }
 
 func (s *AuthService) issueTokens(ctx context.Context, userID uuid.UUID, email string, remember bool) (*AuthTokens, error) {
+	return s.issueTokensWith(ctx, s.refreshTokens, userID, email, remember)
+}
+
+// issueTokensWith stores the new refresh token with tokens (the transaction's repository
+// during a refresh).
+func (s *AuthService) issueTokensWith(ctx context.Context, tokens repository.RefreshTokenRepository, userID uuid.UUID, email string, remember bool) (*AuthTokens, error) {
 	accessToken, err := s.generateAccessToken(userID, email)
 	if err != nil {
 		return nil, fmt.Errorf("generate access token: %w", err)
@@ -265,7 +300,7 @@ func (s *AuthService) issueTokens(ctx context.Context, userID uuid.UUID, email s
 	if !remember && sessionRefreshTTL < refreshTTL {
 		refreshTTL = sessionRefreshTTL
 	}
-	_, err = s.refreshTokens.Create(ctx, userID, hashToken(rawRefresh), time.Now().Add(refreshTTL), remember)
+	_, err = tokens.Create(ctx, userID, hashToken(rawRefresh), time.Now().Add(refreshTTL), remember)
 	if err != nil {
 		return nil, fmt.Errorf("store refresh token: %w", err)
 	}

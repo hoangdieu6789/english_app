@@ -123,6 +123,59 @@ func (m *memTokens) Revoke(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
+func (m *memTokens) Rotate(_ context.Context, hash string) (*domain.RefreshToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tokens[hash]
+	if !ok || t.RevokedAt != nil || !t.ExpiresAt.After(time.Now()) {
+		return nil, repository.ErrNotFound
+	}
+	now := time.Now()
+	t.RevokedAt, t.Rotated = &now, true
+	return t, nil
+}
+
+func (m *memTokens) RevokeFamilyOnReuse(_ context.Context, hash string, grace time.Duration) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tokens[hash]
+	if !ok || !t.Rotated || t.RevokedAt == nil || !t.RevokedAt.Before(time.Now().Add(-grace)) {
+		return 0, nil
+	}
+	now := time.Now()
+	var n int64
+	for _, o := range m.tokens {
+		if o.UserID == t.UserID && o.RevokedAt == nil {
+			o.RevokedAt = &now
+			n++
+		}
+	}
+	return n, nil
+}
+
+// live counts the user's refresh tokens that are not revoked.
+func (m *memTokens) live(uid uuid.UUID) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, t := range m.tokens {
+		if t.UserID == uid && t.RevokedAt == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// backdate moves the revoke time of a token into the past (past the reuse grace period).
+func (m *memTokens) backdate(raw string, d time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t := m.tokens[hashToken(raw)]; t != nil && t.RevokedAt != nil {
+		at := t.RevokedAt.Add(-d)
+		t.RevokedAt = &at
+	}
+}
+
 func (m *memTokens) RevokeAllForUser(_ context.Context, uid uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -313,5 +366,130 @@ func TestPasswordReset(t *testing.T) {
 	}
 	if len(resets.rows) != passwordResetsPerHour {
 		t.Errorf("links = %d, want %d", len(resets.rows), passwordResetsPerHour)
+	}
+}
+
+func TestRefreshParallelOnlyOneWins(t *testing.T) {
+	cfg := &config.Config{JWTAccessSecret: "s", AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour}
+	tokens := &memTokens{}
+	svc := NewAuthService(&memUsers{}, tokens, cfg)
+	ctx := context.Background()
+	u, first, err := svc.Register(ctx, "a@example.com", "Passw0rd!long")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := svc.Refresh(ctx, first.RefreshToken)
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	ok := 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			ok++
+		case !errors.Is(err, ErrInvalidRefreshToken):
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+	if ok != 1 {
+		t.Fatalf("%d refreshes won, want exactly 1", ok)
+	}
+	// Losers within the grace period do not sign the winner out.
+	if got := tokens.live(u.ID); got != 1 {
+		t.Fatalf("live tokens = %d, want 1 (the winner's)", got)
+	}
+}
+
+func TestRefreshReuseRevokesAllSessions(t *testing.T) {
+	cfg := &config.Config{JWTAccessSecret: "s", AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour}
+	tokens := &memTokens{}
+	svc := NewAuthService(&memUsers{}, tokens, cfg)
+	ctx := context.Background()
+	u, first, err := svc.Register(ctx, "a@example.com", "Passw0rd!long")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.Login(ctx, "a@example.com", "Passw0rd!long", true); err != nil { // a second device
+		t.Fatal(err)
+	}
+	second, err := svc.Refresh(ctx, first.RefreshToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replayed right away (a parallel tab): refused, nothing else revoked.
+	if _, err := svc.Refresh(ctx, first.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("replay: %v", err)
+	}
+	if got := tokens.live(u.ID); got != 2 {
+		t.Fatalf("live tokens after a replay inside the grace period = %d, want 2", got)
+	}
+	// Replayed after the grace period: a stolen copy. Every session of the user ends.
+	tokens.backdate(first.RefreshToken, reuseGrace+time.Second)
+	if _, err := svc.Refresh(ctx, first.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("reuse: %v", err)
+	}
+	if got := tokens.live(u.ID); got != 0 {
+		t.Fatalf("live tokens after reuse = %d, want 0", got)
+	}
+	if _, err := svc.Refresh(ctx, second.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("the rotated-to token must be revoked too: %v", err)
+	}
+}
+
+func TestRefreshAfterLogoutIsNotReuse(t *testing.T) {
+	cfg := &config.Config{JWTAccessSecret: "s", AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour}
+	tokens := &memTokens{}
+	svc := NewAuthService(&memUsers{}, tokens, cfg)
+	ctx := context.Background()
+	u, first, err := svc.Register(ctx, "a@example.com", "Passw0rd!long")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.Login(ctx, "a@example.com", "Passw0rd!long", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Logout(ctx, first.RefreshToken); err != nil {
+		t.Fatal(err)
+	}
+	tokens.backdate(first.RefreshToken, time.Hour)
+	if _, err := svc.Refresh(ctx, first.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("logged-out token: %v", err)
+	}
+	if got := tokens.live(u.ID); got != 1 {
+		t.Fatalf("a logged-out token must not end other sessions: live = %d, want 1", got)
+	}
+}
+
+// failingTx runs fn and reports a failure, as a transaction whose commit fails would.
+type failingTx struct{ repos repository.AuthRepos }
+
+func (f failingTx) InTx(ctx context.Context, fn func(r repository.AuthRepos) error) error {
+	if err := fn(f.repos); err != nil {
+		return err
+	}
+	return errors.New("commit failed")
+}
+
+func TestRefreshCommitFailureReturnsNoTokens(t *testing.T) {
+	cfg := &config.Config{JWTAccessSecret: "s", AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour}
+	users, tokens := &memUsers{}, &memTokens{}
+	svc := NewAuthService(users, tokens, cfg)
+	ctx := context.Background()
+	_, first, err := svc.Register(ctx, "a@example.com", "Passw0rd!long")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.UseTransactions(failingTx{repository.AuthRepos{Users: users, RefreshTokens: tokens}})
+	if got, err := svc.Refresh(ctx, first.RefreshToken); err == nil || got != nil {
+		t.Fatalf("Refresh with a failed commit = %+v, %v; want an error and no tokens", got, err)
 	}
 }
