@@ -89,7 +89,7 @@ component: use `var(--text-*)`.
 Cards use `--ds-card-pad` (22px, 18px on phones); compact cards (stat tiles, a video frame,
 a one-line notice, a list wrapper) use `--ds-card-pad-sm` (14px / 12px) and the one big focus card
 on a page (the Notebook flashcard, the welcome card) `--ds-card-pad-lg` (32px / 24px). Never a px
-padding on a `.ds-card`. Cards on a page are `--ds-page-gap` apart (20px, 14px on phones). `.ds-section` = a card body with that padding and a 12px gap;
+padding on a `.ds-card` (inline, or in a class used with it): `npm run check-ui` fails on one. Cards on a page are `--ds-page-gap` apart (20px, 14px on phones). `.ds-section` = a card body with that padding and a 12px gap;
 `.ds-section-title` (h2, display font, `--text-base`) and `.ds-section-head` (title + a link on the
 right, 44px tall) are the one card-heading style. `.ds-sub-title` labels a group inside a card,
 `.ds-hint` is the small muted line under a control. `.ds-rows` splits list rows with a thin line
@@ -128,10 +128,12 @@ right, 44px tall) are the one card-heading style. `.ds-sub-title` labels a group
   / `alert`. The question, Cancel (outline) and the action (`.ds-btn-danger`); the focus moves to
   Cancel; Cancel or Escape closes it and puts the focus back on the button that opened it; while it
   works the buttons are `aria-disabled` (a disabled button drops the focus); a failure shows one
-  plain `role="alert"` line in the same place.
-- **Form errors** (sign in / sign up): the error line is always in the DOM with one line of room
-  (`AuthError`, `role="alert"`), so the button never jumps; the fields it is about get
-  `aria-invalid` + `aria-describedby`; typing clears it.
+  plain `role="alert"` line in the same place. Only one question open at a time. After it works the
+  item leaves the cached list at once (a failing refetch can't leave it stuck), the focus moves to
+  the list (a named `role="region"`) and a polite `role="status"` line says what was deleted.
+- **Form errors** (sign in / sign up): the error line is always in the DOM with two lines of room
+  (`AuthError`, `role="alert"`; every message fits two lines at 360px), so the button never jumps;
+  the fields it is about get `aria-invalid` + `aria-describedby`; typing clears it.
 - **Tabs** (`role="tab"` rows: Practice, Listening library and lesson, Notebook, Sound pairs, mouth
   picture type): always through `useTabs` (`lib/use-tabs.ts`; key maths in `lib/tab-keys.ts`,
   `npm run test:tabs`). One Tab stop (the selected tab), Left / Right wrap, Home / End, each tab has
@@ -214,9 +216,12 @@ Rules:
 - Active nav item: light purple background, purple icon and text, bold. No extra marker.
 - Top bar: one line, the page title on the left; streak chip and a light/dark toggle on the right
   (plus the account button on phones). The page subtitle is the first line of the content.
-  The top bar has one width on every page (1120px, the widest page), so the title never moves
-  sideways when the learner changes page.
-- `AppShell width={n}`: the page's content width; the subtitle lines up with it.
+  Wide screens (>= 900px): the top bar and the content share ONE centred frame (`--app-frame`,
+  1120px, the widest page) and a narrower page sits at the frame's left edge, so the title, the
+  subtitle and the content start at the same x on every page and the title never moves.
+  Phones and tablets: the top bar and the page are centred at the page's width.
+- `AppShell width={n}`: the page's content width (`--app-page`). A page wrapper may repeat it as
+  `maxWidth` but must not centre itself (no `margin: 0 auto`).
 - Settings page (`/settings`): theme (system / light / dark / sun, colour, high contrast), language,
   daily goal, sample voice, band goal, account.
 - Home: a full-width greeting panel (text and button left, daily ring right; on phones the small
@@ -226,7 +231,9 @@ Rules:
 - Listening library on phones (<= 640px): when the learner has lessons, the "New listening lesson"
   form folds behind a full-width button (a disclosure: `aria-expanded` + `aria-controls`) and the
   lessons come right after it; with no lessons the form is open as on wide screens. While the list
-  loads on a phone only skeletons show (no form that folds away a moment later).
+  loads on a phone only skeletons show (no form that folds away a moment later). There is one form
+  instance (only hidden), so a half-typed topic survives a resize; when the first lesson folds the
+  form away, the focus moves to the new lesson card.
 - One looping animation per screen; `prefers-reduced-motion` stops everything.
 - Practice on phones (<= 640px): the shadowing record button sits in a sticky bar right above the
   tab bar (`.pr-recbar`), so it is on the first screen. Sticky, not fixed: the same button in the
