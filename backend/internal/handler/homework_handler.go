@@ -354,7 +354,7 @@ func (h *HomeworkHandler) MyGet(c echo.Context) error {
 		return homeworkErr(c, err, "load the assignment")
 	}
 	out := learnerAssignmentDetailJSON{
-		learnerAssignmentJSON: toLearnerAssignmentJSON(d.LearnerAssignment), Note: d.Note, TeacherEmail: d.TeacherEmail,
+		learnerAssignmentJSON: toLearnerAssignmentJSON(d.LearnerAssignment), Note: d.Note, TeacherEmail: d.TeacherEmail, SetTopic: d.SetTopic,
 		Items: make([]learnerItemJSON, 0, len(d.Items)), MaxTries: service.AssignmentMaxTries, ConsentVersion: service.ClassConsentVersion,
 	}
 	if d.QuestionSetID != nil {

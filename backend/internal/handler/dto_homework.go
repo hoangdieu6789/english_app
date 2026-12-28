@@ -246,6 +246,7 @@ type learnerAssignmentDetailJSON struct {
 	Note           string            `json:"note"`
 	TeacherEmail   string            `json:"teacherEmail"`
 	QuestionSetID  *string           `json:"questionSetId"`
+	SetTopic       string            `json:"setTopic"` // the IELTS set's topic ("" for word lists)
 	Items          []learnerItemJSON `json:"items"`
 	MaxTries       int               `json:"maxTries"`
 	ConsentVersion string            `json:"consentVersion"`

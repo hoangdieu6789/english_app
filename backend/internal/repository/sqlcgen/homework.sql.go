@@ -435,10 +435,12 @@ func (q *Queries) HwEnsureVocabWord(ctx context.Context, arg HwEnsureVocabWordPa
 }
 
 const hwGetForLearner = `-- name: HwGetForLearner :one
-SELECT a.id, a.class_id, a.created_by, a.kind, a.title, a.note, a.question_set_id, a.due_at, a.closed_at, a.created_at, a.updated_at, c.name AS class_name, c.archived_at AS class_archived_at, u.email AS teacher_email, m.consent_version
+SELECT a.id, a.class_id, a.created_by, a.kind, a.title, a.note, a.question_set_id, a.due_at, a.closed_at, a.created_at, a.updated_at, c.name AS class_name, c.archived_at AS class_archived_at, u.email AS teacher_email, m.consent_version,
+  COALESCE(s.topic, '')::text AS set_topic
 FROM class_assignments a
 JOIN classes c ON c.id = a.class_id
 JOIN users u ON u.id = c.teacher_id
+LEFT JOIN ielts_question_sets s ON s.id = a.question_set_id
 JOIN class_members m ON m.class_id = a.class_id AND m.user_id = $1 AND m.left_at IS NULL
 WHERE a.id = $2
 `
@@ -464,6 +466,7 @@ type HwGetForLearnerRow struct {
 	ClassArchivedAt pgtype.Timestamptz `json:"class_archived_at"`
 	TeacherEmail    string             `json:"teacher_email"`
 	ConsentVersion  string             `json:"consent_version"`
+	SetTopic        string             `json:"set_topic"`
 }
 
 func (q *Queries) HwGetForLearner(ctx context.Context, arg HwGetForLearnerParams) (HwGetForLearnerRow, error) {
@@ -485,6 +488,7 @@ func (q *Queries) HwGetForLearner(ctx context.Context, arg HwGetForLearnerParams
 		&i.ClassArchivedAt,
 		&i.TeacherEmail,
 		&i.ConsentVersion,
+		&i.SetTopic,
 	)
 	return i, err
 }

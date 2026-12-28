@@ -278,7 +278,7 @@ func TestDBHomeworkPoolCause(t *testing.T) {
 	if by != service.GradedByLockedPool {
 		t.Fatalf("graded_by %q", by)
 	}
-	if r := env.do(http.MethodGet, "/api/assignments/"+a.Assignment.ID, learner, ""); !strings.Contains(r.body, `"lockReason":"class_pool_empty"`) {
+	if r := env.do(http.MethodGet, "/api/assignments/"+a.Assignment.ID, learner, ""); !strings.Contains(r.body, `"lockReason":"class_pool_empty"`) || !strings.Contains(r.body, `"setTopic":"Hometown `) {
 		t.Fatalf("learner item reason: %s", r.body)
 	}
 	if d := env.teacherAssignment(teacher, c.ID, a.Assignment.ID); len(d.Members[0].Results) != 2 || !d.Members[0].Results[1].Locked {

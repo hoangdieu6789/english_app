@@ -1040,6 +1040,7 @@ type LearnerAssignmentDetail struct {
 	Note          string
 	TeacherEmail  string
 	QuestionSetID *uuid.UUID
+	SetTopic      string // the question set's topic (IELTS; the practice screen header)
 	Items         []LearnerItem
 }
 
@@ -1078,7 +1079,7 @@ func (s *HomeworkService) MyAssignment(ctx context.Context, userID, id uuid.UUID
 			ID: a.ID, ClassID: a.ClassID, ClassName: a.ClassName, Kind: a.Kind, Title: a.Title, DueAt: a.DueAt.Time,
 			Closed: a.ClosedAt.Valid || a.ClassArchivedAt.Valid || autoClosed(a.DueAt.Time, s.now()), ItemCount: len(itemRows), ConsentCurrent: a.ConsentVersion == ClassConsentVersion,
 		},
-		Note: a.Note, TeacherEmail: a.TeacherEmail, QuestionSetID: repository.UUIDPtr(a.QuestionSetID),
+		Note: a.Note, TeacherEmail: a.TeacherEmail, QuestionSetID: repository.UUIDPtr(a.QuestionSetID), SetTopic: a.SetTopic,
 	}
 	for _, it := range itemsFromRows(itemRows) {
 		li := LearnerItem{AssignmentItem: it, Tries: tries[it.Position]}

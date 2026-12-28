@@ -84,10 +84,12 @@ WHERE m.user_id = $1 AND m.left_at IS NULL
 ORDER BY a.due_at, a.created_at, a.id;
 
 -- name: HwGetForLearner :one
-SELECT a.*, c.name AS class_name, c.archived_at AS class_archived_at, u.email AS teacher_email, m.consent_version
+SELECT a.*, c.name AS class_name, c.archived_at AS class_archived_at, u.email AS teacher_email, m.consent_version,
+  COALESCE(s.topic, '')::text AS set_topic
 FROM class_assignments a
 JOIN classes c ON c.id = a.class_id
 JOIN users u ON u.id = c.teacher_id
+LEFT JOIN ielts_question_sets s ON s.id = a.question_set_id
 JOIN class_members m ON m.class_id = a.class_id AND m.user_id = sqlc.arg(user_id) AND m.left_at IS NULL
 WHERE a.id = sqlc.arg(id);
 
