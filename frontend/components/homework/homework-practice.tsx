@@ -1,0 +1,140 @@
+"use client";
+
+// /practice?assignment=<id>[&item=<n>] (CLS-002): the normal IELTS practice screen with the
+// assignment's set fixed (Part tabs, other topic, done sets, live mode and follow-ups hidden).
+// A Part 2 + 3 assignment goes from the cue card to its Part 3 questions; after the last
+// question the learner goes back to the assignment page. Word lists use the word drill on the
+// assignment page.
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { Icon } from "@/components/icon";
+import { IeltsPracticeSlot } from "@/components/ielts-practice-slot";
+import { Loading, SkeletonCard } from "@/components/skeleton";
+import { ConsentBanner } from "@/components/homework/learner-homework";
+import { pickItem, type HomeworkTaskType } from "@/lib/homework";
+import { learnerHomeworkApi, type LearnerAssignmentDetail } from "@/lib/homework-api";
+import type { IeltsPart, QuestionSet } from "@/lib/ielts-api";
+import { useI18n } from "@/lib/i18n";
+import { queryKeys } from "@/lib/query-keys";
+import { httpStatus, queryView } from "@/lib/query-state";
+
+/** The fixed set of one part of an assignment (the frozen items, not today's bank). */
+function partSet(a: LearnerAssignmentDetail, part: IeltsPart): { set: QuestionSet; positions: number[] } {
+  const items = a.items.filter((i) => i.taskType === part);
+  const cue = a.items.find((i) => i.taskType === "part2");
+  return {
+    set: {
+      id: a.questionSetId ?? a.id,
+      kind: a.kind === "ielts_part1" ? "part1" : "cue_card",
+      topic: a.title,
+      prompt: cue?.prompt ?? "",
+      points: cue?.points ?? [],
+      questions: part === "part2" ? [] : items.map((i) => i.prompt),
+      source: "seed",
+    },
+    positions: items.map((i) => i.position),
+  };
+}
+
+export function HomeworkPractice({ assignmentId, item }: { assignmentId: string; item: number | null }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: queryKeys.myAssignment(assignmentId), queryFn: () => learnerHomeworkApi.get(assignmentId), staleTime: 30_000 });
+  const view = queryView(q);
+  const a = q.data;
+  // The part on screen: fixed when the page opens (the asked item, else the first open one);
+  // after Part 2 the Part 3 questions follow.
+  const [part, setPart] = useState<IeltsPart | null>(null);
+  const [startPos, setStartPos] = useState<number | null>(null);
+  const back = `/assignments/${assignmentId}`;
+
+  if (view.loading) {
+    return (
+      <Loading>
+        <SkeletonCard lines={4} height={260} />
+      </Loading>
+    );
+  }
+  if (q.isError && (httpStatus(q.error) === 404 || httpStatus(q.error) === 400)) {
+    return (
+      <div className="ds-card">
+        <EmptyState icon="search" title={t("hw.gone.title")} body={t("hw.gone")} action={<Link href="/assignments" className="ds-btn ds-btn-outline ds-btn-sm">{t("hw.back")}</Link>} />
+      </div>
+    );
+  }
+  if (view.failed || !a) return <ErrorState message={t("hw.detail.err")} onRetry={() => void q.refetch()} retrying={view.retrying} />;
+  if (a.kind === "word_list" || a.closed) {
+    return (
+      <div className="ds-card">
+        <EmptyState
+          icon="notebook"
+          title={a.title}
+          body={a.closed ? t("hw.closedNote") : t("hw.wordsOnPage")}
+          action={
+            <Link href={back} className="ds-btn ds-btn-sm">
+              {t("hw.openAssignment")}
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  const first = pickItem(a.items, item);
+  const current: IeltsPart = part ?? ((first?.taskType as Exclude<HomeworkTaskType, "word">) || "part1");
+  const { set, positions } = partSet(a, current);
+  const wanted = startPos ?? (part === null ? (first?.position ?? positions[0]) : positions[0]);
+  const startIndex = Math.max(0, positions.indexOf(wanted));
+  const hasPart3 = a.items.some((i) => i.taskType === "part3");
+  const done = a.items.filter((i) => i.result?.lastAt).length;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <div className="ds-card hw-practice-head">
+        <Link href={back} className="ds-btn ds-btn-text ds-btn-sm">
+          <Icon name="back" />
+          <span>{t("hw.backToAssignment")}</span>
+        </Link>
+        <span className="cls-meta">
+          <span>
+            {a.className} · {a.title}
+          </span>
+          <span>{t("hw.progress", { done, total: a.itemCount })}</span>
+        </span>
+      </div>
+      {!a.consentCurrent && <ConsentBanner classId={a.classId} className={a.className} />}
+      <IeltsPracticeSlot
+        key={`${current}-${startIndex}`}
+        part={current}
+        homework={{
+          assignmentId: a.id,
+          set,
+          positions,
+          startIndex,
+          badge: t("hw.badge"),
+          finishLabel: current === "part2" && hasPart3 ? t("hw.toPart3") : t("hw.finish"),
+          onAnswered: () => {
+            void qc.invalidateQueries({ queryKey: queryKeys.myAssignments() });
+          },
+          onFinish: () => {
+            if (current === "part2" && hasPart3) {
+              setPart("part3");
+              setStartPos(null);
+              return;
+            }
+            router.push(back);
+          },
+        }}
+      />
+      <p className="ds-hint">
+        <Icon name="eye" /> {t("hw.teacherSees")} {t("hw.triesRule", { n: a.maxTries })}
+      </p>
+    </div>
+  );
+}

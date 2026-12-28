@@ -16,7 +16,10 @@ export const classes = {
   "classes.share.scores": "Điểm phát âm và độ trôi chảy trung bình",
   "classes.share.bandEstimate": "Band ước tính (AI) cho câu trả lời IELTS, nếu có",
   "classes.share.lastActive": "Lần luyện tập gần nhất",
-  "classes.privacy.never": "Giáo viên không bao giờ xem hay nghe bản ghi âm, bản chép lời hoặc từng câu trả lời của bạn.",
+  "classes.share.homeworkDone": "Bài tập của lớp: đã làm hay chưa, thời gian nộp, số lần làm",
+  "classes.share.homeworkBands": "Band AI và band 4 tiêu chí của từng câu trả lời bài tập",
+  "classes.share.homeworkWords": "Điểm của từng từ trong bài tập từ vựng",
+  "classes.privacy.never": "Giáo viên không bao giờ xem hay nghe bản ghi âm hoặc bản chép lời của bạn. Ngoài bài tập của lớp, giáo viên chỉ thấy bản tóm tắt.",
   "classes.privacy.since": "Chỉ tính phần luyện tập từ lúc bạn vào lớp. Bạn có thể rời lớp bất cứ lúc nào trong Cài đặt, và giáo viên sẽ không còn thấy tóm tắt của bạn ngay lập tức.",
 
   // Giáo viên: danh sách
@@ -52,7 +55,7 @@ export const classes = {
   "teacher.code.failed": "Chưa đổi được mã tham gia. Hãy thử lại.",
   "teacher.code.archivedBody": "Lớp đã được lưu trữ. Mở lại lớp để tạo mã tham gia.",
   "teacher.members.title": "Học viên",
-  "teacher.members.note": "Chỉ là tóm tắt, tính từ lúc mỗi học viên vào lớp. Bạn không bao giờ thấy bản ghi âm, bản chép lời hay từng câu trả lời.",
+  "teacher.members.note": "Chỉ là tóm tắt, tính từ lúc mỗi học viên vào lớp. Bạn không bao giờ thấy bản ghi âm hay bản chép lời. Kết quả bài tập nằm ở tab Bài tập.",
   "teacher.members.empty": "Chưa có học viên",
   "teacher.members.emptyBody": "Gửi mã tham gia. Học viên sẽ hiện ở đây sau khi vào lớp.",
   "teacher.members.err": "Chưa tải được tiến độ của học viên.",

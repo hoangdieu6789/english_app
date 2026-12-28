@@ -32,7 +32,22 @@ const PREP_SECONDS = 60; // Part 2 preparation time, as in the real test
 
 type Phase = "ready" | "prep" | "recording" | "processing" | "result" | "error";
 
-export function IeltsPractice({ part }: { part: IeltsPart }) {
+/** Class homework (CLS-002): the set is fixed to the assignment's frozen items of this part;
+ * no other topic, done sets, live mode or AI follow-ups. Each answer carries the assignment id
+ * and the item's position (the server checks both and keeps the band for the teacher). */
+export type HomeworkMode = {
+  assignmentId: string;
+  set: QuestionSet;
+  /** The item position of each question (Part 2: one). */
+  positions: number[];
+  startIndex: number;
+  badge: string;
+  finishLabel: string;
+  onFinish: () => void;
+  onAnswered: () => void;
+};
+
+export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: HomeworkMode }) {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   // Each request asks the backend for a set this learner has not done (exclude = set on screen).
@@ -45,14 +60,15 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
+    enabled: !homework,
   });
   const doneSets = useQuery({
     queryKey: queryKeys.ieltsSetsByPart(part),
     queryFn: () => listQuestionSets(part),
     enabled: showDone,
   });
-  const set = picked ?? next.data?.set ?? null;
-  const [qIndex, setQIndex] = useState(0);
+  const set = homework ? homework.set : (picked ?? next.data?.set ?? null);
+  const [qIndex, setQIndex] = useState(homework?.startIndex ?? 0);
   const [phase, setPhase] = useState<Phase>("ready");
   const [prepLeft, setPrepLeft] = useState(PREP_SECONDS);
   const [notes, setNotes] = useState("");
@@ -70,7 +86,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   const [askGuard] = useState(createRequestGuard);
   // Live mode (Part 1 / 3): the hands-free examiner goes through the set (components/live-practice.tsx).
   const [live, setLive] = useState(false);
-  const liveOn = live && part !== "part2";
+  const liveOn = live && part !== "part2" && !homework;
   const setQuestion = !set ? "" : part === "part2" ? set.prompt : (set.questions[qIndex] ?? "");
   const question = followup?.question ?? setQuestion;
   const taskPrompt = set && part === "part2" ? cueCardText(set) : question;
@@ -135,7 +151,14 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
     const startedAt = Date.now();
     waitRef.current = setInterval(() => setWaitSecs(Math.floor((Date.now() - startedAt) / 1000)), 500);
     try {
-      const attempt = await submitPronunciationAttempt(wav, "", { type: part, prompt: taskPrompt, questionSetId: set?.id });
+      const position = homework ? homework.positions[part === "part2" ? 0 : qIndex] : undefined;
+      const attempt = await submitPronunciationAttempt(wav, "", {
+        type: part,
+        prompt: taskPrompt,
+        questionSetId: set?.id,
+        ...(homework && position !== undefined ? { assignmentId: homework.assignmentId, position } : {}),
+      });
+      if (homework) homework.onAnswered();
       setResult(attempt);
       setPhase("result");
       queryClient.invalidateQueries({ queryKey: queryKeys.ieltsSetsByPart(part) });
@@ -231,6 +254,11 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   }
 
   function nextQuestion() {
+    if (homework && (part === "part2" || !set || qIndex + 1 >= set.questions.length)) {
+      reset();
+      homework.onFinish();
+      return;
+    }
     if (set && part !== "part2" && qIndex + 1 < set.questions.length) {
       reset();
       exitFollowup();
@@ -265,7 +293,9 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
     );
   }
 
-  const badge = picked
+  const badge = homework
+    ? { text: homework.badge, bg: "var(--ds-primary-50)", fg: "var(--ds-primary)" }
+    : picked
     ? { text: t("ielts.badge.redo"), bg: "var(--ds-warning-bg)", fg: "var(--ds-warning)" }
     : next.data?.seen
       ? { text: t("ielts.badge.review"), bg: "var(--ds-warning-bg)", fg: "var(--ds-warning)" }
@@ -310,7 +340,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
               </span>
             )}
           </div>
-          <div style={{ display: "flex", gap: 4 }}>
+          {!homework && <div style={{ display: "flex", gap: 4 }}>
             <button onClick={() => setShowDone((v) => !v)} disabled={busy || asking} className="ds-btn ds-btn-text ds-btn-sm" aria-expanded={showDone}>
               <Icon name="history" />
               <span>{t("ielts.doneSets")}</span>
@@ -319,10 +349,10 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
               <span>{t("ielts.otherTopic")}</span>
               <Icon name="refresh" />
             </button>
-          </div>
+          </div>}
         </div>
 
-        {next.data && !picked && (
+        {next.data && !picked && !homework && (
           <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", marginTop: -10, marginBottom: 14 }}>
             {next.data.seen
               ? t("ielts.findingMore")
@@ -375,7 +405,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
           </div>
         )}
 
-        {part !== "part2" && (
+        {part !== "part2" && !homework && (
           <div style={{ marginBottom: 14 }}>
             <Toggle
               checked={live}
@@ -584,7 +614,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
 
       {!liveOn && phase === "result" && shown && (() => {
         const inConversation = followup !== null;
-        const canAsk = canAskFollowup(part, thread, shown.recognizedText);
+        const canAsk = !homework && canAskFollowup(part, thread, shown.recognizedText);
         const atLimit = inConversation && !canAsk && (part === "part1" || part === "part3") && thread.length + 1 >= MAX_FOLLOWUP_TURNS;
         // In a conversation "Next" ends it and goes on with the set: the next set question after
         // the one that started it, or a new set after the last one.
@@ -593,7 +623,9 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
             ? t("ielts.followup.continueSet")
             : t("ielts.followup.continueQuestion")
           : part === "part2" || qIndex + 1 >= set.questions.length
-            ? t("ielts.nextSet")
+            ? homework
+              ? homework.finishLabel
+              : t("ielts.nextSet")
             : t("ielts.nextQuestion");
         return (
           <IeltsAnswerResult

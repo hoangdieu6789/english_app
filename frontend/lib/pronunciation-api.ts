@@ -126,6 +126,8 @@ export type SpeakingTask = {
   type: "shadowing" | "part1" | "part2" | "part3" | "full_test";
   prompt?: string; // question(s) or cue card for IELTS parts
   questionSetId?: string; // IELTS question set answered (tracks the learner's progress)
+  assignmentId?: string; // class homework (CLS-002) + the item's position
+  position?: number;
 };
 
 // referenceText is the sentence to read for shadowing; leave it empty for IELTS parts.
@@ -140,6 +142,11 @@ export async function submitPronunciationAttempt(
   form.append("taskType", task.type);
   if (task.prompt) form.append("taskPrompt", task.prompt);
   if (task.questionSetId) form.append("questionSetId", task.questionSetId);
+  // Class homework (CLS-002): the server checks the item and uses its frozen question.
+  if (task.assignmentId && task.position !== undefined) {
+    form.append("assignmentId", task.assignmentId);
+    form.append("position", String(task.position));
+  }
   form.append("lang", getLang());
 
   // The form (with the WAV) can be sent twice when the token is renewed; FormData is reusable.
@@ -164,11 +171,21 @@ export type ImprovedAnswer = {
 
 export type SampleAnswer = { band: number; answer: string; phrases: { phrase: string; meaning: string }[]; tips: string[] };
 
-/** Scores one recording of a single word (not saved). */
-export async function scoreWord(word: string, wav: Blob): Promise<{ word: string; score: number; heard: string; phonemes: PhonemeScore[] }> {
+/** Scores one recording of a single word (not saved). A class homework word (CLS-002:
+ * homework = the assignment and item) saves the score for the teacher and adds the word to My
+ * words. */
+export async function scoreWord(
+  word: string,
+  wav: Blob,
+  homework?: { assignmentId: string; position: number },
+): Promise<{ word: string; score: number; heard: string; phonemes: PhonemeScore[] }> {
   const form = new FormData();
   form.append("audio", wav, "word.wav");
   form.append("word", word);
+  if (homework) {
+    form.append("assignmentId", homework.assignmentId);
+    form.append("position", String(homework.position));
+  }
   const res = await apiFetch("/pronunciation/word", { method: "POST", body: form });
   if (!res.ok) throw await errorFrom(res, translate(getLang(), "common.scoringFailed"));
   return res.json();

@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { AdminMoneyAlerts } from "@/components/admin/admin-alerts";
 import { AdminAudit } from "@/components/admin/admin-audit";
 import { AdminClasses } from "@/components/admin/admin-classes";
+import { AdminSeats } from "@/components/homework/seats";
 import { AdminInvites } from "@/components/admin/admin-invites";
 import { AdminStats } from "@/components/admin/admin-stats";
 import { AdminUsers } from "@/components/admin/admin-users";
@@ -16,7 +17,7 @@ import { useI18n } from "@/lib/i18n";
 import { canSetRoles, isStaff } from "@/lib/roles";
 import { useTabs } from "@/lib/use-tabs";
 
-const TABS = ["overview", "users", "orders", "plans", "usage", "invites", "classes", "audit"] as const;
+const TABS = ["overview", "users", "orders", "plans", "usage", "invites", "classes", "seats", "audit"] as const;
 type Tab = (typeof TABS)[number];
 
 // The admin console (SUB-001 P1): overview, users, invites and the audit log. Only owners and
@@ -76,6 +77,7 @@ export default function AdminPage() {
             {tab === "usage" && <AdminUsage />}
             {tab === "invites" && <AdminInvites myRole={role} />}
             {tab === "classes" && <AdminClasses />}
+            {tab === "seats" && <AdminSeats canWrite={canSetRoles(role)} />}
             {tab === "audit" && <AdminAudit title={t("admin.audit.title")} />}
           </div>
         </div>

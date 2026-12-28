@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ComponentType } from "react";
 import type { IeltsPart } from "@/lib/ielts-api";
+import type { HomeworkMode } from "@/components/ielts-practice";
 import { useI18n } from "@/lib/i18n";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import { Icon } from "@/components/icon";
@@ -13,7 +14,7 @@ import { Icon } from "@/components/icon";
 // the whole page (it would lose the shadowing result). Here a failure only shows a message.
 // Turbopack keeps a failed chunk load for the life of the page, so the message asks for a reload;
 // `loading` is still cleared, so a bundler that does retry would work on the next tab change.
-type Props = { part: IeltsPart };
+type Props = { part: IeltsPart; homework?: HomeworkMode };
 let loaded: ComponentType<Props> | null = null;
 let loading: Promise<ComponentType<Props>> | null = null;
 
@@ -34,7 +35,7 @@ export function prefetchIeltsPractice() {
   void loadIeltsPractice().catch(() => {});
 }
 
-export function IeltsPracticeSlot({ part }: Props) {
+export function IeltsPracticeSlot({ part, homework }: Props) {
   const { t } = useI18n();
   const [View, setView] = useState<ComponentType<Props> | null>(() => loaded);
   const [failed, setFailed] = useState(false);
@@ -70,5 +71,5 @@ export function IeltsPracticeSlot({ part }: Props) {
       </Loading>
     );
   }
-  return <View part={part} />;
+  return <View part={part} homework={homework} />;
 }

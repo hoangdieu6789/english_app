@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
 import { InlineConfirm } from "@/components/admin/admin-ui";
@@ -10,6 +10,7 @@ import { CodeCard, MemberTable, TeacherOnly, useClassRefresh } from "@/component
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
+import { ClassHomework } from "@/components/homework/teacher-homework";
 import { Loading, SkeletonCard, SkeletonRows } from "@/components/skeleton";
 import { meQuery } from "@/lib/auth-api";
 import { CLASS_NAME_MAX, classNameLength, classNameTooLong } from "@/lib/classes";
@@ -18,8 +19,43 @@ import { useI18n } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query-keys";
 import { httpStatus, queryView } from "@/lib/query-state";
 import { canTeach } from "@/lib/roles";
+import { useTabs } from "@/lib/use-tabs";
 
 const WIDTH = 1120;
+const TABS = ["learners", "assignments"] as const;
+type Tab = (typeof TABS)[number];
+const noSubscribe = () => () => {};
+
+/** The learners / homework tabs (CLS-002); ?tab=assignments opens the homework tab (the link
+ * the plan names), and the address follows the tab. */
+function ClassTabs({ cls }: { cls: TeacherClass }) {
+  const { t } = useI18n();
+  const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => "");
+  const [chosen, setChosen] = useState<Tab | null>(null);
+  const tab: Tab = chosen ?? (new URLSearchParams(search).get("tab") === "assignments" ? "assignments" : "learners");
+  const select = (v: Tab) => {
+    setChosen(v);
+    const url = new URL(window.location.href);
+    if (v === "assignments") url.searchParams.set("tab", "assignments");
+    else url.searchParams.delete("tab");
+    window.history.replaceState(window.history.state, "", url);
+  };
+  const tabs = useTabs({ tabs: TABS, selected: tab, onSelect: select, label: t("teacher.tabs") });
+  return (
+    <>
+      <div {...tabs.listProps} className="ds-tabs hw-tabs">
+        {TABS.map((id) => (
+          <button key={id} {...tabs.tabProps(id)} className="hw-tab" data-selected={tab === id || undefined} onClick={() => select(id)}>
+            {t(`teacher.tab.${id}`)}
+          </button>
+        ))}
+      </div>
+      <div {...tabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)", minWidth: 0 }}>
+        {tab === "learners" ? <Members cls={cls} /> : <ClassHomework cls={cls} />}
+      </div>
+    </>
+  );
+}
 
 function Members({ cls }: { cls: TeacherClass }) {
   const { t } = useI18n();
@@ -195,7 +231,7 @@ export default function TeacherClassPage() {
                 {cls.archived && <span className="adm-chip">{t("classes.archived")}</span>}
               </div>
               <CodeCard cls={cls} />
-              <Members cls={cls} />
+              <ClassTabs cls={cls} />
               {/* keyed by the saved name: a rename elsewhere resets the field */}
               <Settings key={cls.name} cls={cls} />
             </>

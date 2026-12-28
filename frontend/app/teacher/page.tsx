@@ -9,6 +9,7 @@ import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonRows } from "@/components/skeleton";
 import { TeacherOnly, useClassRefresh } from "@/components/classes/class-ui";
+import { TeacherSeats } from "@/components/homework/seats";
 import { meQuery } from "@/lib/auth-api";
 import { CLASS_NAME_MAX, classNameLength, classNameTooLong, formatClassCode } from "@/lib/classes";
 import { teacherApi, teacherClassesQuery } from "@/lib/classes-api";
@@ -139,6 +140,7 @@ export default function TeacherPage() {
         <div className="fade" style={{ maxWidth: WIDTH, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
           <CreateClass />
           <ClassList />
+          <TeacherSeats />
         </div>
       )}
     </AppShell>

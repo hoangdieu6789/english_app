@@ -16,7 +16,10 @@ export const classes = {
   "classes.share.scores": "Your average pronunciation and fluency scores",
   "classes.share.bandEstimate": "Your AI band estimate for IELTS answers, if you have one",
   "classes.share.lastActive": "When you last practised",
-  "classes.privacy.never": "Your teacher never sees or hears your recordings, transcripts or single answers.",
+  "classes.share.homeworkDone": "Class homework: done or not, when you answered, how many tries",
+  "classes.share.homeworkBands": "The AI band and the 4 criteria bands of each homework answer",
+  "classes.share.homeworkWords": "The score of each homework word",
+  "classes.privacy.never": "Your teacher never sees or hears your recordings or transcripts. Outside class homework, your teacher sees a summary only.",
   "classes.privacy.since": "Only practice after you join counts. You can leave at any time in Settings, and your teacher stops seeing your summary at once.",
 
   // Teacher: list
@@ -52,7 +55,7 @@ export const classes = {
   "teacher.code.failed": "Couldn't change the join code. Please try again.",
   "teacher.code.archivedBody": "This class is archived. Reopen it to make a join code.",
   "teacher.members.title": "Learners",
-  "teacher.members.note": "A summary only, counted from when each learner joined. You never see recordings, transcripts or single answers.",
+  "teacher.members.note": "A summary only, counted from when each learner joined. You never see recordings or transcripts. Homework results are in the Homework tab.",
   "teacher.members.empty": "No learners yet",
   "teacher.members.emptyBody": "Share the join code. Learners appear here after they join.",
   "teacher.members.err": "Couldn't load the learners' progress.",

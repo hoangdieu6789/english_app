@@ -20,6 +20,7 @@ import { ErrorState } from "@/components/error-state";
 import { queryView } from "@/lib/query-state";
 import { Loading, Skeleton, SkeletonCard } from "@/components/skeleton";
 import { TiltCard } from "@/components/tilt-card";
+import { HomeworkCard } from "@/components/homework/learner-homework";
 import { ParallaxHero } from "@/components/parallax-hero";
 import { GoalRing3D } from "@/components/goal-ring-3d";
 
@@ -315,6 +316,7 @@ export default function DashboardPage() {
     <AppShell>
       <div className="fade" style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
         <Hero done={done} goal={goal} userId={me.data?.id} />
+        <HomeworkCard />
 
         <div className="dash-stats">
           <StatTile
