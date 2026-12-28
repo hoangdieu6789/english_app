@@ -192,7 +192,10 @@ func cleanClassName(name string) (string, error) {
 		}
 		// A variation selector with nothing to modify (at the start, after a space) prints
 		// as nothing.
-		if variationSelector(r) && (i == 0 || runes[i-1] == ' ') {
+		// At most one selector per character (more would carry invisible data), and the
+		// U+E0100.. ideographic selectors only after a Han character.
+		if variationSelector(r) && (i == 0 || runes[i-1] == ' ' || variationSelector(runes[i-1]) ||
+			(r >= 0xE0100 && !unicode.Is(unicode.Han, runes[i-1]))) {
 			return "", ErrClassNameHidden
 		}
 		if visibleNameRune(r) {
@@ -265,8 +268,20 @@ func flagTag(runes []rune, i int) bool {
 	if start == 0 || runes[start-1] != 0x1F3F4 || end == start || runes[end] != 0xE007F {
 		return false
 	}
-	for j := start; j < end; j++ {
-		if runes[j] == 0xE007F {
+	// The tags must spell a subdivision code (Unicode TR51): 2 lowercase tag letters (the
+	// region, e.g. "gb") then 1-4 lowercase tag letters or digits ("sct"). Anything else
+	// (uppercase, punctuation, long runs) would carry invisible text.
+	body := runes[start:end]
+	if len(body) < 3 || len(body) > 6 {
+		return false
+	}
+	tagLower := func(r rune) bool { return r >= 0xE0061 && r <= 0xE007A }
+	tagDigit := func(r rune) bool { return r >= 0xE0030 && r <= 0xE0039 }
+	for j, t := range body {
+		if j < 2 && !tagLower(t) {
+			return false
+		}
+		if j >= 2 && !tagLower(t) && !tagDigit(t) {
 			return false
 		}
 	}
