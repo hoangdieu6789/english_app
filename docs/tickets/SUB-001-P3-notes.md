@@ -497,3 +497,102 @@ token (2273 lines). Frontend: `tsc --noEmit`, `npm run lint`, `npm run check-ui`
 **Open.** Live payOS behaviour (code 101, decimals, cancel of a PAID link) is unverified until
 the sandbox. The `&key=` memo case needs the owner by hand (see above).
 
+
+## Review round 4 fixes (integration branch `integ/sub-p124`)
+
+Round 4 (fail-closed) FAILED on payments: (1) the outage alert resolved itself after ANY single
+answered call, so flapping payOS created a new alert row + an `alert.resolve` audit about every
+second call, and one order whose checks kept failing alone was never shown; (2) on an order paid
+by hand, payOS money up to the order amount was covered silently even when its bank reference was
+not the one the owner typed (a real double payment raised nothing). **Migration 000027 was edited
+in place again** (never deployed): `payment_orders.provider_fail_runs` and the alert kinds
+`possible_double_payment`, `order_check_failing`. A dev DB that already ran 000027/000028 must run
+`migrate down 2` then `up`.
+
+| Commit | What |
+|---|---|
+| 0318fd7 | payOS: sticky outage alert, `order_check_failing`, `possible_double_payment`, alert list order, fractional amounts refused per order |
+| 77c9498 | Class names (see the P4 notes) |
+| 095bd63 | Web: new alert labels, outage line, locked copy, teacher form length (P4 notes) |
+| (notes commit) | These notes |
+
+**(1) Sticky outage alert.** A status call that works no longer resolves anything
+(`providerAnswered` is gone; calls only note the time payOS last answered, `noteAnswered`).
+At the END of a reconcile run (`finishRun` → `resolveQuietOutage`) the open
+`provider_unavailable` row is resolved only when its last failure (`last_seen_at`) is older than
+`OutageQuietPeriod` = 2 × the reconcile interval (20 min) AND payOS answered after that failure
+(SQL `ResolveProviderOutageAlert` takes both times). So flapping keeps ONE open row whose
+`occurrences` grow, with no resolve audit; a learner's poll never resolves it; a clean recovery
+resolves it once (one `alert.resolve`, `auto: true`). The card says "Closes by itself once payOS
+has answered for 20 minutes without a failure" and names the last failed order.
+Per order: failed checks are judged when the whole run is known. A run is *healthy* when payOS
+answered and failures are few (at most 1 failed check per 5 answered calls, `healthyRun`). In a
+healthy run each failed order's `provider_fail_runs` goes up (an answer for the order resets it
+to 0). After `OrderFailRunsAlert` = 3 healthy runs in a row the order gets its own alert
+`order_check_failing` (once, reference `check_failing:<code>`, `detail.failedRuns`, last error)
+and stops counting on the outage alert, which then goes quiet and resolves. In an outage
+(nothing answered) or while payOS flaps (many failures) every failure counts on the outage row
+and the per-order counts are left alone, so flapping never adds per-order alerts.
+Tests: `TestDBPayOSFlappingKeepsOneOutageAlert` (56 orders, every other call 401, 5 runs → 1 row,
+140 occurrences, 0 resolves, 0 per-order alerts although the same 28 orders fail in every run;
+calm: open after 1 and 1.5 intervals, resolved once after the quiet period; mutation: without the
+healthy-run rule it fails at run 3), `TestDBPayOSOneOrderKeepsFailing` (10 orders, one answers
+HTTP 500: outage count 1, 2, then `order_check_failing` at run 3, no more outage counts, outage
+resolved at run 4, order still pending; answered again → count 0),
+`TestDBPayOSOutageCleanRecovery` (20 orders × 4 runs of 401 → 1 row, 80 occurrences, no per-order
+alert; keys fixed: a poll does not resolve, the next run after the quiet period does, once),
+`TestHealthyRun`; round-2/3 tests now wait for the quiet period.
+Limit: with fewer than 5 other answered calls in a run, a single failing order is not "healthy"
+evidence: it keeps counting on the outage alert (which names it as the last failed order).
+
+**(2) Hand-paid order + payOS money with another reference.** `lateFresh` now covers payOS money
+silently only when its bank reference equals the typed `payment_ref` (case and outer spaces
+ignored), up to the order amount. A transfer with another reference, for money the order amount
+does not yet have from payOS, raises `possible_double_payment` (amount = the transfer,
+`detail.paidByHand`, `refMismatch`, `manualPaymentRef`, plus an `order.late_payment` audit row
+with `kind`); the card says "Marked paid by hand with reference X, then this payOS transfer
+arrived with another reference. Check whether the learner paid twice (refund one payment) or it is
+the same payment." (en/vi). Money beyond the order amount is `late_payment` as before.
+Tests: `TestDBPayOSPaidByHandRefMismatchAPI` (H2 `CASH_RECEIPT_7` + full payOS transfer →
+`possible_double_payment` 149 000 + audit, listed by `GET /api/admin/alerts`; 20 000 more → late;
+H1 ` ft-r4-h1 ` typed, `FT-R4-H1` paid → no alert, 50 000 extra → late with `paidByHand`; H3 the
+webhook with another reference → `already_paid` + `possible_double_payment`),
+`TestDBPayOSMarkPaidDuringOutageNoLateAPI` case (b) updated (typed "receipt 7781" →
+`possible_double_payment`, extra 50 000 → late).
+
+**Smaller fixes.**
+- `ListOpenAdminAlerts`: the outage row is on top of 200 other rows (`LIMIT 200 + open outage
+  rows`), and alerts about our orders (mismatch, late payment, possible double payment, duplicate
+  reference, expired unknown, refused answer, failing checks) come before `unknown_order`, so a
+  burst of unknown-order webhooks cannot push them out (`TestDBAdminAlertsListOrder`: 200 order
+  alerts + 250 newer unknown + outage → 201 rows, all 200 order alerts, 0 unknown).
+- A signed status answer with a fractional amount (`149000.5`, top level or in a transaction) is
+  `ErrProviderDataRefused` (an `answer_refused` alert for that order), not an outage
+  (`TestPayOSStatusFractionIsDataRefusal`).
+
+**Live re-run (the reviewer's rv4 scenarios as `fix4_live.py`: fake payOS over HTTP, real API
+binaries, each start = one reconcile run; "before" = c123168 on its own fresh DB, "after" = this
+branch on a fresh DB; the quiet period is simulated by moving the outage row's times back 21 min).**
+
+| Check | Before (c123168) | After |
+|---|---|---|
+| Flapping 401/ok, 55 aged orders, runs 1/2/3 | new outage rows 28 / 27 / 28, resolve audits 27 / 28 / 27 | new rows 1 / 0 / 0, 1 open row, occurrences 28 / 55 / 83, resolve audits 0, per-order alerts 0 |
+| Calm run, then after the quiet period | (no open row left to resolve) | still open (83) → resolved, 1 audit; a later run adds nothing |
+| One order answers 500, 54 fine, runs 1-4 | rows +1 per run, each resolved in the same run (+1 audit per run), order never shown | 1 outage row, count 1, 2, then stays 2; `order_check_failing` for that order from run 3; 0 resolve audits so far |
+| H1 same ref, then 50 000 extra | no alert, then `late_payment` 50 000 | same |
+| H2 `CASH_RECEIPT_7` + full payOS transfer | no alert (transaction recorded) | `possible_double_payment` FT_H2_… 149 000, `refMismatch` |
+| Aged order, answer amount 149000.5 | counted as a payOS outage | `answer_refused` for the order, no outage count |
+| 210 unknown_order + outage + order alerts | 200 items = outage + 199 unknown, the open order alert not listed | 201 items = outage + all 4 order alerts + 196 unknown (total 215) |
+
+**Gates (2026-12-28, after 095bd63).** Backend: `gofmt -l` clean, `go vet ./...` OK, `sqlc diff`
+(v1.31.1) clean, `govulncheck@latest`: no vulnerabilities. `CI_REQUIRE_DB=1 go test -race -count=1
+./...` 3 runs in a row on ONE fresh migrated DB: each rc=0, 14/14 packages ok (40 s, 31 s, 30 s).
+Migrations: up → down -all (only `schema_migrations` left) → up, `pg_dump -s` identical apart from
+the `\restrict` token (2275 lines). Frontend: `tsc --noEmit`, `npm run lint`, `npm run check-ui`
+OK, `npm test` 469/469, `next build` OK.
+
+**Open.** `order_check_failing` and `answer_refused` are raised once per order (unique reference):
+they are not resolved by themselves when the order is answered again, and a resolved one is not
+raised again. The healthy-run threshold (1 failure per 5 answers) is a guess to tune with real
+traffic. Live payOS behaviour (code 101, decimals, cancel of a PAID link) is still unverified
+until the sandbox.

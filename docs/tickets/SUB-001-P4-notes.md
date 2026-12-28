@@ -358,3 +358,37 @@ character cases in `TestDBClassTeacherFlow`. Live: the API created "🎓 Lớp f
 DB, sqlc diff clean, govulncheck clean, migrations identical; frontend tsc, lint, check-ui,
 `npm test` 466/466, `next build` OK.
 
+
+## Review round 4 fixes (integration branch `integ/sub-p124`)
+
+Round 4 FAILED on payments (see the P3 notes); the classes / web suggestions are done here.
+
+| Commit | What |
+|---|---|
+| 77c9498 | Class names: subdivision flags, ZWNJ/ZWJ in Persian / Indic words, stray variation selector refused |
+| 095bd63 | Web: teacher create/rename count code points; locked copy names the plan; new payment alert labels |
+| (notes commit) | These notes |
+
+**Class names.** TAG characters (U+E0020..U+E007F) are accepted only inside a subdivision flag: a
+run right after U+1F3F4 that ends with exactly one CANCEL TAG (🏴󠁧󠁢󠁳󠁣󠁴󠁿, 🏴󠁧󠁢󠁥󠁮󠁧󠁿). ZWNJ / ZWJ are accepted between a letter
+(or a mark such as a virama) and a letter of the SAME joining script (Arabic, Syriac, N'Ko,
+Mongolian, Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam,
+Sinhala, Myanmar, Khmer, Tibetan): "می‌خواهم", "क्‍ष". Still `class_name_hidden`: a joiner at the
+start or end, between Latin letters (`A\u200dB`) or between two scripts, loose TAG characters, a
+variation selector (U+FE00..FE0F, U+E0100..E01EF) at the start or after a space
+(`TestCleanClassNameJoinersAndTags`; `TestCleanClassName` unchanged).
+
+**Teacher forms.** Create and rename no longer use `maxLength={80}` (UTF-16 units: 80 emoji were
+cut at 40). They count like the API (`classNameLength`: spaces collapsed, code points), show
+"A class name can have at most 80 characters (this one has N)." (en/vi, `aria-invalid`) and do not
+submit over 80; the input keeps a loose 320-unit cap. Test in `scripts/classes.test.mjs` (80 🎓 =
+160 units accepted, 81 refused, 👨‍👩‍👧 = 5).
+
+**Locked copy.** A trial's AI limit is for the whole trial, so the locked texts name the plan, not
+"today": "Locked: your plan's AI reports are used up" (`ielts.result.q.unscored.locked`), "Your
+plan's full AI scoring is used up" (card title), `ielts.result.why.locked`, `rubric.reason.plan_limit`,
+`rubric.locked.body`, en and vi ("Đã khoá: gói của bạn đã hết lượt chấm AI"). Test in
+`scripts/billing-payos.test.mjs` (no "today" / "hôm nay" in these keys; every alert kind the DB
+allows has an en and a vi label).
+
+**Gates.** Same run as the P3 notes (round 4).
