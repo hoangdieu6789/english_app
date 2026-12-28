@@ -3051,6 +3051,12 @@ a:hover {
   margin: 0;
   color: var(--ds-game-on-night);
 }
+.game-broom-glfail {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  z-index: 1;
+}
 .game-broom-lanes {
   position: absolute;
   top: 0;
