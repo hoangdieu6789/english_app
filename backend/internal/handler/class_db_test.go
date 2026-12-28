@@ -121,7 +121,7 @@ func TestDBClassTeacherFlow(t *testing.T) {
 	// zero-width marks could fake the name a learner reads before joining).
 	for _, bad := range []string{`A\u0000B`, `Lop \u202eA`, `Lop\u200bA`, `\u2066Lop\u2069`, `A\u0007`, `\ufeffLop`} {
 		r := env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"`+bad+`"}`)
-		if r.code != 400 || r.errCode() != "class_invalid" {
+		if r.code != 400 || r.errCode() != "class_name_hidden" {
 			t.Fatalf("name %s: %d %s", bad, r.code, r.body)
 		}
 	}
@@ -743,27 +743,32 @@ func TestDBClassConsentVersionOnJoin(t *testing.T) {
 	}
 }
 
-// Class names need a visible letter or digit: names of only Hangul fillers or braille blanks
-// look empty and are refused.
+// Class names need a visible character: a letter, digit, symbol or emoji ("🎓", "★★★" are
+// names); names of only Hangul fillers, Khmer inherent vowels, braille blanks or punctuation
+// look empty and are refused with their own error (class_name_blank), not "1 to 80
+// characters".
 func TestDBClassNameNeedsAVisibleCharacter(t *testing.T) {
 	env := newAdminEnv(t)
 	_, owner := env.user("owner", "owner")
 	teacherID, teacher := env.user("teacher", "learner")
 	env.expect(env.do(http.MethodPut, "/api/admin/users/"+teacherID.String()+"/role", owner, `{"role":"teacher"}`), 200, "make teacher")
-	for _, name := range []string{"\u3164", "\u115f\u115f", "\u2800 \u2800", "\u3164\u2800\uffa0", "...", "- -"} {
+	for _, name := range []string{"\u3164", "\u115f\u115f", "\u1160", "\u2800 \u2800", "\u3164\u2800\uffa0", "\u17b4\u17b5", "...", "- -"} {
 		r := env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"`+name+`"}`)
-		if r.code != http.StatusBadRequest {
+		if r.code != http.StatusBadRequest || r.errCode() != "class_name_blank" || strings.Contains(r.body, "80") {
 			t.Errorf("name %q: %d %s", name, r.code, r.body)
 		}
 	}
-	for _, name := range []string{"Lớp 10A", "\u3164 IELTS 7", "9", "日本語"} {
+	for _, name := range []string{"Lớp 10A", "\u3164 IELTS 7", "9", "日本語", "🎓", "🔥🔥🔥", "📚 ✨", "★★★", "💯", "🇻🇳", "^_^"} {
 		r := env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"`+name+`"}`)
 		if r.code != http.StatusCreated {
 			t.Errorf("name %q: %d %s", name, r.code, r.body)
 		}
 	}
 	c := env.newClass(teacher, "Rename me")
-	if r := env.do(http.MethodPatch, "/api/teacher/classes/"+c.ID, teacher, `{"name":"\u3164"}`); r.code != http.StatusBadRequest {
+	if r := env.do(http.MethodPatch, "/api/teacher/classes/"+c.ID, teacher, `{"name":"\u3164"}`); r.code != http.StatusBadRequest || r.errCode() != "class_name_blank" {
 		t.Errorf("rename to a filler: %d %s", r.code, r.body)
+	}
+	if r := env.do(http.MethodPatch, "/api/teacher/classes/"+c.ID, teacher, `{"name":"🎓"}`); r.code != http.StatusOK || !strings.Contains(r.body, "🎓") {
+		t.Errorf("rename to an emoji: %d %s", r.code, r.body)
 	}
 }

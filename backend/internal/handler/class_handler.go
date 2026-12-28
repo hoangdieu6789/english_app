@@ -72,6 +72,10 @@ func classErr(c echo.Context, err error, what string) error {
 		return coded(http.StatusNotFound, "class_not_found", i18n.MsgClassNotFound)
 	case errors.Is(err, service.ErrClassMemberAbsent):
 		return coded(http.StatusNotFound, "member_not_found", i18n.MsgClassMemberAbsent)
+	case errors.Is(err, service.ErrClassNameBlank):
+		return coded(http.StatusBadRequest, "class_name_blank", i18n.MsgClassNameBlank)
+	case errors.Is(err, service.ErrClassNameHidden):
+		return coded(http.StatusBadRequest, "class_name_hidden", i18n.MsgClassNameHidden)
 	case errors.Is(err, service.ErrClassInvalid):
 		return coded(http.StatusBadRequest, "class_invalid", i18n.MsgClassInvalid)
 	case errors.Is(err, service.ErrClassTooMany):

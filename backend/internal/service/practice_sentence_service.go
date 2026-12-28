@@ -202,7 +202,9 @@ func (s *PracticeSentenceService) fillBelow(ctx context.Context, userID uuid.UUI
 var errGenerateSentences = errors.New("generate sentences")
 
 // queueStarterFallback queues one built-in sentence, preferring one the learner has not seen
-// recently. It returns ErrSentenceAIBusy when there are no built-in sentences.
+// recently, else the one seen longest ago (so the same sentence never comes twice in a row
+// while there are two or more). It returns ErrSentenceAIBusy when there are no built-in
+// sentences.
 func (s *PracticeSentenceService) queueStarterFallback(ctx context.Context, userID uuid.UUID, lang string) error {
 	if len(s.starters) == 0 {
 		return ErrSentenceAIBusy
@@ -211,18 +213,30 @@ func (s *PracticeSentenceService) queueStarterFallback(ctx context.Context, user
 	if err != nil {
 		return fmt.Errorf("list recent sentences: %w", err)
 	}
-	seen := make(map[string]bool, len(recent))
-	for _, t := range recent {
-		seen[t] = true
+	seenAt := make(map[string]int, len(recent)) // text -> position in recent (0 = newest)
+	for i, t := range recent {
+		if _, ok := seenAt[t]; !ok {
+			seenAt[t] = i
+		}
 	}
 	candidates := make([]GeneratedSentence, 0, len(s.starters))
 	for _, g := range s.starters {
-		if !seen[g.Text] {
+		if _, ok := seenAt[g.Text]; !ok {
 			candidates = append(candidates, g)
 		}
 	}
 	if len(candidates) == 0 {
-		candidates = s.starters // all seen lately: a repeat beats an error
+		// All seen lately: a repeat beats an error, but never the sentence just shown. The
+		// starter seen longest ago comes back.
+		oldest := -1
+		for _, g := range s.starters {
+			switch at := seenAt[g.Text]; {
+			case at > oldest:
+				oldest, candidates = at, []GeneratedSentence{g}
+			case at == oldest:
+				candidates = append(candidates, g)
+			}
+		}
 	}
 	g := candidates[rand.IntN(len(candidates))]
 	gloss := g.Gloss

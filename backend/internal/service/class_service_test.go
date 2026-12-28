@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -63,6 +64,22 @@ func TestCleanClassName(t *testing.T) {
 	for _, bad := range []string{"", "   ", strings.Repeat("a", ClassMaxName+1)} {
 		if _, err := cleanClassName(bad); err == nil {
 			t.Errorf("accepted %q", bad)
+		}
+	}
+	// Symbols and emoji are visible; blank fillers and punctuation alone are not (own error).
+	for _, ok := range []string{"🎓", "🔥🔥🔥", "📚 ✨", "★★★", "💯", "🇻🇳", "ˆ", "1️⃣", "\u3164🎓", "🧑\u200d🏫 IELTS", "👩\u200d👧"} {
+		if n, err := cleanClassName(ok); err != nil || n == "" {
+			t.Errorf("refused %q: %v", ok, err)
+		}
+	}
+	for _, blank := range []string{"\u3164", "\u115f", "\u1160", "\uffa0", "\u2800", "\u17b4", "\u17b5", "\u3164 \u2800", "...", "-"} {
+		if _, err := cleanClassName(blank); !errors.Is(err, ErrClassNameBlank) {
+			t.Errorf("%q: %v, want ErrClassNameBlank", blank, err)
+		}
+	}
+	for _, hidden := range []string{"A\u200bB", "\u202eLop", "A\u0000", "A\u200dB", "🎓\u200d", "\u200d🎓", "\u2800\u200d🎓"} {
+		if _, err := cleanClassName(hidden); !errors.Is(err, ErrClassNameHidden) {
+			t.Errorf("%q: %v, want ErrClassNameHidden", hidden, err)
 		}
 	}
 }

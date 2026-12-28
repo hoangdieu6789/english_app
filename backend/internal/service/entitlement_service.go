@@ -118,7 +118,14 @@ type QuotaError struct {
 }
 
 func (e *QuotaError) Error() string {
-	return fmt.Sprintf("quota exceeded: %s %d per %s on %s", e.Metric, e.Limit, e.Period, e.Plan)
+	msg := fmt.Sprintf("quota exceeded: %s %d per %s", e.Metric, e.Limit, e.Period)
+	if e.Cap {
+		msg += " (daily AI limit)"
+	}
+	if e.Plan != "" {
+		msg += " on " + e.Plan
+	}
+	return msg
 }
 
 // Reservation is the units one call took; Release gives them back.

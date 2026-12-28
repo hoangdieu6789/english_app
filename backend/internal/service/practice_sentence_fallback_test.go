@@ -108,3 +108,30 @@ func TestNextSentenceAIBusyWithoutStarters(t *testing.T) {
 		t.Fatalf("err = %v, want ErrSentenceAIBusy", err)
 	}
 }
+
+// Round 3: with every built-in sentence seen lately (the LLM down or the daily AI limit used
+// up for a while), the fallback never gives the sentence just shown: the one seen longest ago
+// comes back, so the learner never gets the same sentence twice in a row.
+func TestStarterFallbackNeverRepeatsTheLastSentence(t *testing.T) {
+	repo := &fallbackSentenceRepo{}
+	svc := NewPracticeSentenceService(failingSentenceGenerator{}, repo, 0)
+	svc.starters = []GeneratedSentence{{Text: "One."}, {Text: "Two."}, {Text: "Three."}}
+	repo.shown = []string{"Earlier LLM sentence.", "One.", "Two.", "Three."}
+	ctx := context.Background()
+	uid := uuid.New()
+	prev := "Three."
+	for i := 0; i < 30; i++ {
+		got, err := svc.NextSentence(ctx, uid, "en")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Text == prev {
+			t.Fatalf("round %d: %q twice in a row", i, got.Text)
+		}
+		prev = got.Text
+		svc.wg.Wait()
+	}
+	if got := repo.shown[4:7]; got[0] != "One." || got[1] != "Two." || got[2] != "Three." {
+		t.Fatalf("order after all seen = %v, want the oldest first", got)
+	}
+}

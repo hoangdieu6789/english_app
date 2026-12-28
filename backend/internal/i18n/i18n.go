@@ -105,6 +105,7 @@ const (
 	MsgTermsRequired   = "terms_required"
 	// SUB-001 P2 plan limits. %[1]d: the limit, %[2]s: the feature (feature_<metric>).
 	MsgQuotaDay       = "quota_day"
+	MsgQuotaCap       = "quota_cap"
 	MsgQuotaMonth     = "quota_month"
 	MsgQuotaTotal     = "quota_total"
 	MsgPaymentsOff    = "payments_off"
@@ -120,6 +121,8 @@ const (
 	MsgClassFull            = "class_full"
 	MsgClassOwn             = "class_own"
 	MsgClassInvalid         = "class_invalid"
+	MsgClassNameBlank       = "class_name_blank"
+	MsgClassNameHidden      = "class_name_hidden"
 	MsgClassTooMany         = "class_too_many"
 	MsgClassArchived        = "class_archived"
 	MsgClassNotFound        = "class_not_found"
@@ -153,6 +156,7 @@ var backendMessages = map[string]map[string]string{
 		MsgPasswordTooLong:       "Mật khẩu quá dài: tối đa %d byte (khoảng 72 chữ không dấu, ít hơn nếu có dấu).",
 		MsgForbidden:             "Bạn không có quyền làm việc này.",
 		MsgQuotaDay:              "Hôm nay bạn đã dùng hết %[1]d lượt %[2]s. Lượt mới có lại lúc 7 giờ sáng (giờ Việt Nam).",
+		MsgQuotaCap:              "Hôm nay bạn đã dùng hết %[1]d lượt AI (giới hạn AI mỗi ngày của mọi tài khoản). Lượt mới có lại lúc 7 giờ sáng (giờ Việt Nam).",
 		MsgQuotaMonth:            "Tháng này bạn đã dùng hết %[1]d lượt %[2]s. Lượt mới có lại vào ngày 1 tháng sau.",
 		MsgQuotaTotal:            "Gói dùng thử có %[1]d lượt %[2]s và bạn đã dùng hết.",
 		MsgPaymentsOff:           "Chưa nhận thanh toán chuyển khoản.",
@@ -166,6 +170,8 @@ var backendMessages = map[string]map[string]string{
 		MsgClassFull:             "Lớp đã đủ học viên.",
 		MsgClassOwn:              "Bạn không thể vào lớp của chính mình.",
 		MsgClassInvalid:          "Tên lớp cần từ 1 đến 80 ký tự.",
+		MsgClassNameBlank:        "Tên lớp cần ít nhất một chữ, số, biểu tượng hoặc emoji nhìn thấy được.",
+		MsgClassNameHidden:       "Tên lớp không được chứa ký tự ẩn (ký tự điều khiển hoặc định dạng).",
 		MsgClassTooMany:          "Bạn đã có tối đa số lớp đang mở. Lưu trữ bớt một lớp trước.",
 		MsgClassArchived:         "Lớp đã được lưu trữ. Mở lại lớp để bật mã tham gia.",
 		MsgClassNotFound:         "Không tìm thấy lớp.",
@@ -214,6 +220,7 @@ var backendMessages = map[string]map[string]string{
 		MsgInviteEmail:           "This invite is for a different e-mail.",
 		MsgTermsRequired:         "Please accept the Terms and the Privacy notice and confirm you are 16 or older or have a parent's or guardian's consent.",
 		MsgQuotaDay:              "You have used all %[1]d %[2]s for today. New ones come at 07:00 Vietnam time (00:00 UTC).",
+		MsgQuotaCap:              "You have used today's %[1]d AI turns (the daily AI limit of every account). New ones come at 07:00 Vietnam time (00:00 UTC).",
 		MsgQuotaMonth:            "You have used all %[1]d %[2]s for this month. New ones come on the 1st of next month.",
 		MsgQuotaTotal:            "Your trial includes %[1]d %[2]s and you have used them all.",
 		MsgPaymentsOff:           "Bank transfer payment is not available yet.",
@@ -227,6 +234,8 @@ var backendMessages = map[string]map[string]string{
 		MsgClassFull:             "This class is full.",
 		MsgClassOwn:              "You cannot join your own class.",
 		MsgClassInvalid:          "A class name needs 1 to 80 characters.",
+		MsgClassNameBlank:        "A class name needs at least one letter, digit, symbol or emoji that you can see.",
+		MsgClassNameHidden:       "A class name can't contain hidden characters (control or formatting marks).",
 		MsgClassTooMany:          "You already have the most open classes allowed. Archive one first.",
 		MsgClassArchived:         "The class is archived. Reopen it to turn on a join code.",
 		MsgClassNotFound:         "Class not found.",

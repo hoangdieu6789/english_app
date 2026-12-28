@@ -34,8 +34,12 @@ import (
 // time. Never audio, transcripts, single attempts or anything from before joining. Leaving or
 // being removed ends the access at once (only memberships with left_at IS NULL count).
 var (
-	ErrClassNotFound     = errors.New("class not found")
-	ErrClassInvalid      = errors.New("invalid class")
+	ErrClassNotFound = errors.New("class not found")
+	ErrClassInvalid  = errors.New("invalid class")
+	// ErrClassNameBlank: the name has nothing a person can see (only blank fillers or
+	// punctuation); ErrClassNameHidden: it holds control or format characters.
+	ErrClassNameBlank    = errors.New("class name has no visible character")
+	ErrClassNameHidden   = errors.New("class name has hidden characters")
 	ErrClassTooMany      = errors.New("too many open classes")
 	ErrClassArchived     = errors.New("the class is archived")
 	ErrClassMemberAbsent = errors.New("not a current member of the class")
@@ -165,26 +169,34 @@ func lockClassActor(ctx context.Context, r repository.ClassRepository, actor Act
 }
 
 // cleanClassName collapses white space and refuses control and format characters (NUL,
-// bidi overrides, zero-width marks: Unicode Cc and Cf), which could break the DB call or fake
-// what a learner reads before joining. A name needs at least one visible letter or digit
-// (Hangul fillers such as U+3164 / U+115F are "letters" that print as nothing, and braille
-// blank U+2800 is a symbol: names of only those look empty).
+// bidi overrides, zero-width marks: Unicode Cc and Cf, except the joiner inside an emoji
+// sequence such as 🧑‍🏫; ErrClassNameHidden), which could break
+// the DB call or fake what a learner reads before joining. A name needs at least one visible
+// character (ErrClassNameBlank): a letter or digit, or a symbol (Unicode So/Sk: emoji such as
+// 🎓 🔥 💯, regional-indicator flags, ★, ˆ), so "🎓" and "★★★" are names. Characters that print
+// as nothing never count: Hangul fillers (U+3164, U+115F, U+1160, U+FFA0), Khmer inherent
+// vowels (U+17B4, U+17B5) and the braille blank (U+2800, a symbol). Punctuation alone ("...",
+// "- -") does not count either.
 func cleanClassName(name string) (string, error) {
 	if !utf8.ValidString(name) {
 		return "", ErrClassInvalid
 	}
 	name = strings.Join(strings.Fields(name), " ")
 	visible := false
-	for _, r := range name {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return "", ErrClassInvalid
+	runes := []rune(name)
+	for i, r := range runes {
+		if (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) && !emojiJoiner(runes, i) {
+			return "", ErrClassNameHidden
 		}
-		if (unicode.IsLetter(r) || unicode.IsNumber(r)) && !invisibleLetter(r) {
+		if visibleNameRune(r) {
 			visible = true
 		}
 	}
-	if !visible {
+	if name == "" {
 		return "", ErrClassInvalid
+	}
+	if !visible {
+		return "", ErrClassNameBlank
 	}
 	if n := utf8.RuneCountInString(name); n < 1 || n > ClassMaxName {
 		return "", ErrClassInvalid
@@ -192,10 +204,30 @@ func cleanClassName(name string) (string, error) {
 	return name, nil
 }
 
-// invisibleLetter: letters that render as blank space (Hangul fillers, Khmer inherent vowels).
-func invisibleLetter(r rune) bool {
+// emojiJoiner: runes[i] is a zero-width joiner inside an emoji sequence (🧑‍🏫, 👩‍👧): after an
+// emoji (or its variation selector / skin tone) and before another emoji. Any other ZWJ, and
+// every other format character, is refused.
+func emojiJoiner(runes []rune, i int) bool {
+	if runes[i] != 0x200D || i == 0 || i == len(runes)-1 {
+		return false
+	}
+	prev, next := runes[i-1], runes[i+1]
+	return (unicode.In(prev, unicode.So, unicode.Sk) || prev == 0xFE0F) && unicode.Is(unicode.So, next) && !blankRune(prev) && !blankRune(next)
+}
+
+// visibleNameRune: a character that shows in a class name (see cleanClassName).
+func visibleNameRune(r rune) bool {
+	if blankRune(r) {
+		return false
+	}
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.In(r, unicode.So, unicode.Sk)
+}
+
+// blankRune: letters and symbols that render as blank space (Hangul fillers, Khmer inherent
+// vowels, the braille blank).
+func blankRune(r rune) bool {
 	switch r {
-	case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x17B4, 0x17B5:
+	case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x17B4, 0x17B5, 0x2800:
 		return true
 	}
 	return false

@@ -54,6 +54,9 @@ type QuotaBody struct {
 	Plan     string     `json:"plan"`
 	ResetsAt *time.Time `json:"resetsAt"`
 	Upgrade  bool       `json:"upgrade"`
+	// Cap: the daily AI limit for every account (AI_DAILY_LIMIT_PER_USER) refused it, not the
+	// plan: no plan has more, the paywall names that limit.
+	Cap bool `json:"cap"`
 }
 
 // SetMetering turns on Meter. Without it the meter lets every call through (as the old
@@ -65,6 +68,9 @@ func (a *JWTAuth) MeteringService() Metering { return a.metering }
 
 // QuotaMessage is the learner-facing text of a QuotaError in lang.
 func QuotaMessage(lang string, qe *service.QuotaError) string {
+	if qe.Cap {
+		return fmt.Sprintf(i18n.T(lang, i18n.MsgQuotaCap), qe.Limit)
+	}
 	feature := i18n.T(lang, "feature_"+qe.Metric)
 	switch qe.Period {
 	case service.PeriodMonth:
@@ -85,7 +91,7 @@ func QuotaErrorResponse(c echo.Context, m Metering, userID uuid.UUID, qe *servic
 	}
 	return echo.NewHTTPError(http.StatusTooManyRequests, QuotaBody{
 		Code: CodeQuotaExceeded, Message: QuotaMessage(RequestLang(c), qe), Metric: qe.Metric, Period: qe.Period,
-		Limit: qe.Limit, Plan: qe.Plan, ResetsAt: qe.ResetsAt, Upgrade: qe.Plan != service.PlanPremium && !qe.Cap,
+		Limit: qe.Limit, Plan: qe.Plan, ResetsAt: qe.ResetsAt, Upgrade: qe.Plan != service.PlanPremium && !qe.Cap, Cap: qe.Cap,
 	})
 }
 
