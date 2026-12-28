@@ -39,6 +39,8 @@ export const queryKeys = {
   billingOrder: <T>(id: T) => ["billing-order", id] as const,
   adminOrder: <T>(id: T) => ["admin", "order", id] as const,
   adminOverview: () => ["admin", "overview"] as const,
+  /** SUB-001 P3 review: open owner alerts (money to look at), top of Admin → Overview. */
+  adminAlerts: () => ["admin", "alerts"] as const,
   adminPlans: () => ["admin", "plans"] as const,
   adminUsage: <T>(days: T) => ["admin", "usage", days] as const,
   adminOrders: <T>(filter: T) => ["admin", "orders", filter] as const,

@@ -4,7 +4,9 @@
 // payOS QR / page and polls GET /api/billing/orders/:id (the API asks payOS, at most every few
 // seconds per order) until it is paid, expired or canceled; a manual order shows the VietQR
 // transfer. payOS sends the learner back here (returnUrl, cancelUrl ?cancel=1), but the page
-// never trusts the URL: only the API state counts.
+// never trusts the URL: only the API state counts. While another request is still making the
+// payOS link, the page says so and polls; for a few minutes past the link's expiry it shows
+// "checking payment" (a last-second transfer can still arrive); a 4xx stops the polling.
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -24,7 +26,7 @@ import type { MessageKey } from "@/lib/i18n/languages";
 
 const WIDTH = 760;
 
-const CLOSED: Record<Exclude<OrderView, "waiting" | "paid">, { tone: string; icon: "close" | "timer" | "tip" | "refresh" }> = {
+const CLOSED: Record<Exclude<OrderView, "waiting" | "checking" | "paid">, { tone: string; icon: "close" | "timer" | "tip" | "refresh" }> = {
   expired: { tone: "warning", icon: "timer" },
   canceled: { tone: "muted", icon: "close" },
   mismatch: { tone: "warning", icon: "tip" },
@@ -38,14 +40,15 @@ function OrderContent() {
   const qc = useQueryClient();
   const q = useQuery({
     ...orderQuery(id),
-    refetchInterval: (s) => orderPollInterval(s.state.data),
+    // Stops on a 4xx (gone / not this learner's order): asking again changes nothing.
+    refetchInterval: (s) => orderPollInterval(s.state.data, s.state.error ? httpStatus(s.state.error) : undefined),
     // Keep polling while the learner is in the bank app (the tab is in the background).
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: (query) => !isClientError(query.state.error),
   });
   const view = queryView(q);
   const lo = q.data;
-  const state = lo ? orderView(lo.order) : null;
+  const state = lo ? orderView(lo.order, lo.pollAfterMs) : null;
   const announced = useRef(false);
   useEffect(() => {
     if (state === "paid" && !announced.current) {
@@ -130,13 +133,37 @@ function OrderContent() {
               <span>{t("order.cancelNote")}</span>
             </p>
           )}
-          {o.provider === "payos" ? <PayOSBox order={o} checking={q.isFetching} /> : <PayBox order={o} />}
+          {o.provider === "payos" && !o.payos ? (
+            <section className="ds-card ds-section pay-result" aria-labelledby="order-result" role="status">
+              <span className="pay-result-icon" aria-hidden>
+                <Icon name="refresh" />
+              </span>
+              <h2 id="order-result" className="ds-section-title">
+                {t("order.linkPending.title")}
+              </h2>
+              <p style={{ margin: 0 }}>{t("order.linkPending.body")}</p>
+            </section>
+          ) : o.provider === "payos" ? (
+            <PayOSBox order={o} checking={q.isFetching} />
+          ) : (
+            <PayBox order={o} />
+          )}
           {o.provider !== "payos" && (
             <p className="ds-hint" style={{ margin: 0 }}>
               {t("order.manualNote")}
             </p>
           )}
         </>
+      ) : state === "checking" ? (
+        <section className="ds-card ds-section pay-result" aria-labelledby="order-result" role="status">
+          <span className="pay-result-icon" aria-hidden>
+            <Icon name="timer" />
+          </span>
+          <h2 id="order-result" className="ds-section-title">
+            {t("order.checking.title")}
+          </h2>
+          <p style={{ margin: 0 }}>{t("order.checking.body")}</p>
+        </section>
       ) : (
         <section className="ds-card ds-section pay-result" data-tone={CLOSED[state].tone} aria-labelledby="order-result" role="status">
           <span className="pay-result-icon" aria-hidden>

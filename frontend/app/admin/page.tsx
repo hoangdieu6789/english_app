@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/app-shell";
+import { AdminMoneyAlerts } from "@/components/admin/admin-alerts";
 import { AdminAudit } from "@/components/admin/admin-audit";
 import { AdminClasses } from "@/components/admin/admin-classes";
 import { AdminInvites } from "@/components/admin/admin-invites";
@@ -63,7 +64,12 @@ export default function AdminPage() {
             </div>
           </div>
           <div {...tabs.panelProps} style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
-            {tab === "overview" && <AdminOverviewKpis />}
+            {tab === "overview" && (
+              <>
+                <AdminMoneyAlerts canWrite={canSetRoles(role)} />
+                <AdminOverviewKpis />
+              </>
+            )}
             {tab === "users" && <AdminUsers />}
             {tab === "orders" && <AdminOrders canWrite={canSetRoles(role)} />}
             {tab === "plans" && <AdminPlans canWrite={canSetRoles(role)} />}

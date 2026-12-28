@@ -9,6 +9,9 @@ const order = (status, expired = false) => ({ status, expired });
 test("order view: pending is waiting until it expires; closed states pass through", () => {
   assert.equal(orderView(order("pending")), "waiting");
   assert.equal(orderView(order("pending", true)), "expired");
+  assert.equal(orderView(order("pending", true), 0), "expired", "the server stopped checking");
+  assert.equal(orderView(order("pending", true), 3000), "checking", "past expiry the server still checks a few minutes");
+  assert.equal(orderView(order("paid"), 3000), "paid");
   for (const s of ["paid", "expired", "canceled", "mismatch", "refunded"]) assert.equal(orderView(order(s)), s);
 });
 
@@ -19,8 +22,17 @@ test("poll interval: the server hint within 2-15 s while waiting, stop when clos
   assert.equal(orderPollInterval({ order: order("pending"), pollAfterMs: 60000 }), 15000, "never slower than 15 s");
   assert.equal(orderPollInterval({ order: order("pending"), pollAfterMs: 0 }), false, "server says done");
   assert.equal(orderPollInterval({ order: order("paid"), pollAfterMs: 3000 }), false);
-  assert.equal(orderPollInterval({ order: order("pending", true), pollAfterMs: 3000 }), false, "expired: stop");
+  assert.equal(orderPollInterval({ order: order("pending", true), pollAfterMs: 0 }), false, "expired and the server says done: stop");
+  assert.equal(orderPollInterval({ order: order("pending", true), pollAfterMs: 3000 }), 3000, "past expiry, still checking: keep polling");
   assert.equal(orderPollInterval({ order: order("mismatch"), pollAfterMs: 3000 }), false);
+});
+
+test("poll interval: a 4xx answer stops polling (408/429 and 5xx keep going)", () => {
+  const lo = { order: order("pending"), pollAfterMs: 3000 };
+  for (const s of [400, 401, 403, 404, 410]) assert.equal(orderPollInterval(lo, s), false, String(s));
+  assert.equal(orderPollInterval(undefined, 404), false, "first load 404");
+  for (const s of [408, 429, 500, 502, 503]) assert.equal(orderPollInterval(lo, s), 3000, String(s));
+  assert.equal(orderPollInterval(lo, undefined), 3000, "network error without a status");
 });
 
 test("checkout links: only https payOS pages", () => {

@@ -15,8 +15,10 @@ export const billingPlansQuery = {
   queryFn: () => request<BillingPlans>("/billing/plans"),
 } as const;
 
+/** POST /api/billing/orders. HTTP 202 {pending: true}: another request is making the payOS
+ * link of this order; the order page polls until it is there. */
 export function createOrder(priceId: string) {
-  return postJSON<{ order: Order; created: boolean }>("/billing/orders", { priceId });
+  return postJSON<{ order: Order; created: boolean; pending?: boolean }>("/billing/orders", { priceId });
 }
 
 /** GET /api/billing/orders/:id: the order page polls it (the API asks payOS while it is open). */
@@ -119,7 +121,22 @@ export type WebhookEvent = {
   processedAt: string | null;
   payload: unknown;
 };
-export type AdminOrderDetail = { order: AdminOrder; transactions: PaymentTxn[]; webhooks: WebhookEvent[]; payosEnabled: boolean };
+/** Every payOS orderCode issued for an order (replaced ones after a stale or failed link attempt). */
+export type OrderCode = { code: number; createdAt: string; replacedAt: string | null; checkedAt: string | null; lastStatus: string | null };
+export type AdminOrderDetail = { order: AdminOrder; transactions: PaymentTxn[]; webhooks: WebhookEvent[]; payosEnabled: boolean; codes?: OrderCode[] };
+/** An open owner alert: money that needs a human (amount mismatch, money on a closed or paid
+ * order, verified money for an unknown orderCode). */
+export type AdminAlert = {
+  id: number;
+  kind: "mismatch" | "late_payment" | "unknown_order";
+  orderId: string | null;
+  orderCode: string | null;
+  email: string | null;
+  providerOrderCode: number | null;
+  amountVnd: number | null;
+  reference: string | null;
+  createdAt: string;
+};
 export type CheckNowResult = { order: AdminOrder; checked: boolean; throttled: boolean; providerStatus: string; outcome: string; error: string };
 
 export type Subscription = {
@@ -155,6 +172,8 @@ export const billingAdminApi = {
   cancelOrder: (id: string, reason: string) => postJSON<Order>(`/admin/orders/${id}/cancel`, { reason }),
   orderDetail: (id: string) => request<AdminOrderDetail>(`/admin/orders/${id}`),
   checkOrder: (id: string) => postJSON<CheckNowResult>(`/admin/orders/${id}/check`, {}),
+  alerts: () => request<{ items: AdminAlert[] }>("/admin/alerts"),
+  resolveAlert: (id: number) => request<void>(`/admin/alerts/${id}/resolve`, { method: "POST", body: "{}" }),
   userBilling: (id: string) => request<UserBilling>(`/admin/users/${id}/billing`),
   grant: (id: string, body: { plan: string; days: number; reason: string; amountVnd?: number; paymentRef?: string }) =>
     postJSON<Subscription>(`/admin/users/${id}/grant`, body),

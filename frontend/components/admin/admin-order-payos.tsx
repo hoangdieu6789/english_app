@@ -26,6 +26,7 @@ function OrderDetails({ id }: { id: string }) {
   const d = q.data;
   const txns = d?.transactions ?? [];
   const hooks = d?.webhooks ?? [];
+  const codes = d?.codes ?? [];
   if (view.failed) return <ErrorState compact message={t("admin.orders.detailErr")} onRetry={() => void q.refetch()} retrying={view.retrying} />;
   if (!d)
     return (
@@ -35,6 +36,19 @@ function OrderDetails({ id }: { id: string }) {
     );
   return (
     <div className="adm-order-detail">
+      {codes.length > 1 && (
+        <>
+          <strong>{t("admin.orders.codes")}</strong>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {codes.map((c) => (
+              <li key={c.code}>
+                <span className="adm-mono">#{c.code}</span> · {c.replacedAt ? t("admin.orders.codeReplaced") : t("admin.orders.codeCurrent")}
+                {c.lastStatus ? ` · ${c.lastStatus}` : ""}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <strong>{t("admin.orders.txns")}</strong>
       {txns.length === 0 ? (
         <span className="ds-hint">{t("admin.orders.noTxns")}</span>

@@ -61,23 +61,32 @@ export type Order = {
   payos?: PayOSCheckout;
 };
 
-/** GET /api/billing/orders/:id: the order page polls it. */
-export type LearnerOrder = { order: Order; premiumUntil: string | null; pollAfterMs: number };
+/** GET /api/billing/orders/:id: the order page polls it. linkPending: the payOS link is still
+ * being made (by this or another request); the page waits for it. */
+export type LearnerOrder = { order: Order; premiumUntil: string | null; pollAfterMs: number; linkPending?: boolean };
 
-export type OrderView = "waiting" | "paid" | "expired" | "canceled" | "mismatch" | "refunded";
+export type OrderView = "waiting" | "checking" | "paid" | "expired" | "canceled" | "mismatch" | "refunded";
 
 /** The state the order page shows. A pending order past its time is "expired" for the
- * learner (the server closes it at the next payOS check). */
-export function orderView(o: Pick<Order, "status" | "expired">): OrderView {
-  if (o.status === "pending") return o.expired ? "expired" : "waiting";
+ * learner, except a payOS order the server still checks (pollAfterMs > 0: a few minutes past
+ * the link's expiry, a transfer made at the last second can still show up): "checking". */
+export function orderView(o: Pick<Order, "status" | "expired">, pollAfterMs = 0): OrderView {
+  if (o.status === "pending") {
+    if (!o.expired) return "waiting";
+    return pollAfterMs > 0 ? "checking" : "expired";
+  }
   return o.status;
 }
 
-/** When the order page asks again (ms; false = stop): the server's hint, kept between 2 and 15 s;
- * never for a closed order. */
-export function orderPollInterval(lo: Pick<LearnerOrder, "order" | "pollAfterMs"> | undefined): number | false {
+/** When the order page asks again (ms; false = stop): the server's hint, kept between 2 and 15 s,
+ * while the order is open or still being checked; never for a closed order, and never after a
+ * 4xx answer other than 408/429 (the order is gone or not this learner's: asking again changes
+ * nothing). */
+export function orderPollInterval(lo: Pick<LearnerOrder, "order" | "pollAfterMs"> | undefined, errorStatus?: number): number | false {
+  if (errorStatus !== undefined && errorStatus >= 400 && errorStatus < 500 && errorStatus !== 408 && errorStatus !== 429) return false;
   if (!lo) return 3000;
-  if (orderView(lo.order) !== "waiting" || lo.pollAfterMs <= 0) return false;
+  const v = orderView(lo.order, lo.pollAfterMs);
+  if ((v !== "waiting" && v !== "checking") || lo.pollAfterMs <= 0) return false;
   return Math.min(15_000, Math.max(2000, lo.pollAfterMs));
 }
 
