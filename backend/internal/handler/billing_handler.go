@@ -20,12 +20,19 @@ import (
 // (VietQR) orders, product events, and the admin plan/usage/order screens. Admin routes have
 // RequireAuth + Perm like every /api/admin route; writes are POST/PUT with a JSON body.
 type BillingHandler struct {
-	ent  *service.EntitlementService
-	bill *service.BillingService
+	ent       *service.EntitlementService
+	bill      *service.BillingService
+	reminders *service.ReminderService // renewal reminder opt-out (nil: route answers 404)
 }
 
 func NewBillingHandler(ent *service.EntitlementService, bill *service.BillingService) *BillingHandler {
 	return &BillingHandler{ent: ent, bill: bill}
+}
+
+// WithReminders enables POST /api/reminders/unsubscribe.
+func (h *BillingHandler) WithReminders(r *service.ReminderService) *BillingHandler {
+	h.reminders = r
+	return h
 }
 
 func (h *BillingHandler) Routes(api *echo.Group, mw RouteMiddleware) {
@@ -41,6 +48,12 @@ func (h *BillingHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 		hook = append(hook, mw.WebhookLimit)
 	}
 	api.POST("/billing/payos/webhook", h.PayOSWebhook, hook...)
+	// Reminder e-mail opt-out (public: the signed link in the mail); per-IP auth limit.
+	var unsub []echo.MiddlewareFunc
+	if mw.AuthLimit != nil {
+		unsub = append(unsub, mw.AuthLimit)
+	}
+	api.POST("/reminders/unsubscribe", h.Unsubscribe, unsub...)
 	api.POST("/events", h.Event, mw.RequireAuth)
 
 	guard := func(p rbac.Permission) []echo.MiddlewareFunc {
@@ -54,6 +67,8 @@ func (h *BillingHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	g.GET("/orders", h.AdminOrders, guard(rbac.BillingRead)...)
 	g.GET("/orders/:id", h.AdminOrder, guard(rbac.BillingRead)...)
 	g.POST("/orders/:id/check", h.CheckOrder, guard(rbac.BillingWrite)...)
+	g.GET("/alerts", h.AdminAlerts, guard(rbac.BillingRead)...)
+	g.POST("/alerts/:id/resolve", h.ResolveAlert, guard(rbac.BillingWrite)...)
 	g.POST("/orders/:id/mark-paid", h.MarkPaid, guard(rbac.BillingWrite)...)
 	g.POST("/orders/:id/cancel", h.CancelOrder, guard(rbac.BillingWrite)...)
 	g.GET("/users/:id/billing", h.UserBilling, guard(rbac.UsersRead)...)
@@ -205,6 +220,10 @@ func (h *BillingHandler) CreateOrder(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "priceId is required")
 	}
 	o, created, err := h.bill.CreateOrder(c.Request().Context(), uid, strings.TrimSpace(req.PriceID))
+	if errors.Is(err, service.ErrLinkPending) && o != nil {
+		// Another request is making this order's payOS link: the order page polls for it.
+		return c.JSON(http.StatusAccepted, createdOrderJSON{Order: toOrderJSON(*o, h.ent.Now(), nil), Created: created, Pending: true})
+	}
 	if err != nil {
 		return billingError(c, err, "create order")
 	}

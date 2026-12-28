@@ -640,6 +640,10 @@ func (s *BillingService) createOrder(ctx context.Context, userID uuid.UUID, pric
 				AmountVnd: price.PriceVnd, ExpiresAt: repository.TS(now.Add(s.pay.LinkTTL)), CreatedAt: repository.TS(now),
 				Provider: ProviderPayOS, ProviderOrderCode: pgtype.Int8{Int64: pcode, Valid: true},
 			})
+			if err == nil {
+				err = tx.InsertOrderProviderCode(ctx, sqlcgen.InsertOrderProviderCodeParams{
+					ProviderOrderCode: pcode, OrderID: o.ID, Provider: ProviderPayOS, Now: repository.TS(now)})
+			}
 		} else {
 			o, err = tx.CreateOrder(ctx, sqlcgen.CreateOrderParams{
 				Code: code, UserID: userID, PriceID: price.ID, PlanCode: price.PlanCode, Months: price.Months,
@@ -666,9 +670,13 @@ func (s *BillingService) createOrder(ctx context.Context, userID uuid.UUID, pric
 		_ = s.ent.Event(ctx, &uid, EventOrderCreated, map[string]any{"priceId": price.ID, "amountVnd": price.PriceVnd, "provider": mode})
 	}
 	// payOS: the link is made after the commit (no network call while the user row is
-	// locked). A reused order whose link failed before gets a new try.
+	// locked). A reused order whose link failed before gets a new try. ErrLinkPending (another
+	// request is making the link) is returned WITH the order: the caller answers 202.
 	if out.Provider == ProviderPayOS && !out.CheckoutUrl.Valid {
 		linked, err := s.ensureLink(ctx, out)
+		if errors.Is(err, ErrLinkPending) {
+			return &linked, created, err
+		}
 		if err != nil {
 			return nil, created, err
 		}
@@ -781,6 +789,7 @@ type orderPayment struct {
 	via            string // mark_paid, poll, reconcile, webhook, check_now
 	providerStatus string
 	requestedBy    *uuid.UUID // check now: the owner who asked
+	code           int64      // payOS orderCode the money came on (current or replaced)
 }
 
 // payOrder marks a locked pending/mismatch order paid and appends its plan months, with the
@@ -817,6 +826,9 @@ func (s *BillingService) payOrder(ctx context.Context, tx *repository.Billing, o
 	}
 	if o.ProviderOrderCode.Valid {
 		detail["providerOrderCode"] = o.ProviderOrderCode.Int64
+	}
+	if p.code > 0 && p.code != o.ProviderOrderCode.Int64 {
+		detail["paidOnReplacedCode"] = p.code
 	}
 	if p.requestedBy != nil {
 		detail["requestedBy"] = p.requestedBy.String()

@@ -34,8 +34,14 @@ func newPayEnv(t *testing.T, poll time.Duration) *payEnv {
 	pe := &payEnv{billingEnv: env, fake: fake}
 	// Runs before newBillingEnv's clean-up (LIFO): webhook calls of this test's orders.
 	t.Cleanup(func() {
-		_, _ = env.pool.Exec(context.Background(), `DELETE FROM payment_webhook_events WHERE provider_order_code IN
-			(SELECT provider_order_code FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1))`, "%@"+env.tag)
+		bg := context.Background()
+		_, _ = env.pool.Exec(bg, `DELETE FROM payment_webhook_events WHERE provider_order_code IN
+			(SELECT c.provider_order_code FROM order_provider_codes c JOIN payment_orders o ON o.id = c.order_id
+			 WHERE o.user_id IN (SELECT id FROM users WHERE email LIKE $1))`, "%@"+env.tag)
+		// Owner alerts of this test's orders (and unknown-order alerts with a test reference).
+		_, _ = env.pool.Exec(bg, `DELETE FROM admin_alerts WHERE order_id IN
+			(SELECT id FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1))
+			OR reference LIKE 'FT-TEST-%'`, "%@"+env.tag)
 	})
 	return pe
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,14 +23,21 @@ const WebhookMaxBody = 64 << 10
 // retries).
 const WebhooksPerMinute = 120
 
-// pollAfter is when the order page should ask again: soon while the order is open, never once
-// it is closed.
-func pollAfter(o orderJSON) int {
-	if o.Status == "pending" && !o.Expired {
+// pollAfter is when the order page should ask again: soon while the order is open, and for a
+// few minutes past the link's expiry (a transfer made at the last second still shows up);
+// never once it is closed.
+func pollAfter(o orderJSON, now time.Time) int {
+	if o.Status != "pending" {
+		return 0
+	}
+	if !o.Expired || (o.Provider == service.ProviderPayOS && now.Before(o.ExpiresAt.Add(ExpiryGrace))) {
 		return 3000
 	}
 	return 0
 }
+
+// ExpiryGrace: how long the order page keeps checking a payOS order after its link expired.
+const ExpiryGrace = 5 * time.Minute
 
 // MyOrder: GET /api/billing/orders/:id: the learner's own order (another learner's id: 404).
 // While a payOS order is pending, the API asks payOS (at most every PAYOS_POLL_SECONDS per
@@ -54,7 +62,61 @@ func (h *BillingHandler) MyOrder(c echo.Context) error {
 		until = &u
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusOK, learnerOrderJSON{Order: o, PremiumUntil: until, PollAfterMs: pollAfter(o)})
+	return c.JSON(http.StatusOK, learnerOrderJSON{Order: o, PremiumUntil: until, PollAfterMs: pollAfter(o, h.ent.Now()), LinkPending: lo.LinkPending})
+}
+
+// Unsubscribe: POST /api/reminders/unsubscribe {u, t}: the signed link of a reminder e-mail
+// turns those e-mails off (idempotent). 400 for a bad link; 404 when reminders are not wired.
+func (h *BillingHandler) Unsubscribe(c echo.Context) error {
+	if h.reminders == nil {
+		return echo.NewHTTPError(http.StatusNotFound, "not found")
+	}
+	var req struct {
+		U string `json:"u"`
+		T string `json:"t"`
+	}
+	if err := c.Bind(&req); err != nil || len(req.T) > 64 {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	uid, err := uuid.Parse(req.U)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid unsubscribe link")
+	}
+	if err := h.reminders.Unsubscribe(c.Request().Context(), uid, req.T); err != nil {
+		if errors.Is(err, service.ErrBadUnsubscribe) {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid unsubscribe link")
+		}
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to unsubscribe").SetInternal(err)
+	}
+	return c.JSON(http.StatusOK, map[string]bool{"unsubscribed": true})
+}
+
+// AdminAlerts: GET /api/admin/alerts: open owner alerts (money to look at).
+func (h *BillingHandler) AdminAlerts(c echo.Context) error {
+	rows, err := h.bill.OpenAlerts(c.Request().Context())
+	if err != nil {
+		return billingError(c, err, "load alerts")
+	}
+	return c.JSON(http.StatusOK, toAlertsJSON(rows))
+}
+
+// ResolveAlert: POST /api/admin/alerts/:id/resolve (owner, audited).
+func (h *BillingHandler) ResolveAlert(c echo.Context) error {
+	a, err := actor(c)
+	if err != nil {
+		return err
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+	}
+	if err := h.bill.ResolveAlert(c.Request().Context(), a, id); err != nil {
+		if errors.Is(err, service.ErrAlertNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "alert not found")
+		}
+		return billingError(c, err, "resolve the alert")
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // PayOSWebhook: POST /api/billing/payos/webhook (public; payOS signs the body with the

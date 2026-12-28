@@ -18,7 +18,50 @@ ALTER TABLE payment_orders
   ADD COLUMN provider_checks     INT NOT NULL DEFAULT 0 CHECK (provider_checks >= 0),
   ADD COLUMN provider_error      TEXT NULL CHECK (char_length(provider_error) <= 300), -- last failed call (no secrets)
   ADD COLUMN closed_at           TIMESTAMPTZ NULL,  -- expired / canceled time (payOS orders)
+  -- Link creation is claimed per order (one payOS create call at a time): 'creating' while a
+  -- call is in flight, 'ready' once the link is stored, 'failed' after a definite error. A claim
+  -- older than the call timeout is stale and may be taken over with a NEW orderCode.
+  ADD COLUMN link_state          TEXT NULL CHECK (link_state IN ('creating', 'ready', 'failed')),
+  ADD COLUMN link_claimed_at     TIMESTAMPTZ NULL,
   ADD CONSTRAINT payment_orders_payos_code CHECK (provider <> 'payos' OR provider_order_code IS NOT NULL);
+
+-- Every payOS orderCode ever issued for an order (the current one and the ones replaced after
+-- a stale or failed link attempt: payOS may still have made those links). Polling, the
+-- webhook and the reconcile job map ANY of them to the order, so money paid on an old link is
+-- never lost.
+CREATE TABLE order_provider_codes (
+  provider_order_code BIGINT PRIMARY KEY
+    CHECK (provider_order_code > 0 AND provider_order_code <= 9007199254740991),
+  order_id            UUID NOT NULL REFERENCES payment_orders(id) ON DELETE CASCADE,
+  provider            TEXT NOT NULL CHECK (provider IN ('payos')),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  replaced_at         TIMESTAMPTZ NULL,           -- no longer the order's current code
+  checked_at          TIMESTAMPTZ NULL,           -- last status call for a replaced code
+  last_status         TEXT NULL CHECK (char_length(last_status) <= 20)
+);
+CREATE INDEX idx_order_provider_codes_order ON order_provider_codes(order_id);
+CREATE INDEX idx_order_provider_codes_replaced ON order_provider_codes(created_at) WHERE replaced_at IS NOT NULL;
+
+-- Money the owner must look at (amount mismatch, money on a closed / already paid order,
+-- verified money for an unknown orderCode). Shown at the top of Admin → Overview until resolved.
+CREATE TABLE admin_alerts (
+  id                  BIGSERIAL PRIMARY KEY,
+  kind                TEXT NOT NULL CHECK (kind IN ('mismatch', 'late_payment', 'unknown_order')),
+  order_id            UUID NULL REFERENCES payment_orders(id) ON DELETE SET NULL,
+  provider_order_code BIGINT NULL,
+  amount_vnd          BIGINT NULL,
+  reference           TEXT NULL CHECK (char_length(reference) <= 100),
+  detail              JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_at         TIMESTAMPTZ NULL,
+  resolved_by         UUID NULL REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX idx_admin_alerts_open ON admin_alerts(created_at DESC) WHERE resolved_at IS NULL;
+-- One alert per bank transaction and kind (polls and webhook retries report it again).
+CREATE UNIQUE INDEX uq_admin_alerts_ref ON admin_alerts(kind, reference) WHERE reference IS NOT NULL;
+
+-- Renewal reminder e-mails can be turned off (signed unsubscribe link in every mail).
+ALTER TABLE users ADD COLUMN reminders_opt_out_at TIMESTAMPTZ NULL;
 
 -- The reconcile job: pending payOS orders by age.
 CREATE INDEX idx_orders_payos_pending ON payment_orders(created_at)
@@ -44,9 +87,10 @@ CREATE TABLE payment_transactions (
 );
 CREATE INDEX idx_payment_transactions_order ON payment_transactions(order_id);
 
--- Every webhook call as received (body ≤ 64 KB, payer account number masked), whether the
--- signature was right, and what processing did. Rows with a bad signature are kept 30 days
--- (daily clean-up while payOS is on); verified ones are accounting records.
+-- Webhook calls as received: verified calls with the body (payer account number masked); calls
+-- with a bad signature keep only a short trace (first 512 bytes + SHA-256 + size), are capped
+-- per minute, and are deleted after 30 days (daily clean-up while payOS is on). Verified rows
+-- are accounting records.
 CREATE TABLE payment_webhook_events (
   id                  BIGSERIAL PRIMARY KEY,
   provider            TEXT NOT NULL CHECK (provider IN ('payos')),
@@ -66,8 +110,10 @@ CREATE INDEX idx_webhook_events_code ON payment_webhook_events(provider_order_co
 CREATE INDEX idx_webhook_events_bad ON payment_webhook_events(received_at) WHERE NOT signature_ok;
 
 -- Renewal reminder e-mails: one row per (plan block, kind), claimed before sending, so a
--- reminder goes out at most once even with several API replicas. A failed send is retried by
--- the next run (attempts ≤ 3) while its window is open.
+-- reminder goes out at most once per claim even with several API replicas. A failed send is
+-- retried by the next run (attempts ≤ 3) while its window is open; a row stuck in 'sending'
+-- (the process died mid-send) is taken again after 1 hour, so in that rare case a mail can go
+-- out twice rather than never.
 CREATE TABLE renewal_reminders (
   subscription_id UUID NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
   kind            TEXT NOT NULL CHECK (kind IN ('t7', 't3', 't1', 'last_day', 'grace')),
@@ -77,6 +123,7 @@ CREATE TABLE renewal_reminders (
   attempts        INT NOT NULL DEFAULT 1 CHECK (attempts >= 0),
   error           TEXT NULL CHECK (char_length(error) <= 300),
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  claimed_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   sent_at         TIMESTAMPTZ NULL,
   PRIMARY KEY (subscription_id, kind)
 );

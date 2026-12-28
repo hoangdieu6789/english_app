@@ -20,6 +20,13 @@ func TestPaymentProviderFromConfig(t *testing.T) {
 		{"fake on localhost", config.Config{PayOSFake: true, FrontendOrigin: "http://localhost:3000"}, "fake", false},
 		{"fake refused on a public origin", config.Config{PayOSFake: true, FrontendOrigin: "https://speakup.example"}, "", true},
 		{"fake refused on a lookalike host", config.Config{PayOSFake: true, FrontendOrigin: "http://localhost.evil.example"}, "", true},
+		{"fake on 127.0.0.1", config.Config{PayOSFake: true, FrontendOrigin: "http://127.0.0.1:3000"}, "fake", false},
+		{"fake refused with real keys", config.Config{PayOSFake: true, FrontendOrigin: "http://localhost:3000", PayOSClientID: "c", PayOSAPIKey: "k", PayOSChecksumKey: "s"}, "", true},
+		{"fake refused with one real key", config.Config{PayOSFake: true, FrontendOrigin: "http://localhost:3000", PayOSChecksumKey: "s"}, "", true},
+		{"https base URL", config.Config{PayOSClientID: "c", PayOSAPIKey: "k", PayOSChecksumKey: "s", PayOSBaseURL: "https://api-merchant.payos.vn"}, "payos", false},
+		{"http base URL refused", config.Config{PayOSClientID: "c", PayOSAPIKey: "k", PayOSChecksumKey: "s", PayOSBaseURL: "http://api-merchant.payos.vn"}, "", true},
+		{"http loopback base URL", config.Config{PayOSClientID: "c", PayOSAPIKey: "k", PayOSChecksumKey: "s", PayOSBaseURL: "http://127.0.0.1:8099"}, "payos", false},
+		{"garbage base URL refused", config.Config{PayOSClientID: "c", PayOSAPIKey: "k", PayOSChecksumKey: "s", PayOSBaseURL: "ftp://x"}, "", true},
 	}
 	for _, tc := range cases {
 		p, err := paymentProvider(&tc.cfg)

@@ -244,6 +244,8 @@ func toOrderJSON(o sqlcgen.PaymentOrder, now time.Time, qr *service.VietQR) orde
 type createdOrderJSON struct {
 	Order   orderJSON `json:"order"`
 	Created bool      `json:"created"` // false = the open order for this price was reused
+	// Pending (HTTP 202): the payOS link is being made by another request; poll the order.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // adminOrderJSON: GET /api/admin/orders rows (P3: + the provider state).
@@ -319,11 +321,26 @@ type adminOrderDetailJSON struct {
 	Transactions []paymentTxnJSON   `json:"transactions"`
 	Webhooks     []webhookEventJSON `json:"webhooks"`
 	PayOSEnabled bool               `json:"payosEnabled"`
+	// Codes: every payOS orderCode issued for the order (replaced ones after a failed or stale
+	// link attempt stay watched by the reconcile job).
+	Codes []orderCodeJSON `json:"codes"`
+}
+
+type orderCodeJSON struct {
+	Code       int64      `json:"code"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ReplacedAt *time.Time `json:"replacedAt"`
+	CheckedAt  *time.Time `json:"checkedAt"`
+	LastStatus *string    `json:"lastStatus"`
 }
 
 func toAdminOrderDetailJSON(d *service.OrderDetail, now time.Time, payosOn bool) adminOrderDetailJSON {
 	out := adminOrderDetailJSON{Order: toAdminOrderJSON(d.Order, d.Email, now), Transactions: make([]paymentTxnJSON, 0, len(d.Transactions)),
-		Webhooks: make([]webhookEventJSON, 0, len(d.Webhooks)), PayOSEnabled: payosOn}
+		Webhooks: make([]webhookEventJSON, 0, len(d.Webhooks)), PayOSEnabled: payosOn, Codes: make([]orderCodeJSON, 0, len(d.Codes))}
+	for _, c := range d.Codes {
+		out.Codes = append(out.Codes, orderCodeJSON{Code: c.ProviderOrderCode, CreatedAt: c.CreatedAt.Time.UTC(), ReplacedAt: repository.TimePtr(c.ReplacedAt),
+			CheckedAt: repository.TimePtr(c.CheckedAt), LastStatus: textPtr(c.LastStatus.String, c.LastStatus.Valid)})
+	}
 	for _, t := range d.Transactions {
 		out.Transactions = append(out.Transactions, paymentTxnJSON{Reference: t.Reference, AmountVND: t.AmountVnd,
 			TransactionAt: textPtr(t.TransactionAt.String, t.TransactionAt.Valid), CounterAccountName: textPtr(t.CounterAccountName.String, t.CounterAccountName.Valid),
@@ -357,6 +374,40 @@ type learnerOrderJSON struct {
 	Order        orderJSON  `json:"order"`
 	PremiumUntil *time.Time `json:"premiumUntil"`
 	PollAfterMs  int        `json:"pollAfterMs"` // when to ask again (0 = done)
+	LinkPending  bool       `json:"linkPending"` // payOS link still being made
+}
+
+// alertJSON: an open owner alert (GET /api/admin/alerts).
+type alertJSON struct {
+	ID                int64           `json:"id"`
+	Kind              string          `json:"kind"`
+	OrderID           *uuid.UUID      `json:"orderId"`
+	OrderCode         *string         `json:"orderCode"`
+	Email             *string         `json:"email"`
+	ProviderOrderCode *int64          `json:"providerOrderCode"`
+	AmountVND         *int64          `json:"amountVnd"`
+	Reference         *string         `json:"reference"`
+	Detail            json.RawMessage `json:"detail"`
+	CreatedAt         time.Time       `json:"createdAt"`
+}
+
+type alertsJSON struct {
+	Items []alertJSON `json:"items"`
+}
+
+func toAlertsJSON(rows []service.AdminAlert) alertsJSON {
+	out := alertsJSON{Items: make([]alertJSON, 0, len(rows))}
+	for _, r := range rows {
+		detail := json.RawMessage(r.Detail)
+		if len(detail) == 0 {
+			detail = json.RawMessage(`{}`)
+		}
+		out.Items = append(out.Items, alertJSON{ID: r.ID, Kind: r.Kind, OrderID: repository.UUIDPtr(r.OrderID),
+			OrderCode: textPtr(r.OrderCode.String, r.OrderCode.Valid), Email: textPtr(r.Email.String, r.Email.Valid),
+			ProviderOrderCode: repository.Int8Ptr(r.ProviderOrderCode), AmountVND: repository.Int8Ptr(r.AmountVnd),
+			Reference: textPtr(r.Reference.String, r.Reference.Valid), Detail: detail, CreatedAt: r.CreatedAt.Time.UTC()})
+	}
+	return out
 }
 
 // markPaidJSON: POST /api/admin/orders/:id/mark-paid.

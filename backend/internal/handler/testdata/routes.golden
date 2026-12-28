@@ -4,6 +4,7 @@ DELETE /api/review/words/:id auth=true meter=- authRateLimit=false bodyLimit32M=
 DELETE /api/teacher/classes/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
 DELETE /api/teacher/classes/:id/code auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
 DELETE /api/teacher/classes/:id/members/:userId auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+GET /api/admin/alerts auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.read
 GET /api/admin/audit auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.audit.read
 GET /api/admin/classes auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.classes.read
 GET /api/admin/invites auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.invites.write
@@ -46,6 +47,7 @@ GET /api/tts auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /readyz auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /uploads/* auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 PATCH /api/teacher/classes/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+POST /api/admin/alerts/:id/resolve auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
 POST /api/admin/invites auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.invites.write
 POST /api/admin/orders/:id/cancel auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
 POST /api/admin/orders/:id/check auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
@@ -85,6 +87,7 @@ POST /api/notebook/sentences/:id/speak auth=true meter=speech_scoring authRateLi
 POST /api/pronunciation/attempts auth=true meter=speech_scoring+mock authRateLimit=false bodyLimit32M=false perm=-
 POST /api/pronunciation/attempts/:id/improve auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
 POST /api/pronunciation/word auth=true meter=speech_scoring authRateLimit=false bodyLimit32M=false perm=-
+POST /api/reminders/unsubscribe auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
 POST /api/review/vocab auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
 POST /api/review/words/:id/attempt auth=true meter=speech_scoring authRateLimit=false bodyLimit32M=false perm=-
 POST /api/review/words/:id/grade auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-

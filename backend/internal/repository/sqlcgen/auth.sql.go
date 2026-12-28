@@ -78,7 +78,7 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, password_hash, terms_accepted_at, terms_version)
 VALUES ($1, $2, now(), $3)
-RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version
+RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version, reminders_opt_out_at
 `
 
 type CreateUserParams struct {
@@ -110,6 +110,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.SignupSource,
 		&i.TermsAcceptedAt,
 		&i.TermsVersion,
+		&i.RemindersOptOutAt,
 	)
 	return i, err
 }
@@ -170,7 +171,7 @@ func (q *Queries) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version FROM users
+SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version, reminders_opt_out_at FROM users
 WHERE lower(email) = lower($1)
 `
 
@@ -197,12 +198,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, lower string) (User, error
 		&i.SignupSource,
 		&i.TermsAcceptedAt,
 		&i.TermsVersion,
+		&i.RemindersOptOutAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version FROM users
+SELECT id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version, reminders_opt_out_at FROM users
 WHERE id = $1
 `
 
@@ -228,6 +230,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.SignupSource,
 		&i.TermsAcceptedAt,
 		&i.TermsVersion,
+		&i.RemindersOptOutAt,
 	)
 	return i, err
 }

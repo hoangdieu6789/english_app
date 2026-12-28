@@ -11,6 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AdminAlert struct {
+	ID                int64              `json:"id"`
+	Kind              string             `json:"kind"`
+	OrderID           pgtype.UUID        `json:"order_id"`
+	ProviderOrderCode pgtype.Int8        `json:"provider_order_code"`
+	AmountVnd         pgtype.Int8        `json:"amount_vnd"`
+	Reference         pgtype.Text        `json:"reference"`
+	Detail            []byte             `json:"detail"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ResolvedAt        pgtype.Timestamptz `json:"resolved_at"`
+	ResolvedBy        pgtype.UUID        `json:"resolved_by"`
+}
+
 type AppEvent struct {
 	ID        int64              `json:"id"`
 	UserID    pgtype.UUID        `json:"user_id"`
@@ -190,6 +203,16 @@ type NotebookSentence struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type OrderProviderCode struct {
+	ProviderOrderCode int64              `json:"provider_order_code"`
+	OrderID           uuid.UUID          `json:"order_id"`
+	Provider          string             `json:"provider"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ReplacedAt        pgtype.Timestamptz `json:"replaced_at"`
+	CheckedAt         pgtype.Timestamptz `json:"checked_at"`
+	LastStatus        pgtype.Text        `json:"last_status"`
+}
+
 type PasswordResetToken struct {
 	ID        uuid.UUID          `json:"id"`
 	UserID    uuid.UUID          `json:"user_id"`
@@ -224,6 +247,8 @@ type PaymentOrder struct {
 	ProviderChecks    int32              `json:"provider_checks"`
 	ProviderError     pgtype.Text        `json:"provider_error"`
 	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
+	LinkState         pgtype.Text        `json:"link_state"`
+	LinkClaimedAt     pgtype.Timestamptz `json:"link_claimed_at"`
 }
 
 type PaymentTransaction struct {
@@ -344,6 +369,7 @@ type RenewalReminder struct {
 	Attempts       int32              `json:"attempts"`
 	Error          pgtype.Text        `json:"error"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ClaimedAt      pgtype.Timestamptz `json:"claimed_at"`
 	SentAt         pgtype.Timestamptz `json:"sent_at"`
 }
 
@@ -415,24 +441,25 @@ type UsageEvent struct {
 }
 
 type User struct {
-	ID              uuid.UUID          `json:"id"`
-	Email           string             `json:"email"`
-	PasswordHash    string             `json:"password_hash"`
-	Level           pgtype.Text        `json:"level"`
-	TargetGoal      pgtype.Text        `json:"target_goal"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	SelfBand        pgtype.Float4      `json:"self_band"`
-	TargetBand      pgtype.Float4      `json:"target_band"`
-	Lang            string             `json:"lang"`
-	VocabLevel      pgtype.Int2        `json:"vocab_level"`
-	DailyGoal       int32              `json:"daily_goal"`
-	SampleVoice     pgtype.Text        `json:"sample_voice"`
-	Role            string             `json:"role"`
-	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
-	LastSeenAt      pgtype.Timestamptz `json:"last_seen_at"`
-	SignupSource    pgtype.Text        `json:"signup_source"`
-	TermsAcceptedAt pgtype.Timestamptz `json:"terms_accepted_at"`
-	TermsVersion    pgtype.Text        `json:"terms_version"`
+	ID                uuid.UUID          `json:"id"`
+	Email             string             `json:"email"`
+	PasswordHash      string             `json:"password_hash"`
+	Level             pgtype.Text        `json:"level"`
+	TargetGoal        pgtype.Text        `json:"target_goal"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	SelfBand          pgtype.Float4      `json:"self_band"`
+	TargetBand        pgtype.Float4      `json:"target_band"`
+	Lang              string             `json:"lang"`
+	VocabLevel        pgtype.Int2        `json:"vocab_level"`
+	DailyGoal         int32              `json:"daily_goal"`
+	SampleVoice       pgtype.Text        `json:"sample_voice"`
+	Role              string             `json:"role"`
+	DisabledAt        pgtype.Timestamptz `json:"disabled_at"`
+	LastSeenAt        pgtype.Timestamptz `json:"last_seen_at"`
+	SignupSource      pgtype.Text        `json:"signup_source"`
+	TermsAcceptedAt   pgtype.Timestamptz `json:"terms_accepted_at"`
+	TermsVersion      pgtype.Text        `json:"terms_version"`
+	RemindersOptOutAt pgtype.Timestamptz `json:"reminders_opt_out_at"`
 }
 
 type VocabTranslation struct {

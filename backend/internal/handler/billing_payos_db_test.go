@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +25,8 @@ import (
 )
 
 const apiHookKey = "api-hook-key"
+
+const apiUnsubSecret = "api-unsubscribe-secret-api-unsubscribe-secret"
 
 func newPayOSAPIEnv(t *testing.T, payos bool) (*adminEnv, *service.FakeProvider) {
 	t.Helper()
@@ -40,7 +44,9 @@ func newPayOSAPIEnv(t *testing.T, payos bool) (*adminEnv, *service.FakeProvider)
 	jwtAuth.SetAccessLookup(repository.NewAccessRepository(pool))
 	jwtAuth.SetMetering(ent)
 	h := handlersForTable()
-	h.Billing = NewBillingHandler(ent, bill)
+	rs := service.NewReminderService(db, nil, false, "https://app.example")
+	rs.UseOptOut([]byte(apiUnsubSecret), "")
+	h.Billing = NewBillingHandler(ent, bill).WithReminders(rs)
 	e := echo.New()
 	e.HTTPErrorHandler = middleware.ErrorHandler(e, nil)
 	RegisterRoutes(e, jwtAuth, nil, h)
@@ -50,6 +56,7 @@ func newPayOSAPIEnv(t *testing.T, payos bool) (*adminEnv, *service.FakeProvider)
 		like := "%@" + env.tag
 		_, _ = pool.Exec(bg, `DELETE FROM payment_webhook_events WHERE provider_order_code IN
 			(SELECT provider_order_code FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1))`, like)
+		_, _ = pool.Exec(bg, `DELETE FROM admin_alerts WHERE order_id IN (SELECT id FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1))`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM subscriptions WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM app_events WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
@@ -117,7 +124,7 @@ func TestDBPayOSOrderAPI(t *testing.T) {
 	env.expect(r, http.StatusOK, "poll")
 	var raw map[string]json.RawMessage
 	_ = json.Unmarshal([]byte(r.body), &raw)
-	if got := jsonKeys(t, []byte(r.body)); got != "order,pollAfterMs,premiumUntil" {
+	if got := jsonKeys(t, []byte(r.body)); got != "linkPending,order,pollAfterMs,premiumUntil" {
 		t.Fatalf("poll keys = %s", got)
 	}
 	if got := jsonKeys(t, raw["order"]); got != "amountVnd,code,createdAt,expired,expiresAt,id,months,paidAt,paymentRef,payos,plan,priceId,provider,status" {
@@ -232,5 +239,101 @@ func TestDBPayOSAdminOrderAPI(t *testing.T) {
 	r = env.do(http.MethodPost, "/api/admin/orders/"+manual.String()+"/check", owner, `{}`)
 	if r.code != http.StatusConflict {
 		t.Fatalf("manual check: %d %s", r.code, r.body)
+	}
+}
+
+// Two parallel "choose this price" calls while payOS is slow: one 201 with the link, one 202
+// {pending:true} (the page polls); a single payOS create call.
+func TestDBPayOSCreatePendingAPI(t *testing.T) {
+	env, fake := newPayOSAPIEnv(t, true)
+	uid, tok := env.user("twice", "learner")
+	env.acceptTerms(uid)
+	fake.SetCreateDelay(300 * time.Millisecond)
+	var wg sync.WaitGroup
+	got := make([]apiResp, 2)
+	for i := range got {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			got[i] = env.do(http.MethodPost, "/api/billing/orders", tok, `{"priceId":"premium_1m"}`)
+		}(i)
+	}
+	wg.Wait()
+	codes := []int{got[0].code, got[1].code}
+	sort.Ints(codes)
+	if codes[0] != http.StatusCreated || codes[1] != http.StatusAccepted || fake.Creates.Load() != 1 {
+		t.Fatalf("codes %v creates %d: %s | %s", codes, fake.Creates.Load(), got[0].body, got[1].body)
+	}
+	for _, r := range got {
+		if r.code == http.StatusAccepted && (!strings.Contains(r.body, `"pending":true`) || strings.Contains(r.body, `"payos":{`)) {
+			t.Fatalf("202 body = %s", r.body)
+		}
+	}
+}
+
+func TestDBPayOSAlertsAPI(t *testing.T) {
+	env, _ := newPayOSAPIEnv(t, true)
+	_, owner := env.user("owner", "owner")
+	_, admin := env.user("admin", "admin")
+	uid, tok := env.user("learner", "learner")
+	env.acceptTerms(uid)
+	env.expect(env.do(http.MethodPost, "/api/billing/orders", tok, `{"priceId":"premium_1m"}`), http.StatusCreated, "order")
+	var code int64
+	_ = env.pool.QueryRow(context.Background(), `SELECT provider_order_code FROM payment_orders WHERE user_id = $1`, uid).Scan(&code)
+	if r := env.hook(service.WebhookBody(apiHookKey, code, 1000, "FT-ALERT-API", true)); !strings.Contains(r.body, `"outcome":"mismatch"`) {
+		t.Fatalf("mismatch hook: %d %s", r.code, r.body)
+	}
+	env.expect(env.do(http.MethodGet, "/api/admin/alerts", tok, ""), http.StatusForbidden, "learner")
+	r := env.do(http.MethodGet, "/api/admin/alerts", admin, "")
+	env.expect(r, http.StatusOK, "alerts")
+	var list struct {
+		Items []struct {
+			ID        int64   `json:"id"`
+			Kind      string  `json:"kind"`
+			OrderCode *string `json:"orderCode"`
+			Email     *string `json:"email"`
+			AmountVND *int64  `json:"amountVnd"`
+			Reference *string `json:"reference"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal([]byte(r.body), &list)
+	var id int64
+	for _, a := range list.Items {
+		if a.Reference != nil && *a.Reference == "FT-ALERT-API" && a.Kind == "mismatch" && a.OrderCode != nil && a.Email != nil && *a.AmountVND == 1000 {
+			id = a.ID
+		}
+	}
+	if id == 0 {
+		t.Fatalf("alerts = %s", r.body)
+	}
+	path := "/api/admin/alerts/" + strconv.FormatInt(id, 10) + "/resolve"
+	env.expect(env.do(http.MethodPost, path, admin, `{}`), http.StatusForbidden, "admin resolve")
+	env.expect(env.do(http.MethodPost, path, owner, `{}`), http.StatusNoContent, "owner resolve")
+	env.expect(env.do(http.MethodPost, path, owner, `{}`), http.StatusNotFound, "resolve twice")
+	env.expect(env.do(http.MethodPost, "/api/admin/alerts/x/resolve", owner, `{}`), http.StatusBadRequest, "bad id")
+	if env.audits("alert.resolve", strconv.FormatInt(id, 10), nil) != 1 {
+		t.Fatal("resolve not audited")
+	}
+	if r := env.do(http.MethodGet, "/api/admin/alerts", admin, ""); strings.Contains(r.body, "FT-ALERT-API") {
+		t.Fatalf("resolved alert still open: %s", r.body)
+	}
+}
+
+func TestDBRemindersUnsubscribeAPI(t *testing.T) {
+	env, _ := newPayOSAPIEnv(t, false)
+	uid, _ := env.user("unsub", "learner")
+	rs := service.NewReminderService(nil, nil, false, "https://app.example")
+	rs.UseOptOut([]byte(apiUnsubSecret), "")
+	tok := rs.UnsubscribeToken(uid)
+	env.expect(env.do(http.MethodPost, "/api/reminders/unsubscribe", "", `{"u":"`+uid.String()+`","t":"wrong"}`), http.StatusBadRequest, "bad token")
+	env.expect(env.do(http.MethodPost, "/api/reminders/unsubscribe", "", `{"u":"nope","t":"`+tok+`"}`), http.StatusBadRequest, "bad uuid")
+	for i := 0; i < 2; i++ {
+		r := env.do(http.MethodPost, "/api/reminders/unsubscribe", "", `{"u":"`+uid.String()+`","t":"`+tok+`"}`)
+		env.expect(r, http.StatusOK, "unsubscribe")
+	}
+	var opted bool
+	_ = env.pool.QueryRow(context.Background(), `SELECT reminders_opt_out_at IS NOT NULL FROM users WHERE id = $1`, uid).Scan(&opted)
+	if !opted {
+		t.Fatal("not opted out")
 	}
 }

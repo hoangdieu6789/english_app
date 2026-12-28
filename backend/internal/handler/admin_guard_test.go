@@ -63,11 +63,13 @@ func TestAdminRoutesRealGuard(t *testing.T) {
 		}
 		n++
 		path := strings.ReplaceAll(r.Path, ":id", uuid.NewString())
-		// Owner-only: roles (P1); plans & limits, mark paid, cancel order (P2); check now (P3).
+		// Owner-only: roles (P1); plans & limits, mark paid, cancel order (P2); check now and
+		// resolve an owner alert (P3).
 		ownerOnly := (r.Method == http.MethodPut && strings.HasSuffix(r.Path, "/role")) ||
 			(r.Method == http.MethodPut && r.Path == "/api/admin/plans") ||
 			strings.HasSuffix(r.Path, "/mark-paid") || strings.HasPrefix(r.Path, "/api/admin/orders/:id/cancel") ||
-			strings.HasSuffix(r.Path, "/revoke") || r.Path == "/api/admin/orders/:id/check"
+			strings.HasSuffix(r.Path, "/revoke") || r.Path == "/api/admin/orders/:id/check" ||
+			r.Path == "/api/admin/alerts/:id/resolve"
 		for caller, id := range ids {
 			want := "forbidden"
 			switch caller {
@@ -109,8 +111,8 @@ func TestAdminRoutesRealGuard(t *testing.T) {
 			t.Errorf("%s %s without a token: %d", r.Method, r.Path, rec.Code)
 		}
 	}
-	if n != 25 { // 11 (P1) + 11 (P2 billing) + 2 (P3 order detail, check now) + 1 (P4 classes)
-		t.Fatalf("%d admin routes, want 25", n)
+	if n != 27 { // 11 (P1) + 11 (P2 billing) + 4 (P3 order detail, check now, alerts, resolve) + 1 (P4 classes)
+		t.Fatalf("%d admin routes, want 27", n)
 	}
 }
 

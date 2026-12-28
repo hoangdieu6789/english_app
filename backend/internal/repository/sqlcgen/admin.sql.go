@@ -409,7 +409,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 const createUserWithRole = `-- name: CreateUserWithRole :one
 INSERT INTO users (email, password_hash, role, signup_source, terms_accepted_at, terms_version)
 VALUES ($1, $2, $3, $4, now(), $5)
-RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version
+RETURNING id, email, password_hash, level, target_goal, created_at, self_band, target_band, lang, vocab_level, daily_goal, sample_voice, role, disabled_at, last_seen_at, signup_source, terms_accepted_at, terms_version, reminders_opt_out_at
 `
 
 type CreateUserWithRoleParams struct {
@@ -449,6 +449,7 @@ func (q *Queries) CreateUserWithRole(ctx context.Context, arg CreateUserWithRole
 		&i.SignupSource,
 		&i.TermsAcceptedAt,
 		&i.TermsVersion,
+		&i.RemindersOptOutAt,
 	)
 	return i, err
 }

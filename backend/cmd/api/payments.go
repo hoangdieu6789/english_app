@@ -2,7 +2,8 @@ package main
 
 import (
 	"errors"
-	"strings"
+	"net"
+	"net/url"
 	"time"
 
 	"englishapp/backend/internal/service"
@@ -17,8 +18,11 @@ func paymentProvider(cfg *config.Config) (service.PaymentProvider, error) {
 	p := service.PayOSConfig{ClientID: cfg.PayOSClientID, APIKey: cfg.PayOSAPIKey, ChecksumKey: cfg.PayOSChecksumKey, BaseURL: cfg.PayOSBaseURL}
 	switch {
 	case cfg.PayOSFake:
-		if !localOrigin(cfg.FrontendOrigin) {
-			return nil, errors.New("PAYOS_FAKE=1 is only allowed with a localhost FRONTEND_ORIGIN")
+		if p.Enabled() || p.Partial() {
+			return nil, errors.New("PAYOS_FAKE=1 is refused while real PAYOS_* keys are set")
+		}
+		if !loopbackURL(cfg.FrontendOrigin) {
+			return nil, errors.New("PAYOS_FAKE=1 is only allowed with a loopback FRONTEND_ORIGIN (http://localhost, 127.0.0.1, [::1])")
 		}
 		f := service.NewFakeProvider("fake-checksum-key")
 		// Its checkout links (pay.payos.vn/web/fake…) do not open a real page; use the QR or
@@ -26,6 +30,12 @@ func paymentProvider(cfg *config.Config) (service.PaymentProvider, error) {
 		f.AutoPayAfter = 20 * time.Second
 		return f, nil
 	case p.Enabled():
+		if p.BaseURL != "" {
+			u, err := url.Parse(p.BaseURL)
+			if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && loopbackURL(p.BaseURL))) {
+				return nil, errors.New("PAYOS_BASE_URL must be an https URL (http only for a loopback test server)")
+			}
+		}
 		return service.NewPayOS(p), nil
 	case p.Partial():
 		return nil, errors.New("set all of PAYOS_CLIENT_ID, PAYOS_API_KEY and PAYOS_CHECKSUM_KEY (or none)")
@@ -33,9 +43,19 @@ func paymentProvider(cfg *config.Config) (service.PaymentProvider, error) {
 	return nil, nil
 }
 
-func localOrigin(o string) bool {
-	return strings.HasPrefix(o, "http://localhost:") || o == "http://localhost" ||
-		strings.HasPrefix(o, "http://127.0.0.1:") || o == "http://127.0.0.1"
+// loopbackURL: an http(s) URL whose host is localhost or a loopback IP (parsed, so
+// "localhost.evil.example" does not count).
+func loopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+		return false
+	}
+	h := u.Hostname()
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // paymentOptions are the payOS flow settings from the config.

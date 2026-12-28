@@ -310,9 +310,13 @@ func (p *PayOS) call(ctx context.Context, method, path string, body any) (json.R
 	if len(env.Data) == 0 || string(env.Data) == "null" {
 		return nil, fmt.Errorf("%w: %s %s: empty data", ErrProviderUnavailable, method, path)
 	}
-	// payOS signs the data of its answers with the checksum key; an answer whose signature
-	// does not match is not trusted (the order stays pending and shows the error to admins).
-	if env.Signature != "" && !PayOSVerify(p.cfg.ChecksumKey, env.Data, env.Signature) {
+	// payOS signs the data of its answers with the checksum key (the official SDKs verify every
+	// answer). A missing or wrong signature is not trusted: the order stays pending and the
+	// error shows to admins.
+	if env.Signature == "" {
+		return nil, fmt.Errorf("%w: %s %s: answer is not signed", ErrProviderUnavailable, method, path)
+	}
+	if !PayOSVerify(p.cfg.ChecksumKey, env.Data, env.Signature) {
 		return nil, fmt.Errorf("%w: %s %s: answer signature does not match", ErrProviderUnavailable, method, path)
 	}
 	return env.Data, nil
@@ -341,7 +345,7 @@ func clipUTF8(s string, n int) string {
 
 // CreateLink: POST /v2/payment-requests.
 func (p *PayOS) CreateLink(ctx context.Context, r LinkRequest) (*PaymentLink, error) {
-	if r.OrderCode <= 0 || r.Amount <= 0 || r.Description == "" || len(r.Description) > 25 || r.ReturnURL == "" || r.CancelURL == "" {
+	if r.OrderCode <= 0 || r.Amount <= 0 || r.Description == "" || len(r.Description) > PayOSDescriptionMax || r.ReturnURL == "" || r.CancelURL == "" {
 		return nil, fmt.Errorf("%w: invalid link request", ErrProviderRejected)
 	}
 	body := map[string]any{
@@ -424,7 +428,14 @@ func (p *PayOS) GetStatus(ctx context.Context, orderCode int64) (*ProviderStatus
 	if err != nil {
 		return nil, err
 	}
-	return parsePayOSLink(data)
+	st, err := parsePayOSLink(data)
+	if err != nil {
+		return nil, err
+	}
+	if st.OrderCode != orderCode {
+		return nil, fmt.Errorf("%w: status answer is for orderCode %d, asked %d", ErrProviderUnavailable, st.OrderCode, orderCode)
+	}
+	return st, nil
 }
 
 func parsePayOSLink(data json.RawMessage) (*ProviderStatus, error) {

@@ -24,6 +24,10 @@ type FakeProvider struct {
 	links map[int64]*fakeLink
 	down  atomic.Bool
 	delay atomic.Int64 // ns per GetStatus (tests: widen races)
+	// createDelay: ns per CreateLink (tests: a slow payOS while other requests arrive).
+	createDelay atomic.Int64
+	// OnCreate (tests) runs inside CreateLink after the delay, before the link is stored.
+	OnCreate func(orderCode int64)
 
 	Creates, Gets, Cancels atomic.Int32
 }
@@ -50,13 +54,33 @@ func (f *FakeProvider) SetDown(down bool) { f.down.Store(down) }
 // SetDelay slows GetStatus (tests).
 func (f *FakeProvider) SetDelay(d time.Duration) { f.delay.Store(int64(d)) }
 
+// SetCreateDelay slows CreateLink (tests).
+func (f *FakeProvider) SetCreateDelay(d time.Duration) { f.createDelay.Store(int64(d)) }
+
+// Codes lists the orderCodes that have a link (tests).
+func (f *FakeProvider) Codes() []int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]int64, 0, len(f.links))
+	for c := range f.links {
+		out = append(out, c)
+	}
+	return out
+}
+
 // CreateLink stores a PENDING link.
 func (f *FakeProvider) CreateLink(_ context.Context, r LinkRequest) (*PaymentLink, error) {
 	f.Creates.Add(1)
+	if d := f.createDelay.Load(); d > 0 {
+		time.Sleep(time.Duration(d))
+	}
+	if h := f.OnCreate; h != nil {
+		h(r.OrderCode)
+	}
 	if f.down.Load() {
 		return nil, fmt.Errorf("%w: fake provider is down", ErrProviderUnavailable)
 	}
-	if r.OrderCode <= 0 || r.Amount <= 0 || r.Description == "" || len(r.Description) > 25 {
+	if r.OrderCode <= 0 || r.Amount <= 0 || r.Description == "" || len(r.Description) > PayOSDescriptionMax {
 		return nil, fmt.Errorf("%w: invalid link request", ErrProviderRejected)
 	}
 	f.mu.Lock()

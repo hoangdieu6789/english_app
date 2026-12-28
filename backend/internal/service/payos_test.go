@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // payOS docs sample (https://payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature):
@@ -104,7 +106,7 @@ func signedEnvelope(t *testing.T, key string, data any) []byte {
 func TestPayOSClient(t *testing.T) {
 	const key = "client-checksum"
 	var gotCreate map[string]any
-	var answerBadSig, answer500, answerReject bool
+	var answerBadSig, answer500, answerReject, answerUnsigned, answerOtherCode bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-client-id") != "cid" || r.Header.Get("x-api-key") != "akey" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -117,6 +119,13 @@ func TestPayOSClient(t *testing.T) {
 			return
 		case answerReject:
 			_, _ = w.Write([]byte(`{"code":"231","desc":"Đơn thanh toán đã tồn tại","data":null,"signature":null}`))
+			return
+		case answerUnsigned:
+			// A well-formed success answer with no signature at all.
+			_, _ = w.Write([]byte(`{"code":"00","desc":"success","data":{"id":"plink1","orderCode":123456789012,"amount":149000,"amountPaid":149000,"status":"PAID","transactions":[]}}`))
+			return
+		case answerOtherCode:
+			_, _ = w.Write(signedEnvelope(t, key, map[string]any{"id": "plinkX", "orderCode": 999999999999, "amount": 149000, "amountPaid": 149000, "status": "PAID", "transactions": []any{}}))
 			return
 		}
 		switch {
@@ -183,15 +192,26 @@ func TestPayOSClient(t *testing.T) {
 	if _, err := p.CreateLink(ctx, req); !errors.Is(err, ErrProviderRejected) {
 		t.Fatalf("code 231: %v", err)
 	}
+	// An unsigned answer is not trusted either (the official SDKs reject it too).
+	answerReject, answerUnsigned = false, true
+	if _, err := p.GetStatus(ctx, 123456789012); !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "not signed") {
+		t.Fatalf("unsigned answer: %v", err)
+	}
+	// A signed answer about another orderCode is refused.
+	answerUnsigned, answerOtherCode = false, true
+	if _, err := p.GetStatus(ctx, 123456789012); !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "999999999999") {
+		t.Fatalf("other orderCode: %v", err)
+	}
+	answerOtherCode = false
 	// Wrong API key: rejected (401), not "unavailable".
 	bad := NewPayOS(PayOSConfig{ClientID: "cid", APIKey: "nope", ChecksumKey: key, BaseURL: srv.URL})
-	answerReject = false
 	if _, err := bad.GetStatus(ctx, 123456789012); !errors.Is(err, ErrProviderRejected) {
 		t.Fatalf("401: %v", err)
 	}
-	// Description longer than payOS allows is refused before any call.
+	// A description over our limit (9: payOS's limit for accounts not linked through payOS;
+	// 25 otherwise) is refused before any call.
 	long := req
-	long.Description = strings.Repeat("x", 26)
+	long.Description = strings.Repeat("x", PayOSDescriptionMax+1)
 	if _, err := p.CreateLink(ctx, long); !errors.Is(err, ErrProviderRejected) {
 		t.Fatalf("long description: %v", err)
 	}
@@ -264,22 +284,51 @@ func TestReminderKind(t *testing.T) {
 
 func TestReminderMail(t *testing.T) {
 	end := time.Date(2027, 4, 10, 5, 30, 0, 0, time.UTC) // 12:30 in Vietnam
+	ft := MailFooter{Email: "lan@example.com", Sender: "SpeakUp <no-reply@speakup.example>", UnsubscribeURL: "https://speakup.example/unsubscribe?u=x&t=y"}
 	for _, kind := range []string{ReminderT7, ReminderT3, ReminderT1, ReminderLastDay, ReminderGrace} {
-		subj, body := ReminderMail("vi", kind, end, end.Add(72*time.Hour), "https://speakup.example")
-		if !strings.HasPrefix(subj, "SpeakUp: ") || !strings.Contains(body, "https://speakup.example/upgrade") || !strings.Contains(body, "12:30 ngày 10/04/2027") {
+		subj, body := ReminderMail("vi", kind, end, end.Add(72*time.Hour), "https://speakup.example", ft)
+		if !strings.HasPrefix(subj, "SpeakUp: ") || !strings.Contains(body, "https://speakup.example/upgrade") || !strings.Contains(body, "12:30 ngày 10/04/2027") ||
+			!strings.Contains(body, ft.UnsubscribeURL) || !strings.Contains(body, "Người gửi: "+ft.Sender) || !strings.Contains(body, ft.Email) {
 			t.Errorf("vi %s: %q\n%s", kind, subj, body)
 		}
-		subj, body = ReminderMail("en", kind, end, end.Add(72*time.Hour), "https://speakup.example")
-		if !strings.Contains(body, "https://speakup.example/upgrade") || !strings.Contains(body, "12:30 on 10 Apr 2027") || strings.ContainsAny(subj, "ạảấ") {
+		subj, body = ReminderMail("en", kind, end, end.Add(72*time.Hour), "https://speakup.example", ft)
+		if !strings.Contains(body, "https://speakup.example/upgrade") || !strings.Contains(body, "12:30 on 10 Apr 2027") || strings.ContainsAny(subj, "ạảấ") ||
+			!strings.Contains(body, "Stop these renewal reminders: "+ft.UnsubscribeURL) || !strings.Contains(body, "Sent by: "+ft.Sender) {
 			t.Errorf("en %s: %q\n%s", kind, subj, body)
 		}
 	}
-	_, body := ReminderMail("vi", ReminderGrace, end, end.Add(72*time.Hour), "https://x")
+	_, body := ReminderMail("vi", ReminderGrace, end, end.Add(72*time.Hour), "https://x", MailFooter{})
 	if !strings.Contains(body, "12:30 ngày 13/04/2027") {
 		t.Errorf("grace end missing: %s", body)
 	}
 	// Another language: English.
-	if s, _ := ReminderMail("ja", ReminderT3, end, end, "https://x"); s != "SpeakUp: Your Premium ends in 3 days" {
+	if s, _ := ReminderMail("ja", ReminderT3, end, end, "https://x", MailFooter{}); s != "SpeakUp: Your Premium ends in 3 days" {
 		t.Errorf("fallback: %q", s)
+	}
+}
+
+func TestUnsubscribeToken(t *testing.T) {
+	r := NewReminderService(nil, nil, false, "https://app.example")
+	uid := uuid.MustParse("6f1c0f9e-1111-4222-8333-944445555666")
+	if r.unsubscribeURL(uid) != "" {
+		t.Fatal("no key: no link")
+	}
+	r.UseOptOut([]byte("a-long-enough-jwt-secret-for-tests-0123456789"), "")
+	tok := r.UnsubscribeToken(uid)
+	if len(tok) != 24 || r.UnsubscribeToken(uid) != tok {
+		t.Fatalf("token %q", tok)
+	}
+	other := NewReminderService(nil, nil, false, "https://app.example")
+	other.UseOptOut([]byte("another-secret-another-secret-another-secret"), "")
+	if other.UnsubscribeToken(uid) == tok {
+		t.Fatal("token does not depend on the secret")
+	}
+	if u := r.unsubscribeURL(uid); u != "https://app.example/unsubscribe?u="+uid.String()+"&t="+tok {
+		t.Fatalf("url %s", u)
+	}
+	for _, bad := range []string{"", tok[:23], tok + "x", other.UnsubscribeToken(uid), r.UnsubscribeToken(uuid.New())} {
+		if err := r.Unsubscribe(context.Background(), uid, bad); !errors.Is(err, ErrBadUnsubscribe) {
+			t.Errorf("%q: %v", bad, err)
+		}
 	}
 }

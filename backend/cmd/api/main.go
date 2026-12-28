@@ -320,6 +320,9 @@ func main() {
 	// Renewal reminder e-mails (T-7, T-3, T-1, last day, last day of grace), hourly; log only
 	// without SMTP.
 	reminders := service.NewReminderService(billingDB, mailer, cfg.SMTPHost != "", cfg.FrontendOrigin)
+	// Unsubscribe links are signed with a key derived from the JWT secret; the footer names
+	// the sender (SMTP_FROM, else "SpeakUp").
+	reminders.UseOptOut([]byte(cfg.JWTAccessSecret), cfg.SMTPFrom)
 	safego.Go(nil, "renewal reminders", func() { reminders.Run(bgCtx, service.ReminderEvery) })
 	// Model answers and improved answers at the learner's target band.
 	coachHandler := handler.NewCoachHandler(service.NewCoachService(graderLLM, repository.NewCoachRepository(pool), pronunciationRepo, vocabService))
@@ -362,7 +365,7 @@ func main() {
 		Listening:    listeningHandler,
 		ClientErrors: handler.NewClientErrorHandler(nil),
 		Admin:        adminHandler,
-		Billing:      handler.NewBillingHandler(entitlements, billingService),
+		Billing:      handler.NewBillingHandler(entitlements, billingService).WithReminders(reminders),
 		// SUB-001 P4: teachers, classes, join codes, summary-only class progress.
 		Classes: handler.NewClassHandler(service.NewClassService(repository.NewClassRepository(pool), repository.NewClassTxRunner(pool), cfg)),
 	})

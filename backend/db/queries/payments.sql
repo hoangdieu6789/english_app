@@ -18,24 +18,47 @@ SELECT email FROM users WHERE id = $1;
 SELECT * FROM payment_orders WHERE id = $1 AND user_id = $2;
 
 -- name: LockOrderByProviderCode :one
-SELECT * FROM payment_orders WHERE provider = sqlc.arg(provider) AND provider_order_code = sqlc.arg(provider_order_code) FOR UPDATE;
+-- Any orderCode ever issued for the order (current or replaced) finds it.
+SELECT o.* FROM payment_orders o
+JOIN order_provider_codes c ON c.order_id = o.id
+WHERE c.provider = sqlc.arg(provider) AND c.provider_order_code = sqlc.arg(provider_order_code)
+FOR UPDATE OF o;
+
+-- name: InsertOrderProviderCode :exec
+INSERT INTO order_provider_codes (provider_order_code, order_id, provider, created_at)
+VALUES (sqlc.arg(provider_order_code), sqlc.arg(order_id), sqlc.arg(provider), sqlc.arg(now)::timestamptz);
+
+-- name: MarkProviderCodeReplaced :exec
+UPDATE order_provider_codes SET replaced_at = sqlc.arg(now)::timestamptz
+WHERE provider_order_code = sqlc.arg(provider_order_code) AND replaced_at IS NULL;
+
+-- name: ClaimLinkCreation :one
+-- One payOS create call per order at a time. Taken when the order has no link and nobody holds
+-- the claim, the last attempt failed, or the claim is older than the call timeout ($stale). A
+-- takeover of an earlier attempt (failed or stale) switches to the NEW orderCode ($new_code):
+-- the old one may exist at payOS. Losers get no row.
+UPDATE payment_orders SET link_state = 'creating', link_claimed_at = sqlc.arg(now)::timestamptz,
+  provider_order_code = CASE WHEN link_claimed_at IS NULL THEN provider_order_code ELSE sqlc.arg(new_code)::bigint END
+WHERE id = sqlc.arg(id) AND status = 'pending' AND provider = 'payos' AND checkout_url IS NULL
+  AND (link_claimed_at IS NULL OR link_state = 'failed' OR link_claimed_at < sqlc.arg(stale)::timestamptz)
+RETURNING *;
 
 -- name: SetOrderLink :one
--- The payment link payOS made for the order.
+-- The payment link payOS made for orderCode. Only stored while that code is still the order's
+-- (a takeover after a stale claim moved on to a new code: the old link stays mapped through
+-- order_provider_codes).
 UPDATE payment_orders SET provider_ref = sqlc.narg(provider_ref), checkout_url = sqlc.narg(checkout_url),
-  qr_code = sqlc.narg(qr_code), pay_to = sqlc.narg(pay_to), provider_status = sqlc.narg(provider_status), provider_error = NULL
-WHERE id = $1
+  qr_code = sqlc.narg(qr_code), pay_to = sqlc.narg(pay_to), provider_status = sqlc.narg(provider_status), provider_error = NULL,
+  link_state = 'ready'
+WHERE id = sqlc.arg(id) AND provider_order_code = sqlc.arg(provider_order_code) AND checkout_url IS NULL
 RETURNING *;
+
+-- name: SetLinkFailed :exec
+UPDATE payment_orders SET link_state = 'failed', provider_error = sqlc.narg(provider_error)
+WHERE id = sqlc.arg(id) AND provider_order_code = sqlc.arg(provider_order_code) AND checkout_url IS NULL;
 
 -- name: SetOrderProviderError :exec
 UPDATE payment_orders SET provider_error = sqlc.narg(provider_error) WHERE id = $1;
-
--- name: RenewProviderOrderCode :one
--- A link that could not be made (provider down, timeout) is retried with a new orderCode: the
--- old one may exist at payOS without us knowing its checkout URL.
-UPDATE payment_orders SET provider_order_code = sqlc.arg(provider_order_code)
-WHERE id = $1 AND status = 'pending' AND checkout_url IS NULL
-RETURNING *;
 
 -- name: ClaimProviderCheck :one
 -- The poll throttle: the caller that moves provider_checked_at asks the provider; everybody
@@ -90,14 +113,62 @@ ORDER BY received_at DESC, id DESC LIMIT 50;
 -- name: DeleteOldBadWebhookEvents :execrows
 DELETE FROM payment_webhook_events WHERE NOT signature_ok AND received_at < $1;
 
+-- name: CountRecentBadWebhooks :one
+SELECT count(*) FROM payment_webhook_events WHERE NOT signature_ok AND received_at > sqlc.arg(since)::timestamptz;
+
 -- name: ListPayOSOrdersToCheck :many
 -- The reconcile job: pending payOS orders made after $since that were not checked since
--- $before (a learner's page may be polling them already).
+-- $before (a learner's page may be polling them already); never-checked ones first.
 SELECT * FROM payment_orders
 WHERE status = 'pending' AND provider = 'payos' AND created_at > sqlc.arg(since)::timestamptz
   AND (provider_checked_at IS NULL OR provider_checked_at <= sqlc.arg(before)::timestamptz)
-ORDER BY created_at
+ORDER BY provider_checked_at NULLS FIRST, created_at
 LIMIT 200;
+
+-- name: ListReplacedCodesToCheck :many
+-- Replaced orderCodes of the last $since window (payOS may hold a link for them) whose last
+-- known status is not final, not checked since $before.
+SELECT c.provider_order_code, c.order_id, c.created_at FROM order_provider_codes c
+WHERE c.replaced_at IS NOT NULL AND c.created_at > sqlc.arg(since)::timestamptz
+  AND (c.last_status IS NULL OR c.last_status NOT IN ('PAID', 'CANCELLED', 'EXPIRED', 'FAILED', 'NOT_FOUND'))
+  AND (c.checked_at IS NULL OR c.checked_at <= sqlc.arg(before)::timestamptz)
+ORDER BY c.checked_at NULLS FIRST, c.created_at
+LIMIT 200;
+
+-- name: SetCodeChecked :exec
+UPDATE order_provider_codes SET checked_at = sqlc.arg(now)::timestamptz, last_status = sqlc.narg(last_status)
+WHERE provider_order_code = sqlc.arg(provider_order_code);
+
+-- name: ListOrderCodes :many
+SELECT * FROM order_provider_codes WHERE order_id = $1 ORDER BY created_at, provider_order_code;
+
+-- name: InsertAdminAlert :execrows
+-- One alert per (kind, bank reference): replays and repeated polls add nothing.
+INSERT INTO admin_alerts (kind, order_id, provider_order_code, amount_vnd, reference, detail, created_at)
+VALUES (sqlc.arg(kind), sqlc.narg(order_id), sqlc.narg(provider_order_code), sqlc.narg(amount_vnd), sqlc.narg(reference),
+  sqlc.arg(detail), sqlc.arg(now)::timestamptz)
+ON CONFLICT (kind, reference) WHERE reference IS NOT NULL DO NOTHING;
+
+-- name: ListOpenAdminAlerts :many
+SELECT a.*, o.code AS order_code, u.email AS email FROM admin_alerts a
+LEFT JOIN payment_orders o ON o.id = a.order_id
+LEFT JOIN users u ON u.id = o.user_id
+WHERE a.resolved_at IS NULL
+ORDER BY a.created_at DESC, a.id DESC
+LIMIT 50;
+
+-- name: ResolveAdminAlert :one
+UPDATE admin_alerts SET resolved_at = sqlc.arg(now)::timestamptz, resolved_by = sqlc.arg(resolved_by)
+WHERE id = sqlc.arg(id) AND resolved_at IS NULL
+RETURNING *;
+
+-- name: HasPlanAfter :one
+-- The learner has a plan block still running at $now (e.g. renewed during grace).
+SELECT EXISTS (SELECT 1 FROM subscriptions WHERE user_id = $1 AND canceled_at IS NULL
+  AND ends_at > sqlc.arg(now)::timestamptz)::bool;
+
+-- name: SetRemindersOptOut :execrows
+UPDATE users SET reminders_opt_out_at = sqlc.arg(now)::timestamptz WHERE id = $1 AND reminders_opt_out_at IS NULL;
 
 -- name: ListStalePayOSOrders :many
 -- Pending payOS orders older than the reconcile window: one last check, then expired.
@@ -113,7 +184,7 @@ SELECT s.id, s.user_id, s.ends_at, p.grace_days, u.email, u.lang
 FROM subscriptions s
 JOIN plans p ON p.code = s.plan_code
 JOIN users u ON u.id = s.user_id
-WHERE s.plan_code = 'premium' AND s.canceled_at IS NULL AND u.disabled_at IS NULL
+WHERE s.plan_code = 'premium' AND s.canceled_at IS NULL AND u.disabled_at IS NULL AND u.reminders_opt_out_at IS NULL
   AND s.ends_at > sqlc.arg(from_time)::timestamptz AND s.ends_at <= sqlc.arg(to_time)::timestamptz
   AND NOT EXISTS (SELECT 1 FROM subscriptions n
     WHERE n.user_id = s.user_id AND n.plan_code = s.plan_code AND n.canceled_at IS NULL AND n.id <> s.id
@@ -122,12 +193,14 @@ ORDER BY s.ends_at
 LIMIT 500;
 
 -- name: ClaimReminder :one
--- Takes the (block, kind) reminder: a new row, or a failed one with attempts left. No row =
--- sent already, being sent, or out of attempts.
-INSERT INTO renewal_reminders AS r (subscription_id, kind, user_id, ends_at, status, attempts, created_at)
-VALUES ($1, $2, $3, $4, 'sending', 1, sqlc.arg(now)::timestamptz)
-ON CONFLICT (subscription_id, kind) DO UPDATE SET status = 'sending', attempts = r.attempts + 1, error = NULL
-WHERE r.status = 'failed' AND r.attempts < 3
+-- Takes the (block, kind) reminder: a new row, a failed one with attempts left, or one stuck in
+-- 'sending' for over an hour ($stale; the process died mid-send). No row = sent already, being
+-- sent, or out of attempts.
+INSERT INTO renewal_reminders AS r (subscription_id, kind, user_id, ends_at, status, attempts, created_at, claimed_at)
+VALUES ($1, $2, $3, $4, 'sending', 1, sqlc.arg(now)::timestamptz, sqlc.arg(now)::timestamptz)
+ON CONFLICT (subscription_id, kind) DO UPDATE SET status = 'sending', attempts = r.attempts + 1, error = NULL,
+  claimed_at = EXCLUDED.claimed_at
+WHERE r.attempts < 3 AND (r.status = 'failed' OR (r.status = 'sending' AND r.claimed_at < sqlc.arg(stale)::timestamptz))
 RETURNING attempts;
 
 -- name: FinishReminder :exec
