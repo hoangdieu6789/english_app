@@ -291,6 +291,10 @@ func runOf(blocks []planBlock, plan string, b planBlock) (time.Time, time.Time) 
 	return start, end
 }
 
+// seatPremiumRank is plans.rank of premium (000026 seed: free 0, trial 1, premium 2; ranks
+// are not editable in the admin).
+const seatPremiumRank = 2
+
 // State is the user's effective plan and its limits.
 func (s *EntitlementService) State(ctx context.Context, userID uuid.UUID) (PlanState, []Limit, error) {
 	return s.stateOn(ctx, s.db, userID)
@@ -301,7 +305,15 @@ func (s *EntitlementService) stateOn(ctx context.Context, db *repository.Billing
 	if err != nil {
 		return PlanState{}, nil, fmt.Errorf("list subscriptions: %w", err)
 	}
-	st := ResolvePlan(toBlocks(rows), s.now())
+	blocks := toBlocks(rows)
+	// CLS-002 A2: a teacher with SeatPremiumMin+ active class seats has Premium meanwhile
+	// (one Premium block over the active seat grants; no grace after them).
+	if seats, err := db.SeatTeacherPremium(ctx, sqlcgen.SeatTeacherPremiumParams{TeacherID: userID, Now: repository.TS(s.now())}); err != nil {
+		return PlanState{}, nil, fmt.Errorf("teacher seats: %w", err)
+	} else if seats.Seats >= SeatPremiumMin && seats.StartsAt.Valid && seats.EndsAt.Valid {
+		blocks = append(blocks, planBlock{plan: PlanPremium, rank: seatPremiumRank, start: seats.StartsAt.Time, end: seats.EndsAt.Time, source: "class_seats"})
+	}
+	st := ResolvePlan(blocks, s.now())
 	lrows, err := db.ListPlanLimitsFor(ctx, st.Code)
 	if err != nil {
 		return PlanState{}, nil, fmt.Errorf("list limits: %w", err)

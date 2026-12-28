@@ -23,6 +23,9 @@ type JWTAuth struct {
 	metering Metering
 	// access reads the role and status for RequirePermission; nil = every check refused.
 	access AccessLookup
+	// homework checks and bills homework answers (CLS-002, MeterHomework); nil = homework
+	// answers are refused (404 assignment_not_found).
+	homework Homework
 }
 
 func NewJWTAuth(cfg *config.Config) *JWTAuth {

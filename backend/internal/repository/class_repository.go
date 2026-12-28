@@ -48,6 +48,9 @@ type ClassRepository interface {
 	AddMember(ctx context.Context, classID, userID uuid.UUID, consentVersion string) (joinedAt time.Time, created, reconsented bool, err error)
 	ListForLearner(ctx context.Context, userID uuid.UUID) ([]domain.LearnerClass, error)
 	Leave(ctx context.Context, classID, userID uuid.UUID) error // ErrNotFound when not a current member
+	// DeleteHomeworkResults deletes a learner's homework results of a class (CLS-002: on
+	// leave / remove); returns how many.
+	DeleteHomeworkResults(ctx context.Context, classID, userID uuid.UUID) (int64, error)
 
 	AdminList(ctx context.Context, f domain.ClassFilter) ([]domain.AdminClass, int64, error)
 	InsertAudit(ctx context.Context, rec domain.AuditRecord) error
@@ -304,6 +307,10 @@ func (r *classRepository) ListForLearner(ctx context.Context, userID uuid.UUID) 
 func (r *classRepository) Leave(ctx context.Context, classID, userID uuid.UUID) error {
 	_, err := r.q.ClassLeave(ctx, sqlcgen.ClassLeaveParams{ClassID: classID, UserID: userID})
 	return notFound(err)
+}
+
+func (r *classRepository) DeleteHomeworkResults(ctx context.Context, classID, userID uuid.UUID) (int64, error) {
+	return r.q.HwDeleteMemberResults(ctx, sqlcgen.HwDeleteMemberResultsParams{ClassID: classID, UserID: userID})
 }
 
 func (r *classRepository) AdminList(ctx context.Context, f domain.ClassFilter) ([]domain.AdminClass, int64, error) {

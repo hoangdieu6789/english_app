@@ -32,6 +32,15 @@ type PronunciationService struct {
 
 	bgTimeout time.Duration
 	wg        sync.WaitGroup // background LLM steps
+
+	// graded runs after the background LLM step stored an attempt's result (CLS-002: the
+	// homework result copies the bands); nil = none.
+	graded func(ctx context.Context, attemptID uuid.UUID)
+}
+
+// SetGradedHook sets a function called after an attempt's background grading was stored.
+func (s *PronunciationService) SetGradedHook(f func(ctx context.Context, attemptID uuid.UUID)) {
+	s.graded = f
 }
 
 // SetReviews queues the weak words of every attempt for spaced-repetition review.
@@ -276,6 +285,8 @@ func (s *PronunciationService) gradeInBackground(id uuid.UUID, in GradeInput, st
 		res, ok := s.grader.GradeTranscriptCriteria(ctx, in, st)
 		if err := s.repo.UpdateGrading(context.Background(), id, gradingUpdate(res, source)); err != nil {
 			log.Printf("speaking rubric: save background grading of %s: %v", id, err)
+		} else if s.graded != nil {
+			s.graded(context.Background(), id)
 		}
 		if in.Task.OnGraded != nil {
 			in.Task.OnGraded(ok)

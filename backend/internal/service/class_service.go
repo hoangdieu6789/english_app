@@ -73,7 +73,10 @@ const (
 	// ClassConsentVersion names the consent text shown before joining (frontend
 	// lib/classes.ts CLASS_CONSENT_VERSION); bump both when the text changes.
 	// v2: the text also lists the e-mail address and the join date (the teacher sees both).
-	ClassConsentVersion = "2026-12-class-v2"
+	// v3 (CLS-002): class homework results too: done or not, when, tries, the AI band and
+	// the 4 criteria bands of each answer, the score of each homework word. Members on v2
+	// keep the class; the teacher sees no homework result of theirs until they agree.
+	ClassConsentVersion = "2026-12-class-v3"
 )
 
 // Audit actions of classes.
@@ -620,7 +623,12 @@ func (s *ClassService) RemoveMember(ctx context.Context, actor Actor, id, userID
 		if err := r.RemoveMember(ctx, id, actor.ID, userID); err != nil {
 			return notFoundAs(err, ErrClassMemberAbsent)
 		}
-		return s.audit(ctx, r, actor, AuditClassMemberRemove, id, map[string]any{"userId": userID.String()})
+		// CLS-002: their homework results in this class are deleted at once.
+		n, err := r.DeleteHomeworkResults(ctx, id, userID)
+		if err != nil {
+			return err
+		}
+		return s.audit(ctx, r, actor, AuditClassMemberRemove, id, map[string]any{"userId": userID.String(), "homeworkResultsDeleted": n})
 	})
 }
 
@@ -782,15 +790,20 @@ func (s *ClassService) MyClasses(ctx context.Context, userID uuid.UUID) ([]domai
 }
 
 // Leave ends the learner's membership (left_reason 'left'); the teacher loses access to their
-// summary at once. Audited as class.member.leave.
+// summary at once and their homework results of the class are deleted. Audited as class.member.leave.
 func (s *ClassService) Leave(ctx context.Context, userID, classID uuid.UUID, ip string) error {
 	return s.tx.InTx(ctx, func(r repository.ClassRepository) error {
 		if err := r.Leave(ctx, classID, userID); err != nil {
 			return notFoundAs(err, ErrClassNotFound)
 		}
+		// CLS-002: their homework results in this class are deleted at once.
+		n, err := r.DeleteHomeworkResults(ctx, classID, userID)
+		if err != nil {
+			return err
+		}
 		return r.InsertAudit(ctx, domain.AuditRecord{
 			ActorID: &userID, Action: AuditClassMemberLeave, TargetType: "class", TargetID: classID.String(),
-			Detail: map[string]any{"userId": userID.String()}, IP: ip,
+			Detail: map[string]any{"userId": userID.String(), "homeworkResultsDeleted": n}, IP: ip,
 		})
 	})
 }
