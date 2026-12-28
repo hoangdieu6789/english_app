@@ -30,7 +30,28 @@ type SpeakingTask struct {
 	QuestionSetID *uuid.UUID `json:"-"`
 	// FeedbackLang is the language of the learner-facing feedback (internal/i18n; "" = rubric default).
 	FeedbackLang string `json:"-"`
+	// GradingLocked (SUB-001 P2): the learner's plan has no ielts_grading unit left, so the
+	// LLM criteria are not graded; they go to not_assessed with ReasonPlanLimit and the
+	// attempt keeps its Pronunciation band and fluency stats (a partial result, not an error).
+	GradingLocked bool `json:"-"`
+	// GradingLockReason is the not_assessed reason of locked criteria: ReasonPlanLimit ("")
+	// or ReasonGraderUnavailable (the usage store failed: "try again", no upgrade hint).
+	GradingLockReason string `json:"-"`
+	// OnGraded is called once when the background LLM step ends (ok = the LLM graded it), so
+	// the caller can give back the ielts_grading unit of a failed grading. nil = nothing.
+	OnGraded func(ok bool) `json:"-"`
 }
+
+// ReasonPlanLimit marks the LLM criteria of an IELTS answer graded after the plan's
+// ielts_grading limit (not_assessed[].reason); the UI shows them locked with an upgrade CTA.
+const ReasonPlanLimit = "plan_limit"
+
+// ReasonGraderUnavailable: the LLM step could not run now (try again later).
+const ReasonGraderUnavailable = "grader_unavailable"
+
+// ReasonUsageUnavailable: the usage store could not be read, so the LLM criteria were not
+// graded (fail closed); the app says "try again in a moment" (SUB-001 P2).
+const ReasonUsageUnavailable = "usage_unavailable"
 
 // LLMCompleter sends one system + user prompt and returns the model's text reply.
 type LLMCompleter interface {

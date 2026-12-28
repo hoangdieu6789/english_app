@@ -113,17 +113,17 @@ func (s *CoachService) Sample(ctx context.Context, userID uuid.UUID, taskType, q
 		}
 	}
 	if s.llm == nil {
-		return nil, ErrCoachUnavailable
+		return nil, fmt.Errorf("%w: %w", ErrCoachUnavailable, ErrNoProvider)
 	}
 	ctx2, cancel := context.WithTimeout(ctx, coachTimeout)
 	defer cancel()
 	reply, err := s.llm.Complete(ctx2, "", buildSamplePrompt(taskType, question, band, lang))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCoachUnavailable, err)
+		return nil, unavailable(ErrCoachUnavailable, err)
 	}
 	out, err := parseSample(reply, taskType)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCoachUnavailable, err)
+		return nil, unavailable(ErrCoachUnavailable, err)
 	}
 	out.Band = band
 	raw, _ := json.Marshal(out)
@@ -166,7 +166,7 @@ func (s *CoachService) Improve(ctx context.Context, userID, attemptID uuid.UUID,
 		}
 	}
 	if s.llm == nil {
-		return nil, ErrCoachUnavailable
+		return nil, fmt.Errorf("%w: %w", ErrCoachUnavailable, ErrNoProvider)
 	}
 	question := ""
 	if a.TaskPrompt != nil {
@@ -176,11 +176,11 @@ func (s *CoachService) Improve(ctx context.Context, userID, attemptID uuid.UUID,
 	defer cancel()
 	reply, err := s.llm.Complete(ctx2, "", buildImprovePrompt(a.TaskType, question, transcript, band, lang))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCoachUnavailable, err)
+		return nil, unavailable(ErrCoachUnavailable, err)
 	}
 	out, err := parseImproved(reply)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrCoachUnavailable, err)
+		return nil, unavailable(ErrCoachUnavailable, err)
 	}
 	out.Band, out.Lang = band, lang
 	raw, _ := json.Marshal(out)

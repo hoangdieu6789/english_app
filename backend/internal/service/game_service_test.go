@@ -175,7 +175,7 @@ func (m *memGames) NextUnenriched(_ context.Context, lang string, skip []uuid.UU
 func newGameTest(t *testing.T) (*GameService, *memGames, *fakeEnricher, uuid.UUID) {
 	t.Helper()
 	users := &memUsers{}
-	u, _ := users.Create(context.Background(), "g@example.com", "x")
+	u, _ := users.Create(context.Background(), "g@example.com", "x", TermsVersion)
 	v := newMemVocab()
 	enricher := &fakeEnricher{}
 	g := newMemGames(v)

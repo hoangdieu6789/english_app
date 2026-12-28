@@ -84,7 +84,7 @@ func newUploadsFixture(t *testing.T) *uploadsFixture {
 	}
 	f.e = echo.New()
 	jwtAuth := middleware.NewJWTAuth(&config.Config{JWTAccessSecret: testJWTSecret})
-	NewUploadsHandler(dir, "/uploads", access).Routes(f.e.Group(""), RouteMiddleware{RequireAuth: jwtAuth.RequireAuth, AIQuota: jwtAuth.AIQuota})
+	NewUploadsHandler(dir, "/uploads", access).Routes(f.e.Group(""), RouteMiddleware{RequireAuth: jwtAuth.RequireAuth, Meter: jwtAuth.Meter, MeterOrMock: jwtAuth.MeterOrMock})
 	return f
 }
 

@@ -12,6 +12,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { Icon, type IconName } from "@/components/icon";
 import { StoredAudio } from "@/components/stored-audio";
 import { bandColor, formatBand } from "@/lib/band";
+import { sendEvent } from "@/lib/billing-api";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { answerBand, answerUnscoredReason, bandLevelKeys, criterionSentenceKey, goalProgress, type AnswerStatus, type Example, type NextStep, type NoScoreReason, type ShownBand, type UnscoredReason } from "@/lib/ielts-result";
 import { answerBands, type Answer } from "@/lib/ielts-flow/mock-answers";
@@ -88,7 +89,34 @@ export function unscoredText(t: T, reason: UnscoredReason, pronOnly: boolean): s
   if (reason === "short") return t("ielts.result.tooShort.text");
   if (reason === "offTopic") return t("ielts.result.offTopic.text");
   if (reason === "memorised") return t("ielts.result.memorised.text");
+  if (reason === "locked") return t("ielts.result.why.locked");
+  if (reason === "retry") return t("ielts.result.why.retry");
   return pronOnly ? t("mock.noAiScore") : t("ielts.result.why.unavailable");
+}
+
+// One paywall_shown event per browser session for locked results (shared with the rubric panel's
+// locked card, components/rubric-panel.tsx).
+const LOCKED_EVENT_KEY = "speakup.paywall.report";
+
+/** The /upgrade link of a result whose AI criteria are locked by the plan limit (not_assessed
+ * reason plan_limit): the practice result, the live summary and the mock report. */
+export function LockedUpgrade() {
+  const { t } = useI18n();
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(LOCKED_EVENT_KEY)) return;
+      sessionStorage.setItem(LOCKED_EVENT_KEY, "1");
+    } catch {
+      // storage blocked: send it (at worst a few extra events)
+    }
+    sendEvent("paywall_shown", { metric: "ielts_grading", place: "report" });
+  }, []);
+  return (
+    <Link href="/upgrade" className="ds-btn ds-btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => sendEvent("upgrade_clicked", { from: "report" })}>
+      <Icon name="premium" />
+      <span>{t("ielts.result.locked.cta")}</span>
+    </Link>
+  );
 }
 
 function BandTile({ band }: { band: number }) {
@@ -484,7 +512,7 @@ export function AnswerStatusText({ status, answer }: { status: AnswerStatus; ans
       const reason = answerUnscoredReason(answer) ?? "unavailable";
       return (
         <span style={muted}>
-          <Icon name={reason === "unavailable" ? "loadFailed" : "tip"} />
+          <Icon name={reason === "locked" ? "lock" : reason === "unavailable" ? "loadFailed" : "tip"} />
           {t(`ielts.result.q.unscored.${reason}`)}
         </span>
       );

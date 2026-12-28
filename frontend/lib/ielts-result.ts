@@ -221,15 +221,25 @@ export const LLM_CRITERIA = ["fluency_coherence", "lexical_resource", "grammatic
  * Why the AI gave no band to some of fluency, vocabulary and grammar (rubric.not_assessed, see
  * backend/internal/rubric/schema/evaluation.schema.json): the grader declined them because the
  * answer was too short ("short"), did not answer the question ("offTopic") or sounded learned by
- * heart ("memorised"); or the AI itself failed ("unavailable": grader_unavailable, a bad or
- * missing band, a busy or used-up free model).
+ * heart ("memorised"); the learner's plan has no full AI report left today ("locked": reason
+ * plan_limit, backend PronunciationHandler.reserveGrading — upgrade to unlock); the plan could
+ * not be checked just now ("retry": usage_unavailable — answer again in a moment); or the AI
+ * itself failed ("unavailable": grader_unavailable, a bad or missing band, a busy model).
  */
-export type UnscoredReason = "short" | "offTopic" | "memorised" | "unavailable";
+export type UnscoredReason = "short" | "offTopic" | "memorised" | "locked" | "retry" | "unavailable";
 
-// With mixed reasons, the one the learner can act on first: say more, then answer the question,
-// then use their own words; an AI failure says nothing about the answer, so it comes last.
-const REASON_ORDER: UnscoredReason[] = ["short", "offTopic", "memorised", "unavailable"];
-const REASON_OF: Record<string, UnscoredReason> = { insufficient_speech: "short", off_topic: "offTopic", memorised_response: "memorised" };
+// With mixed reasons: a plan lock first (the AI never looked at the answer, and only upgrading
+// or waiting for tomorrow changes that; it always wins over "unavailable"); then what the
+// learner can act on: say more, answer the question, use their own words; then "try again";
+// an AI failure says nothing about the answer, so it comes last.
+const REASON_ORDER: UnscoredReason[] = ["locked", "short", "offTopic", "memorised", "retry", "unavailable"];
+const REASON_OF: Record<string, UnscoredReason> = {
+  insufficient_speech: "short",
+  off_topic: "offTopic",
+  memorised_response: "memorised",
+  plan_limit: "locked",
+  usage_unavailable: "retry",
+};
 
 /** The first reason of a list in REASON_ORDER; null for an empty list. */
 export function firstReason(reasons: (UnscoredReason | null | undefined)[]): UnscoredReason | null {
@@ -248,6 +258,25 @@ export function unscoredReason(rubric: RubricResult | null | undefined): Unscore
   const reasons = (rubric?.not_assessed ?? []).filter((n) => missing.includes(n.id)).map((n) => REASON_OF[n.reason] ?? "unavailable");
   if (reasons.length === 0) return missing.length === LLM_CRITERIA.length ? "unavailable" : null;
   return firstReason(reasons);
+}
+
+/** The line under the speech details title (components/rubric-panel.tsx) when no AI grader is
+ * named on the attempt: the same reason as the summary (unscoredReason). A plan lock says
+ * "locked", a plan check that failed says "try again", a declined answer says why; only a real
+ * grader failure ("unavailable") is rubric.notGraded. With every AI band present: graded. */
+export function graderLineKey(rubric: RubricResult | null | undefined): string {
+  if (rubric?.task_type === "shadowing") return "rubric.gradedByCode";
+  const reason = unscoredReason(rubric);
+  if (reason === null) return "rubric.gradedBy";
+  if (reason === "unavailable") return "rubric.notGraded";
+  return `ielts.result.q.unscored.${reason}`;
+}
+
+/** The icon of a "no band" summary (mock report, live summary): a lock when the AI scores were
+ * locked by a limit (plan_limit, or the daily AI limit), like the practice result; else the
+ * failed icon. */
+export function noBandIcon(reason: NoScoreReason | null): "lock" | "loadFailed" {
+  return reason === "locked" || reason === "quota" ? "lock" : "loadFailed";
 }
 
 /** The not_assessed reason of one AI-scored criterion (null when it has a band or no reason). */
@@ -339,6 +368,12 @@ export function sharedNoScoreReason(answers: (Answer | undefined)[]): { answered
   const reasons = given.map(noScoreReason);
   const first = reasons[0] ?? null;
   return { answered: given.length, reason: first && reasons.every((r) => r === first) ? first : null };
+}
+
+/** How many of the answers were graded with the AI criteria locked by the plan limit (shown with
+ * an /upgrade link in the summaries). */
+export function lockedAnswers(answers: (Answer | undefined)[]): number {
+  return answers.filter((a) => gradedPieces(a).some((p) => unscoredReason(p.rubric) === "locked")).length;
 }
 
 /** The rubrics of the graded pieces of a set of answers, with their questions and transcripts

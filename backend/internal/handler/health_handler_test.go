@@ -67,7 +67,7 @@ func TestReadyzClosedPort(t *testing.T) {
 // The real router: /readyz has no auth (and, like /healthz, no rate limit).
 func TestReadyzRouteHasNoAuth(t *testing.T) {
 	table, _ := routeTable(t)
-	want := "GET /readyz auth=false aiQuota=false authRateLimit=false bodyLimit32M=false"
+	want := "GET /readyz auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-"
 	for _, line := range table {
 		if line == want {
 			return

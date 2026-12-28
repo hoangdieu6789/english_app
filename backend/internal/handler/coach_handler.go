@@ -21,8 +21,8 @@ func NewCoachHandler(svc *service.CoachService) *CoachHandler {
 }
 
 func (h *CoachHandler) Routes(api *echo.Group, mw RouteMiddleware) {
-	api.POST("/coach/sample", h.Sample, mw.RequireAuth, mw.AIQuota)
-	api.POST("/pronunciation/attempts/:id/improve", h.Improve, mw.RequireAuth, mw.AIQuota)
+	api.POST("/coach/sample", h.Sample, mw.RequireAuth, mw.Meter(service.MetricFeedback))
+	api.POST("/pronunciation/attempts/:id/improve", h.Improve, mw.RequireAuth, mw.Meter(service.MetricFeedback))
 }
 
 const sampleRequestMsg = "taskType and question are required"

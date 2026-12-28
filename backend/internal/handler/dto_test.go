@@ -66,11 +66,15 @@ func str(v string) *string   { return &v }
 func intp(v int) *int        { return &v }
 
 func TestDTOAuth(t *testing.T) {
-	full := &domain.User{ID: dtoID, Email: "a@b.c", SelfBand: f32(5.5), TargetBand: f32(7), Lang: "en", DailyGoal: 12, SampleVoice: "en-US-AvaNeural"}
+	full := &domain.User{ID: dtoID, Email: "a@b.c", SelfBand: f32(5.5), TargetBand: f32(7), Lang: "en", DailyGoal: 12, SampleVoice: "en-US-AvaNeural", Role: "admin"}
 	empty := &domain.User{}
 	for name, u := range map[string]*domain.User{"full": full, "empty": empty} {
 		sameJSON(t, "user/"+name, legacyUserJSON(u), toUserJSON(u))
-		sameJSON(t, "me/"+name, legacyMeJSON(u), toMeJSON(u))
+		// SUB-001 P1: /auth/me gains "role" (a user without one is a learner); every
+		// other key stays exactly as before.
+		old := legacyMeJSON(u)
+		old["role"] = map[string]string{"full": "admin", "empty": "learner"}[name]
+		sameJSON(t, "me/"+name, old, toMeJSON(u))
 	}
 }
 

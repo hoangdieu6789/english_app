@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 
@@ -32,10 +33,11 @@ func ErrorHandler(e *echo.Echo, logger *log.Logger) echo.HTTPErrorHandler {
 			if id == "" {
 				id = req.Header.Get(echo.HeaderXRequestID)
 			}
+			// The path and the whole line go through Redact: no token in the error log.
 			if cause != nil {
-				logger.Printf("http %d %s %s id=%s: %v: %v", code, req.Method, req.URL.Path, id, msg, cause)
+				logger.Print(Redact(fmt.Sprintf("http %d %s %s id=%s: %v: %v", code, req.Method, redactedPath(req.URL.Path), id, msg, cause)))
 			} else {
-				logger.Printf("http %d %s %s id=%s: %v", code, req.Method, req.URL.Path, id, msg)
+				logger.Print(Redact(fmt.Sprintf("http %d %s %s id=%s: %v", code, req.Method, redactedPath(req.URL.Path), id, msg)))
 			}
 		}
 		e.DefaultHTTPErrorHandler(err, c)

@@ -81,6 +81,24 @@ type Config struct {
 	// AuthRateLimitPerMinute: login / sign-up / password-reset requests per client IP per minute.
 	// 0 = no limit.
 	AuthRateLimitPerMinute int
+
+	// SUB-001 P2 manual payments: the bank account of the VietQR transfer page. Any of the
+	// three empty = the payment feature is off (the upgrade page says "not available yet").
+	BankBIN, BankAccountNo, BankAccountName string
+	BankName                                string // shown on /upgrade, e.g. "Vietcombank" (optional)
+	// Provider prices of the AI cost estimate, in VND (COST_*; business review defaults).
+	CostSpeechPerSecond, CostTTSPerChar, CostLLMFeedback, CostLLMGrading, CostLLMLesson float64
+
+	// SUB-001 P3 payOS (polling-first; webhook POST /api/billing/payos/webhook when the server
+	// is public). All three keys set = payOS on; all empty = off (manual VietQR from BANK_*
+	// stays); some set = off with a log line. PAYOS_BASE_URL overrides the API host (tests).
+	PayOSClientID, PayOSAPIKey, PayOSChecksumKey string
+	PayOSBaseURL                                 string
+	// PayOSPollSeconds: the shortest time between two payOS status calls for one order.
+	PayOSPollSeconds int
+	// PayOSFake: an in-memory payOS for local development (marks links paid after 20 s);
+	// refused unless FRONTEND_ORIGIN is http://localhost or http://127.0.0.1.
+	PayOSFake bool
 }
 
 // MinAccessSecretBytes is the shortest JWT_ACCESS_SECRET the API accepts (HS256 key).
@@ -172,7 +190,36 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		AIDailyLimitPerUser:    getEnvInt("AI_DAILY_LIMIT_PER_USER", 0),
 		TTSDailyMissLimit:      getEnvInt("TTS_DAILY_MISS_LIMIT", 300),
 		AuthRateLimitPerMinute: getEnvInt("AUTH_RATE_LIMIT_PER_MINUTE", 20),
+
+		BankBIN:             strings.TrimSpace(getEnv("BANK_BIN", "")),
+		BankAccountNo:       strings.TrimSpace(getEnv("BANK_ACCOUNT_NO", "")),
+		BankAccountName:     strings.TrimSpace(getEnv("BANK_ACCOUNT_NAME", "")),
+		BankName:            strings.TrimSpace(getEnv("BANK_NAME", "")),
+		CostSpeechPerSecond: parseFloat("COST_SPEECH_VND_PER_SECOND", getenv("COST_SPEECH_VND_PER_SECOND"), 11.6),
+		CostTTSPerChar:      parseFloat("COST_TTS_VND_PER_CHAR", getenv("COST_TTS_VND_PER_CHAR"), 0.39),
+		CostLLMFeedback:     parseFloat("COST_LLM_FEEDBACK_VND", getenv("COST_LLM_FEEDBACK_VND"), 300),
+		CostLLMGrading:      parseFloat("COST_LLM_GRADING_VND", getenv("COST_LLM_GRADING_VND"), 550),
+		CostLLMLesson:       parseFloat("COST_LLM_LESSON_VND", getenv("COST_LLM_LESSON_VND"), 1500),
+
+		PayOSClientID:    strings.TrimSpace(getEnv("PAYOS_CLIENT_ID", "")),
+		PayOSAPIKey:      strings.TrimSpace(getEnv("PAYOS_API_KEY", "")),
+		PayOSChecksumKey: strings.TrimSpace(getEnv("PAYOS_CHECKSUM_KEY", "")),
+		PayOSBaseURL:     strings.TrimSpace(getEnv("PAYOS_BASE_URL", "")),
+		PayOSPollSeconds: getEnvInt("PAYOS_POLL_SECONDS", 5),
+		PayOSFake:        getEnv("PAYOS_FAKE", "") == "1",
 	}, nil
+}
+
+func parseFloat(key, v string, fallback float64) float64 {
+	if v == "" {
+		return fallback
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || f < 0 {
+		log.Printf("config: %s=%q is not a positive number; using %g", key, v, fallback)
+		return fallback
+	}
+	return f
 }
 
 // parseCookieSecure: unset = true (safe default); "true"/"false" (also 1/0, case-insensitive)

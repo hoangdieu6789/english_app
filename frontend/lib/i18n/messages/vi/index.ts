@@ -21,5 +21,8 @@ import { mockTest } from "./mockTest";
 import { sounds } from "./sounds";
 import { live } from "./live";
 import { ieltsResult } from "./ieltsResult";
+import { admin } from "./admin";
+import { billing } from "./billing";
+import { classes } from "./classes";
 
-export const vi = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs, ...mockTest, ...sounds, ...live, ...ieltsResult };
+export const vi = { ...common, ...nav, ...auth, ...dashboard, ...progress, ...practice, ...ielts, ...rubric, ...tips, ...coach, ...review, ...history, ...settings, ...games, ...listen, ...notebook, ...chunking, ...pairs, ...mockTest, ...sounds, ...live, ...ieltsResult, ...admin, ...billing, ...classes };

@@ -8,6 +8,7 @@ import (
 
 	"englishapp/backend/internal/domain"
 	"englishapp/backend/internal/i18n"
+	"englishapp/backend/internal/rbac"
 	"englishapp/backend/internal/service"
 )
 
@@ -30,7 +31,8 @@ type userJSON struct {
 
 func toUserJSON(u *domain.User) userJSON { return userJSON{ID: u.ID, Email: u.Email} }
 
-// meJSON: GET /auth/me.
+// meJSON: GET /auth/me. role (SUB-001) is the account's rbac.Role; the frontend shows the
+// admin console only for owner/admin (the API checks the role itself on every admin route).
 type meJSON struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`
@@ -39,6 +41,7 @@ type meJSON struct {
 	Lang        string    `json:"lang"`
 	DailyGoal   int       `json:"dailyGoal"`
 	SampleVoice string    `json:"sampleVoice"`
+	Role        string    `json:"role"`
 }
 
 func toMeJSON(u *domain.User) meJSON {
@@ -47,7 +50,230 @@ func toMeJSON(u *domain.User) meJSON {
 		Lang:        i18n.Normalize(u.Lang),
 		DailyGoal:   service.DailyGoalOrDefault(u.DailyGoal),
 		SampleVoice: service.SampleVoiceOrDefault(u.SampleVoice),
+		Role:        roleOrLearner(u.Role),
 	}
+}
+
+// roleOrLearner: a user loaded without a role (test fakes) is a learner.
+func roleOrLearner(role string) string {
+	if role == "" {
+		return string(rbac.Learner)
+	}
+	return role
+}
+
+// ---------- admin (SUB-001 P1) ----------
+
+func userStatus(disabledAt *time.Time) string {
+	if disabledAt != nil {
+		return "disabled"
+	}
+	return "active"
+}
+
+// adminUserJSON: one row of GET /admin/users.
+type adminUserJSON struct {
+	ID         uuid.UUID  `json:"id"`
+	Email      string     `json:"email"`
+	Role       string     `json:"role"`
+	Status     string     `json:"status"` // active | disabled
+	DisabledAt *time.Time `json:"disabledAt"`
+	LastSeenAt *time.Time `json:"lastSeenAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	Attempts   int64      `json:"attempts"`
+	// P1-c: activated = at least one scored attempt (activatedAt = the first one, null = not
+	// yet); attempts7d = attempts in the last 7 days.
+	Activated   bool       `json:"activated"`
+	ActivatedAt *time.Time `json:"activatedAt"`
+	Attempts7d  int64      `json:"attempts7d"`
+	// P1-a: the invite label at sign-up; null = signed up without an invite.
+	SignupSource *string `json:"signupSource"`
+}
+
+func optStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// adminUserListJSON: GET /admin/users.
+type adminUserListJSON struct {
+	Users    []adminUserJSON `json:"users"`
+	Total    int64           `json:"total"`
+	Page     int             `json:"page"`
+	PageSize int             `json:"pageSize"`
+}
+
+func toAdminUserListJSON(us []domain.AdminUser, total int64, page, size int) adminUserListJSON {
+	out := adminUserListJSON{Users: make([]adminUserJSON, 0, len(us)), Total: total, Page: page, PageSize: size}
+	for _, u := range us {
+		out.Users = append(out.Users, adminUserJSON{
+			ID: u.ID, Email: u.Email, Role: u.Role, Status: userStatus(u.DisabledAt), DisabledAt: u.DisabledAt,
+			LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt, Attempts: u.Attempts,
+			Activated: u.ActivatedAt != nil, ActivatedAt: u.ActivatedAt, Attempts7d: u.Attempts7d,
+			SignupSource: optStr(u.SignupSource),
+		})
+	}
+	return out
+}
+
+type adminUsageJSON struct {
+	AttemptsTotal int64      `json:"attemptsTotal"`
+	Attempts7d    int64      `json:"attempts7d"`
+	LastAttemptAt *time.Time `json:"lastAttemptAt"`
+	ActivatedAt   *time.Time `json:"activatedAt"` // first scored attempt; null = not activated
+	Lessons       int64      `json:"lessons"`
+	ReviewWords   int64      `json:"reviewWords"`
+	GamePlays     int64      `json:"gamePlays"`
+	LiveSessions  int64      `json:"liveSessions"`
+}
+
+type adminUserProfileJSON struct {
+	ID         uuid.UUID  `json:"id"`
+	Email      string     `json:"email"`
+	Role       string     `json:"role"`
+	Status     string     `json:"status"`
+	DisabledAt *time.Time `json:"disabledAt"`
+	LastSeenAt *time.Time `json:"lastSeenAt"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	Lang       string     `json:"lang"`
+	SelfBand   *float32   `json:"selfBand"`
+	TargetBand *float32   `json:"targetBand"`
+	DailyGoal  int        `json:"dailyGoal"`
+	// P1-a / P1-b: invite label at sign-up and the consent record (null for older accounts).
+	SignupSource    *string    `json:"signupSource"`
+	TermsAcceptedAt *time.Time `json:"termsAcceptedAt"`
+	TermsVersion    *string    `json:"termsVersion"`
+}
+
+// adminUserDetailJSON: GET /admin/users/:id. No password hash, no tokens.
+type adminUserDetailJSON struct {
+	User  adminUserProfileJSON `json:"user"`
+	Usage adminUsageJSON       `json:"usage"`
+}
+
+func toAdminUserDetailJSON(d *service.UserDetail) adminUserDetailJSON {
+	u, g := d.User, d.Usage
+	return adminUserDetailJSON{
+		User: adminUserProfileJSON{
+			ID: u.ID, Email: u.Email, Role: roleOrLearner(u.Role), Status: userStatus(u.DisabledAt),
+			DisabledAt: u.DisabledAt, LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt,
+			Lang: i18n.Normalize(u.Lang), SelfBand: u.SelfBand, TargetBand: u.TargetBand,
+			DailyGoal:    service.DailyGoalOrDefault(u.DailyGoal),
+			SignupSource: optStr(u.SignupSource), TermsAcceptedAt: u.TermsAcceptedAt, TermsVersion: optStr(u.TermsVersion),
+		},
+		Usage: adminUsageJSON{
+			AttemptsTotal: g.AttemptsTotal, Attempts7d: g.Attempts7d, LastAttemptAt: g.LastAttemptAt, ActivatedAt: g.ActivatedAt,
+			Lessons: g.Lessons, ReviewWords: g.ReviewWords, GamePlays: g.GamePlays, LiveSessions: g.LiveSessions,
+		},
+	}
+}
+
+// adminStatsJSON: GET /admin/stats.
+type adminStatsJSON struct {
+	UsersTotal    int64 `json:"usersTotal"`
+	Admins        int64 `json:"admins"`
+	Disabled      int64 `json:"disabled"`
+	New7d         int64 `json:"new7d"`
+	Active7d      int64 `json:"active7d"`
+	AttemptsToday int64 `json:"attemptsToday"`
+	Attempts7d    int64 `json:"attempts7d"`
+	Lessons7d     int64 `json:"lessons7d"`
+}
+
+func toAdminStatsJSON(o *domain.AdminOverview) adminStatsJSON {
+	return adminStatsJSON{
+		UsersTotal: o.UsersTotal, Admins: o.Admins, Disabled: o.Disabled, New7d: o.New7d, Active7d: o.Active7d,
+		AttemptsToday: o.AttemptsToday, Attempts7d: o.Attempts7d, Lessons7d: o.Lessons7d,
+	}
+}
+
+type auditEntryJSON struct {
+	ID          int64           `json:"id"`
+	ActorID     *uuid.UUID      `json:"actorId"`
+	ActorEmail  string          `json:"actorEmail"`
+	Action      string          `json:"action"`
+	TargetType  string          `json:"targetType"`
+	TargetID    string          `json:"targetId"`
+	TargetEmail string          `json:"targetEmail"`
+	Detail      json.RawMessage `json:"detail"`
+	CreatedAt   time.Time       `json:"createdAt"`
+}
+
+// auditListJSON: GET /admin/audit.
+type auditListJSON struct {
+	Entries  []auditEntryJSON `json:"entries"`
+	Total    int64            `json:"total"`
+	Page     int              `json:"page"`
+	PageSize int              `json:"pageSize"`
+}
+
+func toAuditListJSON(es []domain.AuditEntry, total int64, page, size int) auditListJSON {
+	out := auditListJSON{Entries: make([]auditEntryJSON, 0, len(es)), Total: total, Page: page, PageSize: size}
+	for _, e := range es {
+		detail := e.Detail
+		if len(detail) == 0 {
+			detail = json.RawMessage("{}")
+		}
+		out.Entries = append(out.Entries, auditEntryJSON{
+			ID: e.ID, ActorID: e.ActorID, ActorEmail: e.ActorEmail, Action: e.Action, TargetType: e.TargetType,
+			TargetID: e.TargetID, TargetEmail: e.TargetEmail, Detail: detail, CreatedAt: e.CreatedAt,
+		})
+	}
+	return out
+}
+
+// inviteJSON: one invite (never its token).
+type inviteJSON struct {
+	ID             uuid.UUID  `json:"id"`
+	Email          string     `json:"email"`
+	Role           string     `json:"role"`
+	MaxUses        int        `json:"maxUses"`
+	Uses           int        `json:"uses"`
+	Note           string     `json:"note"`
+	Label          *string    `json:"label"` // cohort / channel; null = none (P1-a)
+	CreatedByEmail string     `json:"createdByEmail"`
+	ExpiresAt      time.Time  `json:"expiresAt"`
+	RevokedAt      *time.Time `json:"revokedAt"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	Status         string     `json:"status"` // active | used | expired | revoked
+}
+
+func toInviteJSON(i *domain.Invite, now time.Time) inviteJSON {
+	return inviteJSON{
+		ID: i.ID, Email: i.Email, Role: i.Role, MaxUses: i.MaxUses, Uses: i.Uses, Note: i.Note, Label: optStr(i.Label),
+		CreatedByEmail: i.CreatedByEmail, ExpiresAt: i.ExpiresAt, RevokedAt: i.RevokedAt,
+		CreatedAt: i.CreatedAt, Status: i.Status(now),
+	}
+}
+
+// inviteListJSON: GET /admin/invites.
+type inviteListJSON struct {
+	Invites []inviteJSON `json:"invites"`
+}
+
+func toInviteListJSON(is []domain.Invite, now time.Time) inviteListJSON {
+	out := inviteListJSON{Invites: make([]inviteJSON, 0, len(is))}
+	for i := range is {
+		out.Invites = append(out.Invites, toInviteJSON(&is[i], now))
+	}
+	return out
+}
+
+// createdInviteJSON: POST /admin/invites. token and link are shown this once only.
+type createdInviteJSON struct {
+	Invite inviteJSON `json:"invite"`
+	Token  string     `json:"token"`
+	Link   string     `json:"link"`
+}
+
+// inviteCheckJSON: POST /auth/invite/check (public). The bound e-mail is masked.
+type inviteCheckJSON struct {
+	EmailBound bool      `json:"emailBound"`
+	EmailHint  string    `json:"emailHint"`
+	Role       string    `json:"role"`
+	ExpiresAt  time.Time `json:"expiresAt"`
 }
 
 // ---------- games ----------

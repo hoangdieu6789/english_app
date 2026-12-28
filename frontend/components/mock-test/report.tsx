@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useId, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
 import { HistoryLink } from "@/components/examiner-ui";
-import { AnswerStatusText, CriteriaBreakdown, CriterionFeedback, ResultActions, ResultSummary, Transcript, criterionName, noBandSummary, unscoredText, type NoBand } from "@/components/band-result";
+import { AnswerStatusText, CriteriaBreakdown, CriterionFeedback, LockedUpgrade, ResultActions, ResultSummary, Transcript, criterionName, noBandSummary, unscoredText, type NoBand } from "@/components/band-result";
 import { PART_INFO } from "@/lib/ielts-api";
 import { CRITERIA, mockReport, type MockStep } from "@/lib/mock-test";
 import { answerBands, isBusy, quotaMessage, type Answer, type Answers } from "@/lib/ielts-flow/mock-answers";
-import { answerStatus, answerUnscoredReason, bestExample, gradedAnswers, graderAdvice, nextSteps, sharedNoScoreReason, shownBand, weakestCriterion } from "@/lib/ielts-result";
+import { answerStatus, answerUnscoredReason, bestExample, gradedAnswers, graderAdvice, lockedAnswers, nextSteps, noBandIcon, sharedNoScoreReason, shownBand, weakestCriterion } from "@/lib/ielts-result";
 import { formatBand } from "@/lib/band";
 import { resolveAudioUrl } from "@/lib/pronunciation-api";
 import { useI18n } from "@/lib/i18n";
@@ -140,7 +140,10 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
   const noBand: NoBand =
     grading > 0
       ? { title: t("mock.report.waiting"), text: t("mock.report.grading", { n: grading }), icon: "loading", spin: true }
-      : { ...noBandSummary(t, { ...sharedNoScoreReason(answers), withBands: overall.answers, pronOnly: CRITERIA.every((id) => id === "pronunciation" || overall.criteria[id].band == null) }), icon: "loadFailed" };
+      : (() => {
+          const shared = sharedNoScoreReason(answers);
+          return { ...noBandSummary(t, { ...shared, withBands: overall.answers, pronOnly: CRITERIA.every((id) => id === "pronunciation" || overall.criteria[id].band == null) }), icon: noBandIcon(shared.reason) };
+        })();
 
   const status: ReactNode = (
     <>
@@ -150,6 +153,7 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
           {t("mock.report.grading", { n: grading })}
         </p>
       )}
+      {lockedAnswers(answers) > 0 && <LockedUpgrade />}
       {quota && (
         <p role="alert" style={{ margin: 0, display: "flex", gap: 6, alignItems: "baseline", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
           <Icon name="loadFailed" />

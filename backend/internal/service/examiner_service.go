@@ -102,17 +102,17 @@ func (s *ExaminerService) Followup(ctx context.Context, req FollowupRequest) (*F
 	}
 	lang := coachLang(req.Lang)
 	if s.llm == nil {
-		return nil, ErrExaminerUnavailable
+		return nil, fmt.Errorf("%w: %w", ErrExaminerUnavailable, ErrNoProvider)
 	}
 	ctx2, cancel := context.WithTimeout(ctx, examinerTimeout)
 	defer cancel()
 	reply, err := s.llm.Complete(ctx2, "", buildFollowupPrompt(req, lang))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrExaminerUnavailable, err)
+		return nil, unavailable(ErrExaminerUnavailable, err)
 	}
 	out, err := parseFollowup(reply, req.Turns)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrExaminerUnavailable, err)
+		return nil, unavailable(ErrExaminerUnavailable, err)
 	}
 	out.Lang = lang
 	return out, nil
