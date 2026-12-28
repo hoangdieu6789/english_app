@@ -10,7 +10,7 @@ import { Icon } from "@/components/icon";
 import { Loading, SkeletonRows } from "@/components/skeleton";
 import { TeacherOnly, useClassRefresh } from "@/components/classes/class-ui";
 import { meQuery } from "@/lib/auth-api";
-import { formatClassCode } from "@/lib/classes";
+import { CLASS_NAME_MAX, classNameLength, classNameTooLong, formatClassCode } from "@/lib/classes";
 import { teacherApi, teacherClassesQuery } from "@/lib/classes-api";
 import { useI18n } from "@/lib/i18n";
 import { queryView } from "@/lib/query-state";
@@ -33,6 +33,9 @@ function CreateClass() {
     onError: (e: Error) => setError(e.message || t("teacher.create.failed")),
   });
   const busy = create.isPending;
+  // Counted like the API (code points), so an emoji name is not cut short by maxLength.
+  const tooLong = classNameTooLong(name);
+  const shownError = tooLong ? t("teacher.name.tooLong", { max: CLASS_NAME_MAX, n: classNameLength(name) }) : error;
   return (
     <section className="ds-card ds-section" aria-labelledby="cls-create-title">
       <h2 id="cls-create-title" className="ds-section-title">
@@ -42,7 +45,7 @@ function CreateClass() {
         className="cls-row"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy && name.trim()) create.mutate();
+          if (!busy && name.trim() && !tooLong) create.mutate();
         }}
       >
         <label className="adm-field">
@@ -50,11 +53,11 @@ function CreateClass() {
           <input
             className="ds-input"
             value={name}
-            maxLength={80}
+            maxLength={CLASS_NAME_MAX * 4}
             required
             placeholder={t("teacher.create.placeholder")}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? "cls-create-err" : undefined}
+            aria-invalid={shownError ? true : undefined}
+            aria-describedby={shownError ? "cls-create-err" : undefined}
             onChange={(e) => {
               setName(e.target.value);
               setError("");
@@ -66,9 +69,9 @@ function CreateClass() {
           <span>{t("teacher.create.submit")}</span>
         </button>
       </form>
-      {error && (
+      {shownError && (
         <p id="cls-create-err" role="alert" className="cls-error">
-          {error}
+          {shownError}
         </p>
       )}
     </section>

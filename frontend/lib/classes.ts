@@ -19,6 +19,21 @@ export function normalizeClassCode(raw: string): string | null {
   return CODE_RE.test(code) ? code : null;
 }
 
+/** Longest class name (backend service.ClassMaxName). */
+export const CLASS_NAME_MAX = 80;
+
+/** A class name's length as the API counts it: runs of spaces collapsed to one, ends trimmed,
+ * then Unicode code points (Go runes), not UTF-16 units: "🎓" is 1, "👨‍👩‍👧" is 5 (3 emoji + 2
+ * joiners). An input's maxLength counts UTF-16 units and would refuse names the API accepts. */
+export function classNameLength(name: string): number {
+  return Array.from(name.trim().split(/\s+/).join(" ")).length;
+}
+
+/** The name is longer than the API allows (CLASS_NAME_MAX code points). */
+export function classNameTooLong(name: string): boolean {
+  return classNameLength(name) > CLASS_NAME_MAX;
+}
+
 /** "ABCD2345" → "ABCD-2345" for reading aloud / copying by hand. */
 export function formatClassCode(code: string): string {
   return code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;

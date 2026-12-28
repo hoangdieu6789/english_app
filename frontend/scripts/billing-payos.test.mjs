@@ -2,6 +2,7 @@
 // and which checkout links it opens. Run: node --test scripts/billing-payos.test.mjs (or npm test)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { orderPath, orderPollInterval, orderView, safeCheckoutUrl } from "../lib/billing.ts";
 
 const order = (status, expired = false) => ({ status, expired });
@@ -46,4 +47,31 @@ test("checkout links: only https payOS pages", () => {
 test("order path", () => {
   assert.equal(orderPath("6f1c0f9e-1111-4222-8333-944445555666"), "/upgrade/orders/6f1c0f9e-1111-4222-8333-944445555666");
   assert.equal(orderPath("a/b"), "/upgrade/orders/a%2Fb");
+});
+
+test("admin alerts: every alert kind the database allows has an en and a vi label, and the API type lists it", () => {
+  const mig = readFileSync(new URL("../../backend/db/migrations/000027_payos_payments.up.sql", import.meta.url), "utf8");
+  const list = mig.match(/kind\s+TEXT NOT NULL CHECK \(kind IN \(([^)]*)\)\)/);
+  assert.ok(list, "admin_alerts kind list");
+  const kinds = [...list[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  assert.ok(kinds.includes("possible_double_payment") && kinds.includes("order_check_failing"), kinds.join());
+  const api = readFileSync(new URL("../lib/billing-api.ts", import.meta.url), "utf8");
+  for (const lang of ["en", "vi"]) {
+    const msgs = readFileSync(new URL(`../lib/i18n/messages/${lang}/billing.ts`, import.meta.url), "utf8");
+    for (const k of kinds) assert.ok(msgs.includes(`"admin.alerts.kind.${k}":`), `${lang} ${k}`);
+    assert.ok(msgs.includes(`"admin.alerts.double":`) && msgs.includes("{ref}"), `${lang} double-payment hint`);
+  }
+  for (const k of kinds) assert.ok(api.includes(`"${k}"`), `AdminAlert kind ${k}`);
+});
+
+test("locked copy names the plan, not 'today' (a trial's AI limit is for the whole trial)", () => {
+  const keys = ["ielts.result.q.unscored.locked", "ielts.result.locked.title", "ielts.result.why.locked", "rubric.reason.plan_limit", "rubric.locked.body"];
+  for (const lang of ["en", "vi"]) {
+    const all = ["billing", "ieltsResult"].map((f) => readFileSync(new URL(`../lib/i18n/messages/${lang}/${f}.ts`, import.meta.url), "utf8")).join("\n");
+    for (const k of keys) {
+      const line = all.split("\n").find((l) => l.includes(`"${k}":`));
+      assert.ok(line, `${lang} ${k}`);
+      assert.doesNotMatch(line, /today|hôm nay/i, `${lang} ${k}: ${line}`);
+    }
+  }
 });

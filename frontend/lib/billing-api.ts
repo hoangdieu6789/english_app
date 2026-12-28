@@ -125,12 +125,23 @@ export type WebhookEvent = {
 export type OrderCode = { code: number; createdAt: string; replacedAt: string | null; checkedAt: string | null; lastStatus: string | null };
 export type AdminOrderDetail = { order: AdminOrder; transactions: PaymentTxn[]; webhooks: WebhookEvent[]; payosEnabled: boolean; codes?: OrderCode[] };
 /** An open owner alert: money that needs a human (amount mismatch, money on a closed or paid
- * order, verified money for an unknown orderCode), or payOS trouble. provider_unavailable is ONE
- * alert per outage: count = failed status calls, createdAt/lastSeenAt = first/last failure,
- * detail.lastError; it closes by itself when payOS answers again. */
+ * order, a payOS transfer on an order paid by hand under another reference (possible double
+ * payment), verified money for an unknown orderCode), or payOS trouble. provider_unavailable is
+ * ONE alert per outage: count = failed status calls, createdAt/lastSeenAt = first/last failure,
+ * detail.lastError; it closes by itself once payOS has answered with no failure for 20 minutes.
+ * order_check_failing: the checks of ONE order keep failing while payOS answers others. */
 export type AdminAlert = {
   id: number;
-  kind: "mismatch" | "late_payment" | "unknown_order" | "duplicate_reference" | "provider_unavailable" | "expired_unknown" | "answer_refused";
+  kind:
+    | "mismatch"
+    | "late_payment"
+    | "possible_double_payment"
+    | "unknown_order"
+    | "duplicate_reference"
+    | "provider_unavailable"
+    | "expired_unknown"
+    | "answer_refused"
+    | "order_check_failing";
   orderId: string | null;
   orderCode: string | null;
   email: string | null;
@@ -140,9 +151,21 @@ export type AdminAlert = {
   createdAt: string;
   count: number;
   lastSeenAt: string | null;
-  detail?: { lastError?: string; lastOrderCode?: string; recordedForOrderCode?: string; paidByHand?: boolean; transactionAmountVnd?: number };
+  detail?: {
+    lastError?: string;
+    lastOrderCode?: string;
+    recordedForOrderCode?: string;
+    paidByHand?: boolean;
+    transactionAmountVnd?: number;
+    /** possible_double_payment: the reference the owner typed when marking the order paid. */
+    manualPaymentRef?: string;
+    refMismatch?: boolean;
+    /** order_check_failing: failed reconcile runs in a row. */
+    failedRuns?: number;
+  };
 };
-/** GET /admin/alerts: the outage alert first, then money alerts (at most 200 items); total = all open. */
+/** GET /admin/alerts: the outage alert first (on top of the 200), then alerts about our orders, then
+ * unknown-order money (at most 200 besides the outage); total = all open. */
 export type AdminAlerts = { items: AdminAlert[]; total: number };
 export type CheckNowResult = { order: AdminOrder; checked: boolean; throttled: boolean; providerStatus: string; outcome: string; error: string; amountPaid?: number };
 

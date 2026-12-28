@@ -8,7 +8,10 @@ import { readFileSync } from "node:fs";
 import {
   bandText,
   CLASS_CONSENT_VERSION,
+  CLASS_NAME_MAX,
   CLASS_SHARED,
+  classNameLength,
+  classNameTooLong,
   clearPendingJoin,
   daysUntil,
   formatClassCode,
@@ -135,5 +138,25 @@ test("consent_outdated: Reload puts the code back in the fragment, then reloads 
   for (const lang of ["en", "vi"]) {
     const m = readFileSync(root + `lib/i18n/messages/${lang}/classes.ts`, "utf8");
     assert.match(m, /"join\.outdated\.reload":/);
+  }
+});
+
+test("class name length: code points after collapsing spaces, like the API (Go runes)", () => {
+  assert.equal(CLASS_NAME_MAX, 80);
+  assert.equal(classNameLength("🎓"), 1); // 2 UTF-16 units
+  assert.equal(classNameLength("👨\u200d👩\u200d👧"), 5); // 8 UTF-16 units
+  assert.equal(classNameLength("  IELTS \n  7.0 "), 9);
+  // 80 emoji = 160 UTF-16 units: the API accepts it, so the form must too.
+  const emoji80 = "🎓".repeat(80);
+  assert.equal(emoji80.length, 160);
+  assert.equal(classNameTooLong(emoji80), false);
+  assert.equal(classNameTooLong("🎓".repeat(81)), true);
+  assert.equal(classNameTooLong("ă".repeat(80)), false);
+  assert.equal(classNameTooLong("a".repeat(81)), true);
+  // The inputs no longer cut at 80 UTF-16 units.
+  for (const f of ["app/teacher/page.tsx", "app/teacher/classes/[id]/page.tsx"]) {
+    const src = readFileSync(root + f, "utf8");
+    assert.ok(!src.includes("maxLength={80}"), f);
+    assert.ok(src.includes("classNameTooLong(name)"), f);
   }
 });

@@ -4,7 +4,7 @@
 // an amount that does not match, money on a closed or already paid order, verified money for
 // an orderCode we never issued, one transfer reported for two orders) and payOS trouble (ONE
 // line per outage with its count, first/last failure and last error; it closes by itself when
-// payOS answers again). Nothing is shown when there is none. The owner marks one as handled
+// payOS has answered for 20 minutes without a failure). Nothing is shown when there is none. The owner marks one as handled
 // (audited); admins only see them.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorState } from "@/components/error-state";
@@ -58,10 +58,14 @@ export function AdminMoneyAlerts({ canWrite }: { canWrite: boolean }) {
             {a.kind === "provider_unavailable" ? (
               <>
                 <span>{t("admin.alerts.outage", { n: a.count, first: when(a.createdAt), last: when(a.lastSeenAt ?? a.createdAt) })}</span>
+                {a.detail?.lastOrderCode && <span>{t("admin.alerts.outageOrder", { code: a.detail.lastOrderCode })}</span>}
                 {a.detail?.lastError && <span className="adm-mono" style={{ overflowWrap: "anywhere" }}>{a.detail.lastError}</span>}
               </>
             ) : (
               <span style={{ color: "var(--ds-text-muted)" }}>{when(a.createdAt)}</span>
+            )}
+            {a.kind === "possible_double_payment" && (
+              <span>{a.detail?.manualPaymentRef ? t("admin.alerts.double", { ref: a.detail.manualPaymentRef }) : t("admin.alerts.doubleNoRef")}</span>
             )}
             {a.kind === "duplicate_reference" && (
               <span>{a.detail?.recordedForOrderCode ? t("admin.alerts.dupBoth", { other: a.detail.recordedForOrderCode }) : t("admin.alerts.dupCheck")}</span>

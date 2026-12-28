@@ -76,6 +76,7 @@ export const classes = {
   "teacher.rename.save": "Save name",
   "teacher.rename.saved": "Saved",
   "teacher.rename.failed": "Couldn't save the name. Please try again.",
+  "teacher.name.tooLong": "A class name can have at most {max} characters (this one has {n}).",
   "teacher.archive": "Archive class",
   "teacher.unarchive": "Reopen class",
   "teacher.archive.hint": "Archiving turns joining off. Learners stay, and you still see their summary.",

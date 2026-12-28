@@ -76,6 +76,7 @@ export const classes = {
   "teacher.rename.save": "Lưu tên",
   "teacher.rename.saved": "Đã lưu",
   "teacher.rename.failed": "Chưa lưu được tên. Hãy thử lại.",
+  "teacher.name.tooLong": "Tên lớp tối đa {max} ký tự (tên này có {n}).",
   "teacher.archive": "Lưu trữ lớp",
   "teacher.unarchive": "Mở lại lớp",
   "teacher.archive.hint": "Lưu trữ sẽ tắt tham gia. Học viên vẫn ở lại và bạn vẫn xem được tóm tắt.",

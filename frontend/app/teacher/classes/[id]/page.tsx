@@ -12,6 +12,7 @@ import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard, SkeletonRows } from "@/components/skeleton";
 import { meQuery } from "@/lib/auth-api";
+import { CLASS_NAME_MAX, classNameLength, classNameTooLong } from "@/lib/classes";
 import { teacherApi, type TeacherClass } from "@/lib/classes-api";
 import { useI18n } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query-keys";
@@ -82,6 +83,9 @@ function Settings({ cls }: { cls: TeacherClass }) {
       router.push("/teacher");
     },
   });
+  // Counted like the API (code points), so an emoji name is not cut short by maxLength.
+  const tooLong = classNameTooLong(name);
+  const shownError = tooLong ? t("teacher.name.tooLong", { max: CLASS_NAME_MAX, n: classNameLength(name) }) : error;
   return (
     <section className="ds-card ds-section" aria-labelledby="cls-settings-title">
       <h2 id="cls-settings-title" className="ds-section-title">
@@ -91,7 +95,7 @@ function Settings({ cls }: { cls: TeacherClass }) {
         className="cls-row"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!rename.isPending && name.trim()) rename.mutate();
+          if (!rename.isPending && name.trim() && !tooLong) rename.mutate();
         }}
       >
         <label className="adm-field">
@@ -99,8 +103,10 @@ function Settings({ cls }: { cls: TeacherClass }) {
           <input
             className="ds-input"
             value={name}
-            maxLength={80}
+            maxLength={CLASS_NAME_MAX * 4}
             required
+            aria-invalid={tooLong || undefined}
+            aria-describedby={tooLong ? "cls-rename-err" : undefined}
             onChange={(e) => {
               setName(e.target.value);
               setSaved(false);
@@ -137,9 +143,9 @@ function Settings({ cls }: { cls: TeacherClass }) {
           onCancel={() => setConfirmDelete(false)}
         />
       )}
-      {error && (
-        <p role="alert" className="cls-error">
-          {error}
+      {shownError && (
+        <p id="cls-rename-err" role="alert" className="cls-error">
+          {shownError}
         </p>
       )}
     </section>
