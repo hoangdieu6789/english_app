@@ -176,7 +176,9 @@ func lockClassActor(ctx context.Context, r repository.ClassRepository, actor Act
 // 🎓 🔥 💯, regional-indicator flags, ★, ˆ), so "🎓" and "★★★" are names. Characters that print
 // as nothing never count: Hangul fillers (U+3164, U+115F, U+1160, U+FFA0), Khmer inherent
 // vowels (U+17B4, U+17B5) and the braille blank (U+2800, a symbol). Punctuation alone ("...",
-// "- -") does not count either.
+// "- -") does not count either. Zero-width joiners only inside emoji sequences, and ZWNJ/ZWJ
+// between letters of a joining script (Persian, Indic); tag characters only inside a
+// subdivision flag; a variation selector never at the start (or after a space).
 func cleanClassName(name string) (string, error) {
 	if !utf8.ValidString(name) {
 		return "", ErrClassInvalid
@@ -185,7 +187,12 @@ func cleanClassName(name string) (string, error) {
 	visible := false
 	runes := []rune(name)
 	for i, r := range runes {
-		if (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) && !emojiJoiner(runes, i) {
+		if (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) && !emojiJoiner(runes, i) && !scriptJoiner(runes, i) && !flagTag(runes, i) {
+			return "", ErrClassNameHidden
+		}
+		// A variation selector with nothing to modify (at the start, after a space) prints
+		// as nothing.
+		if variationSelector(r) && (i == 0 || runes[i-1] == ' ') {
 			return "", ErrClassNameHidden
 		}
 		if visibleNameRune(r) {
@@ -213,6 +220,63 @@ func emojiJoiner(runes []rune, i int) bool {
 	}
 	prev, next := runes[i-1], runes[i+1]
 	return (unicode.In(prev, unicode.So, unicode.Sk) || prev == 0xFE0F) && unicode.Is(unicode.So, next) && !blankRune(prev) && !blankRune(next)
+}
+
+// joinerScripts: scripts where a zero-width non-joiner / joiner between two letters changes
+// how they are drawn (Persian "می‌خواهم", Indic conjuncts such as क्‍ष, Sinhala, Khmer,
+// Myanmar, ...). Elsewhere (Latin, CJK, ...) a joiner between letters only hides itself.
+var joinerScripts = []*unicode.RangeTable{unicode.Arabic, unicode.Syriac, unicode.Nko, unicode.Mongolian, unicode.Devanagari,
+	unicode.Bengali, unicode.Gurmukhi, unicode.Gujarati, unicode.Oriya, unicode.Tamil, unicode.Telugu, unicode.Kannada,
+	unicode.Malayalam, unicode.Sinhala, unicode.Myanmar, unicode.Khmer, unicode.Tibetan}
+
+// scriptJoiner: runes[i] is a ZWNJ (U+200C) or ZWJ (U+200D) between a letter (or a mark, e.g.
+// a virama) and a letter of the SAME joining script. Never at the start or the end.
+func scriptJoiner(runes []rune, i int) bool {
+	if (runes[i] != 0x200C && runes[i] != 0x200D) || i == 0 || i == len(runes)-1 {
+		return false
+	}
+	prev, next := runes[i-1], runes[i+1]
+	if !(unicode.IsLetter(prev) || unicode.IsMark(prev)) || !unicode.IsLetter(next) {
+		return false
+	}
+	for _, sc := range joinerScripts {
+		if unicode.Is(sc, prev) && unicode.Is(sc, next) {
+			return true
+		}
+	}
+	return false
+}
+
+// flagTag: runes[i] is a TAG character (U+E0020..U+E007F) inside a subdivision flag such as
+// 🏴󠁧󠁢󠁳󠁣󠁴󠁿 (Scotland): a run of tag letters right after U+1F3F4 (black flag) that ends with
+// exactly one CANCEL TAG (U+E007F). Any other tag character is hidden text.
+func flagTag(runes []rune, i int) bool {
+	isTag := func(r rune) bool { return r >= 0xE0020 && r <= 0xE007F }
+	if !isTag(runes[i]) {
+		return false
+	}
+	start, end := i, i
+	for start > 0 && isTag(runes[start-1]) {
+		start--
+	}
+	for end < len(runes)-1 && isTag(runes[end+1]) {
+		end++
+	}
+	if start == 0 || runes[start-1] != 0x1F3F4 || end == start || runes[end] != 0xE007F {
+		return false
+	}
+	for j := start; j < end; j++ {
+		if runes[j] == 0xE007F {
+			return false
+		}
+	}
+	return true
+}
+
+// variationSelector: U+FE00..U+FE0F and U+E0100..U+E01EF (they only change the character
+// before them).
+func variationSelector(r rune) bool {
+	return (r >= 0xFE00 && r <= 0xFE0F) || (r >= 0xE0100 && r <= 0xE01EF)
 }
 
 // visibleNameRune: a character that shows in a class name (see cleanClassName).
