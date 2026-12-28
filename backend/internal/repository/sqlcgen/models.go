@@ -16,6 +16,7 @@ type AppEvent struct {
 	UserID    pgtype.UUID        `json:"user_id"`
 	Name      string             `json:"name"`
 	Props     []byte             `json:"props"`
+	Source    string             `json:"source"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 

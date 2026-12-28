@@ -25,6 +25,27 @@ func asUpstream(err error) error {
 	return fmt.Errorf("%w: %w", ErrUpstream, err)
 }
 
+// ErrNotDelivered marks a metered call that failed before any paid provider call (no AI
+// provider configured, the mock-test session could not be saved): the learner got nothing
+// and nothing was billed, so the unit is given back too.
+var ErrNotDelivered = errors.New("nothing delivered")
+
+// ErrNoProvider: no AI provider is configured on this server (refunded).
+var ErrNoProvider = fmt.Errorf("%w: no AI provider configured", ErrNotDelivered)
+
+// unavailable wraps a provider failure under a feature's error (ErrCoachUnavailable …) and
+// keeps the typed upstream error visible to the meter: `<kind>: <ErrUpstream>: <cause>`. A
+// reply that could not be used (unparseable) is also a failed call for the learner.
+func unavailable(kind, err error) error {
+	return fmt.Errorf("%w: %w", kind, asUpstream(err))
+}
+
+// IsRefundable reports whether a failed metered call gives its unit back: a provider failure
+// (IsUpstreamFailure) or a failure before any provider call (ErrNotDelivered).
+func IsRefundable(ctx context.Context, err error) bool {
+	return errors.Is(err, ErrNotDelivered) || IsUpstreamFailure(ctx, err)
+}
+
 // IsUpstreamFailure reports a provider failure that cost nothing to refund: err wraps
 // ErrUpstream and the request was not canceled by the client (a canceled call may still have
 // been billed).

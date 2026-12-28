@@ -101,9 +101,18 @@ SELECT value FROM ins UNION ALL SELECT value FROM billing_settings WHERE key = $
 -- name: CountFoundingGrants :one
 SELECT count(*) FROM subscriptions WHERE campaign = 'founding';
 
--- name: CountRecentUserEvents :one
--- POST /api/events rate limit.
-SELECT count(*) FROM app_events WHERE user_id = $1 AND created_at > sqlc.arg(since)::timestamptz;
+-- name: LockUserEvents :exec
+-- POST /api/events: serialises one learner's event inserts (transaction-scoped), so the
+-- count-and-insert below holds under parallel requests.
+SELECT pg_advisory_xact_lock(hashtextextended('app_events:' || sqlc.arg(user_id)::uuid::text, 0));
+
+-- name: InsertClientEvent :execrows
+-- An app event, only while the learner sent fewer than max client events since `since`
+-- (server-side events do not count). 0 rows = rate limited.
+INSERT INTO app_events (user_id, name, props, source)
+SELECT sqlc.arg(user_id)::uuid, sqlc.arg(name), sqlc.arg(props), 'client'
+WHERE (SELECT count(*) FROM app_events
+       WHERE user_id = sqlc.arg(user_id)::uuid AND source = 'client' AND created_at > sqlc.arg(since)::timestamptz) < sqlc.arg(max_events)::int;
 
 -- name: DeleteOldAppEvents :execrows
 DELETE FROM app_events WHERE created_at < $1;

@@ -115,7 +115,12 @@ func (a *JWTAuth) meter(metric string, mock bool) echo.MiddlewareFunc {
 			if mock && mockCovers(c) {
 				if raw := c.Request().Header.Get(HeaderMockTest); raw != "" {
 					if sid, err := uuid.Parse(raw); err == nil {
-						if used, err := m.UseMock(ctx, userID, sid); err == nil && used {
+						used, err := m.UseMock(ctx, userID, sid)
+						var qe *service.QuotaError
+						if errors.As(err, &qe) { // the AI kill switch also counts mock-test calls
+							return ReserveErrorResponse(c, m, userID, err)
+						}
+						if err == nil && used {
 							c.Set(ContextKeyMockSession, sid)
 							err := next(c)
 							switch outcome(c, err) {
@@ -187,7 +192,7 @@ func outcome(c echo.Context, err error) callOutcome {
 	if err == nil && c.Response().Status < http.StatusBadRequest {
 		return outcomeBilled
 	}
-	if service.IsUpstreamFailure(c.Request().Context(), err) {
+	if service.IsRefundable(c.Request().Context(), err) {
 		return outcomeRefund
 	}
 	return outcomeKept

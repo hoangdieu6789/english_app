@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -97,7 +98,7 @@ func (b BankConfig) Validate() error {
 		return errors.New("BANK_ACCOUNT_NO must be 4-19 digits")
 	case !reBankName.MatchString(b.AccountName):
 		return errors.New("BANK_ACCOUNT_NAME must be ASCII upper case letters and spaces (no diacritics)")
-	case len(b.BankName) > 60:
+	case utf8.RuneCountInString(b.BankName) > 60: // characters: "Ngân hàng …" is fine
 		return errors.New("BANK_NAME is too long")
 	}
 	return nil

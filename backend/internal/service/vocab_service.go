@@ -206,11 +206,12 @@ func (s *VocabService) Goals(ctx context.Context, userID uuid.UUID) (*Goals, err
 func (s *VocabService) AddNewWords(ctx context.Context, userID uuid.UUID, lang string, n int) ([]*domain.VocabWord, error) {
 	lang = i18n.Normalize(lang)
 	if s.enricher == nil {
-		return nil, ErrVocabUnenriched
+		return nil, fmt.Errorf("%w: %w", ErrVocabUnenriched, ErrNoProvider)
 	}
 	if n < 1 || n > maxNewWords {
 		n = 10
 	}
+	var enrichErr error
 	g, err := s.Goals(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -228,6 +229,7 @@ func (s *VocabService) AddNewWords(ctx context.Context, userID uuid.UUID, lang s
 	}
 	if err := s.enrich(ctx, words, lang); err != nil {
 		log.Printf("vocab: enrich: %v", err)
+		enrichErr = err
 	}
 	var added []*domain.VocabWord
 	for _, w := range words {
@@ -236,7 +238,12 @@ func (s *VocabService) AddNewWords(ctx context.Context, userID uuid.UUID, lang s
 		}
 	}
 	if len(added) == 0 {
-		return nil, ErrVocabUnenriched
+		// Keep the cause visible to the meter: a provider failure (or a reply with no usable
+		// details) gives the learner's unit back; a failed save after the call does not.
+		if enrichErr == nil {
+			enrichErr = asUpstream(errors.New("the AI returned no usable word details"))
+		}
+		return nil, fmt.Errorf("%w: %w", ErrVocabUnenriched, enrichErr)
 	}
 	// All the cards or none: a failure half-way leaves no part of the batch. Written in ID order
 	// (a copy: the response keeps the PickNew order), so two batches saved at once for the same
@@ -283,7 +290,7 @@ func (s *VocabService) enrich(ctx context.Context, words []*domain.VocabWord, la
 	defer cancel()
 	infos, err := s.enricher.Enrich(ctx, missing, examples, lang)
 	if err != nil {
-		return err
+		return asUpstream(err)
 	}
 	for _, w := range words {
 		info, ok := infos[w.Word]
