@@ -42,6 +42,9 @@ var (
 	ErrClassCodeInvalid  = errors.New("wrong or expired class code")
 	ErrClassJoinLimited  = errors.New("too many class code attempts")
 	ErrClassConsent      = errors.New("consent required")
+	// ErrClassConsentStale: the join request names another consent text version than the
+	// current one (the page showed an older text): the learner must read the new one.
+	ErrClassConsentStale = errors.New("consent text changed")
 	ErrClassFull         = errors.New("the class is full")
 	ErrClassOwn          = errors.New("cannot join your own class")
 	ErrClassForbidden    = errors.New("not allowed")
@@ -79,8 +82,10 @@ const (
 	AuditClassCodeRegenerate = "class.code.regenerate"
 	AuditClassCodeDisable    = "class.code.disable"
 	AuditClassMemberJoin     = "class.member.join"
-	AuditClassMemberLeave    = "class.member.leave"
-	AuditClassMemberRemove   = "class.member.remove"
+	// AuditClassMemberReconsent: a current member agreed to a newer consent text.
+	AuditClassMemberReconsent = "class.member.reconsent"
+	AuditClassMemberLeave     = "class.member.leave"
+	AuditClassMemberRemove    = "class.member.remove"
 )
 
 // classCodeAlphabet: 32 letters and digits without the look-alikes I, O, 0, 1 (the DB CHECK
@@ -161,21 +166,39 @@ func lockClassActor(ctx context.Context, r repository.ClassRepository, actor Act
 
 // cleanClassName collapses white space and refuses control and format characters (NUL,
 // bidi overrides, zero-width marks: Unicode Cc and Cf), which could break the DB call or fake
-// what a learner reads before joining.
+// what a learner reads before joining. A name needs at least one visible letter or digit
+// (Hangul fillers such as U+3164 / U+115F are "letters" that print as nothing, and braille
+// blank U+2800 is a symbol: names of only those look empty).
 func cleanClassName(name string) (string, error) {
 	if !utf8.ValidString(name) {
 		return "", ErrClassInvalid
 	}
 	name = strings.Join(strings.Fields(name), " ")
+	visible := false
 	for _, r := range name {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return "", ErrClassInvalid
 		}
+		if (unicode.IsLetter(r) || unicode.IsNumber(r)) && !invisibleLetter(r) {
+			visible = true
+		}
+	}
+	if !visible {
+		return "", ErrClassInvalid
 	}
 	if n := utf8.RuneCountInString(name); n < 1 || n > ClassMaxName {
 		return "", ErrClassInvalid
 	}
 	return name, nil
+}
+
+// invisibleLetter: letters that render as blank space (Hangul fillers, Khmer inherent vowels).
+func invisibleLetter(r rune) bool {
+	switch r {
+	case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x17B4, 0x17B5:
+		return true
+	}
+	return false
 }
 
 func notFoundAs(err, as error) error {
@@ -521,12 +544,17 @@ func (s *ClassService) Preview(ctx context.Context, userID uuid.UUID, raw string
 	return c, nil
 }
 
-// Join adds the learner to the class of code. consent must be true (the learner ticked the
-// consent text, version ClassConsentVersion, stored on the membership). Joining a class they
-// are already in changes nothing. Audited as class.member.join.
-func (s *ClassService) Join(ctx context.Context, userID uuid.UUID, raw string, consent bool, ip string) (*domain.LearnerClass, error) {
+// Join adds the learner to the class of code. consent must be true and consentVersion the
+// version of the text the page showed (it must be ClassConsentVersion: an older page gets
+// ErrClassConsentStale and shows the new text); the version is stored on the membership.
+// Joining a class they are already in stores a newer consent version (audited as
+// class.member.reconsent) or changes nothing. Audited as class.member.join.
+func (s *ClassService) Join(ctx context.Context, userID uuid.UUID, raw string, consent bool, consentVersion, ip string) (*domain.LearnerClass, error) {
 	if !consent {
 		return nil, ErrClassConsent
+	}
+	if consentVersion != ClassConsentVersion {
+		return nil, ErrClassConsentStale
 	}
 	code, ok := NormalizeClassCode(raw)
 	if err := s.claimAttempt(ctx, userID); err != nil {
@@ -551,11 +579,17 @@ func (s *ClassService) Join(ctx context.Context, userID uuid.UUID, raw string, c
 		if err != nil {
 			return err
 		}
-		joinedAt, created, err := r.AddMember(ctx, c.ID, userID, ClassConsentVersion)
+		joinedAt, created, reconsented, err := r.AddMember(ctx, c.ID, userID, ClassConsentVersion)
 		if err != nil {
 			return err
 		}
 		out = &domain.LearnerClass{ID: c.ID, Name: c.Name, TeacherEmail: c.TeacherEmail, JoinedAt: joinedAt}
+		if reconsented {
+			return r.InsertAudit(ctx, domain.AuditRecord{
+				ActorID: &userID, Action: AuditClassMemberReconsent, TargetType: "class", TargetID: c.ID.String(),
+				Detail: map[string]any{"userId": userID.String(), "consentVersion": ClassConsentVersion}, IP: ip,
+			})
+		}
 		if !created {
 			return nil
 		}

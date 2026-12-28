@@ -43,7 +43,9 @@ type ClassRepository interface {
 	// RemovedSince: the teacher removed the learner from the class after since.
 	RemovedSince(ctx context.Context, classID, userID uuid.UUID, since time.Time) (bool, error)
 	// AddMember adds a current membership; created=false when the learner already is one.
-	AddMember(ctx context.Context, classID, userID uuid.UUID, consentVersion string) (joinedAt time.Time, created bool, err error)
+	// AddMember adds a current membership; for a learner who is already a member it stores a
+	// newer consent version (reconsented) or changes nothing.
+	AddMember(ctx context.Context, classID, userID uuid.UUID, consentVersion string) (joinedAt time.Time, created, reconsented bool, err error)
 	ListForLearner(ctx context.Context, userID uuid.UUID) ([]domain.LearnerClass, error)
 	Leave(ctx context.Context, classID, userID uuid.UUID) error // ErrNotFound when not a current member
 
@@ -263,19 +265,26 @@ func (r *classRepository) CountCurrentMembers(ctx context.Context, classID uuid.
 	return int(n), err
 }
 
-func (r *classRepository) AddMember(ctx context.Context, classID, userID uuid.UUID, consentVersion string) (time.Time, bool, error) {
+func (r *classRepository) AddMember(ctx context.Context, classID, userID uuid.UUID, consentVersion string) (time.Time, bool, bool, error) {
 	row, err := r.q.ClassMemberInsert(ctx, sqlcgen.ClassMemberInsertParams{ClassID: classID, UserID: userID, ConsentVersion: consentVersion})
 	if err == nil {
-		return row.JoinedAt.Time, true, nil
+		return row.JoinedAt.Time, true, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return time.Time{}, false, err
+		return time.Time{}, false, false, err
+	}
+	joined, err := r.q.ClassMemberReconsent(ctx, sqlcgen.ClassMemberReconsentParams{ClassID: classID, UserID: userID, ConsentVersion: consentVersion})
+	if err == nil {
+		return joined.Time, false, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, false, err
 	}
 	cur, err := r.q.ClassCurrentMembership(ctx, sqlcgen.ClassCurrentMembershipParams{ClassID: classID, UserID: userID})
 	if err != nil {
-		return time.Time{}, false, err
+		return time.Time{}, false, false, err
 	}
-	return cur.JoinedAt.Time, false, nil
+	return cur.JoinedAt.Time, false, false, nil
 }
 
 func (r *classRepository) ListForLearner(ctx context.Context, userID uuid.UUID) ([]domain.LearnerClass, error) {

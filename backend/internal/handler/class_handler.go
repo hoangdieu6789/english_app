@@ -84,6 +84,8 @@ func classErr(c echo.Context, err error, what string) error {
 		return coded(http.StatusTooManyRequests, "class_join_limited", i18n.MsgClassJoinLimit)
 	case errors.Is(err, service.ErrClassConsent):
 		return coded(http.StatusBadRequest, "consent_required", i18n.MsgClassConsent)
+	case errors.Is(err, service.ErrClassConsentStale):
+		return coded(http.StatusConflict, "consent_outdated", i18n.MsgClassConsentOutdated)
 	case errors.Is(err, service.ErrClassFull):
 		return coded(http.StatusConflict, "class_full", i18n.MsgClassFull)
 	case errors.Is(err, service.ErrClassOwn):
@@ -318,6 +320,8 @@ func (h *ClassHandler) MyClasses(c echo.Context) error {
 type classCodeBody struct {
 	Code    string `json:"code" validate:"max=40"`
 	Consent bool   `json:"consent"`
+	// ConsentVersion: the version of the consent text the page showed (join only).
+	ConsentVersion string `json:"consentVersion" validate:"max=40"`
 }
 
 // Preview: POST /classes/preview {"code"} → who the class and the teacher are (shown with the
@@ -351,7 +355,7 @@ func (h *ClassHandler) Join(c echo.Context) error {
 	if err := bindValid(c, &req, "invalid request body", "invalid code"); err != nil {
 		return err
 	}
-	cl, err := h.svc.Join(c.Request().Context(), uid, req.Code, req.Consent, c.RealIP())
+	cl, err := h.svc.Join(c.Request().Context(), uid, req.Code, req.Consent, req.ConsentVersion, c.RealIP())
 	if err != nil {
 		return classErr(c, err, "join the class")
 	}

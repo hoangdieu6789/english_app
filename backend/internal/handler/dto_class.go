@@ -69,18 +69,17 @@ type classMemberListJSON struct {
 // Scores are rounded (0 decimals for 0-100 scores, 0.5 steps for the band like IELTS);
 // null = no data in the window.
 type classMemberSummaryJSON struct {
-	UserID              string     `json:"userId"`
-	Email               string     `json:"email"`
-	JoinedAt            time.Time  `json:"joinedAt"`
-	Streak              int        `json:"streak"`
-	Attempts7d          int        `json:"attempts7d"`
-	Attempts30d         int        `json:"attempts30d"`
-	AttemptsSinceJoined int        `json:"attemptsSinceJoined"`
-	AvgScore30d         *float64   `json:"avgScore30d"`
-	AvgFluency30d       *float64   `json:"avgFluency30d"`
-	BandEstimate30d     *float64   `json:"bandEstimate30d"`
-	BandedAnswers30d    int        `json:"bandedAnswers30d"`
-	LastActiveAt        *time.Time `json:"lastActiveAt"`
+	UserID           string     `json:"userId"`
+	Email            string     `json:"email"`
+	JoinedAt         time.Time  `json:"joinedAt"`
+	Streak           int        `json:"streak"`
+	Attempts7d       int        `json:"attempts7d"`
+	Attempts30d      int        `json:"attempts30d"`
+	AvgScore30d      *float64   `json:"avgScore30d"`
+	AvgFluency30d    *float64   `json:"avgFluency30d"`
+	BandEstimate30d  *float64   `json:"bandEstimate30d"`
+	BandedAnswers30d int        `json:"bandedAnswers30d"`
+	LastActiveAt     *time.Time `json:"lastActiveAt"`
 }
 
 type classProgressJSON struct {
@@ -120,7 +119,7 @@ func toClassProgressJSON(c *domain.Class, rows []domain.ClassMemberSummary, now 
 	for _, r := range rows {
 		out.Members = append(out.Members, classMemberSummaryJSON{
 			UserID: r.UserID.String(), Email: r.Email, JoinedAt: r.JoinedAt.UTC(), Streak: r.Streak,
-			Attempts7d: r.Attempts7d, Attempts30d: r.Attempts30d, AttemptsSinceJoined: r.AttemptsTotal,
+			Attempts7d: r.Attempts7d, Attempts30d: r.Attempts30d,
 			AvgScore30d: roundScore(r.Score30d, r.Attempts30d), AvgFluency30d: roundScore(r.Fluency30d, r.Attempts30d),
 			BandEstimate30d: roundBand(r.Band30d, r.Banded30d), BandedAnswers30d: r.Banded30d,
 			LastActiveAt: utcPtr(r.LastActiveAt),

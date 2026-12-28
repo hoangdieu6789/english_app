@@ -35,6 +35,7 @@ CREATE TABLE class_members (
   user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   joined_at       TIMESTAMPTZ NOT NULL DEFAULT now(),   -- joining after the consent text = consent
   consent_version TEXT NOT NULL,                        -- which consent text the learner saw
+  consented_at    TIMESTAMPTZ NOT NULL DEFAULT now(),   -- when; joining again with a newer text updates both
   left_at         TIMESTAMPTZ NULL,
   left_reason     TEXT NULL CONSTRAINT class_members_left_reason_check CHECK (left_reason IN ('left', 'removed')),
   CONSTRAINT class_members_left CHECK ((left_at IS NULL) = (left_reason IS NULL)),

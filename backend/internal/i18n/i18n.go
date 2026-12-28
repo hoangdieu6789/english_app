@@ -113,18 +113,19 @@ const (
 	// MsgProviderUnavailable: payOS did not answer when the payment link was made (P3).
 	MsgProviderUnavailable = "provider_unavailable"
 	// SUB-001 P4 classes.
-	MsgClassCodeInvalid  = "class_code_invalid"
-	MsgClassJoinLimit    = "class_join_limit"
-	MsgClassConsent      = "class_consent"
-	MsgClassFull         = "class_full"
-	MsgClassOwn          = "class_own"
-	MsgClassInvalid      = "class_invalid"
-	MsgClassTooMany      = "class_too_many"
-	MsgClassArchived     = "class_archived"
-	MsgClassNotFound     = "class_not_found"
-	MsgClassMemberAbsent = "class_member_absent"
-	MsgClassRemoved      = "class_removed"
-	MsgClassCodeDays     = "class_code_days"
+	MsgClassCodeInvalid     = "class_code_invalid"
+	MsgClassJoinLimit       = "class_join_limit"
+	MsgClassConsent         = "class_consent"
+	MsgClassConsentOutdated = "class_consent_outdated"
+	MsgClassFull            = "class_full"
+	MsgClassOwn             = "class_own"
+	MsgClassInvalid         = "class_invalid"
+	MsgClassTooMany         = "class_too_many"
+	MsgClassArchived        = "class_archived"
+	MsgClassNotFound        = "class_not_found"
+	MsgClassMemberAbsent    = "class_member_absent"
+	MsgClassRemoved         = "class_removed"
+	MsgClassCodeDays        = "class_code_days"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -161,6 +162,7 @@ var backendMessages = map[string]map[string]string{
 		MsgClassCodeInvalid:      "Mã lớp không đúng hoặc đã hết hạn. Hỏi lại giáo viên mã mới.",
 		MsgClassJoinLimit:        "Bạn đã nhập sai mã lớp quá nhiều lần. Hãy đợi 15 phút rồi thử lại.",
 		MsgClassConsent:          "Hãy đồng ý cho giáo viên xem tóm tắt tiến độ trước khi vào lớp.",
+		MsgClassConsentOutdated:  "Nội dung đồng ý đã thay đổi. Hãy tải lại trang, đọc lại và đánh dấu để vào lớp.",
 		MsgClassFull:             "Lớp đã đủ học viên.",
 		MsgClassOwn:              "Bạn không thể vào lớp của chính mình.",
 		MsgClassInvalid:          "Tên lớp cần từ 1 đến 80 ký tự.",
@@ -221,6 +223,7 @@ var backendMessages = map[string]map[string]string{
 		MsgClassCodeInvalid:      "The class code is wrong or has expired. Ask your teacher for a new one.",
 		MsgClassJoinLimit:        "Too many wrong class codes. Wait 15 minutes and try again.",
 		MsgClassConsent:          "Please agree that the teacher can see your progress summary before joining.",
+		MsgClassConsentOutdated:  "What the teacher sees has changed. Reload the page, read it again and tick the box to join.",
 		MsgClassFull:             "This class is full.",
 		MsgClassOwn:              "You cannot join your own class.",
 		MsgClassInvalid:          "A class name needs 1 to 80 characters.",

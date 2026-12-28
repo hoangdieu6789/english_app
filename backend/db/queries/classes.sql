@@ -146,6 +146,12 @@ INSERT INTO class_members (class_id, user_id, consent_version) VALUES ($1, $2, $
 ON CONFLICT (class_id, user_id) WHERE left_at IS NULL DO NOTHING
 RETURNING id, joined_at;
 
+-- name: ClassMemberReconsent :one
+-- A current member joins again after the consent text changed: the newer version is stored.
+UPDATE class_members SET consent_version = $3, consented_at = now()
+WHERE class_id = $1 AND user_id = $2 AND left_at IS NULL AND consent_version <> $3
+RETURNING joined_at;
+
 -- name: ClassCurrentMembership :one
 SELECT id, joined_at FROM class_members WHERE class_id = $1 AND user_id = $2 AND left_at IS NULL;
 

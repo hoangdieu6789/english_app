@@ -69,7 +69,7 @@ func (env *adminEnv) newClass(token, name string) classJSONResp {
 
 func (env *adminEnv) join(token, code string) apiResp {
 	env.t.Helper()
-	return env.doIP(http.MethodPost, "/api/classes/join", token, `{"code":"`+code+`","consent":true}`, randomIP())
+	return env.doIP(http.MethodPost, "/api/classes/join", token, `{"code":"`+code+`","consent":true,"consentVersion":"`+service.ClassConsentVersion+`"}`, randomIP())
 }
 
 func randomIP() string {
@@ -394,7 +394,7 @@ func TestDBClassJoinLeaveAndPrivacy(t *testing.T) {
 		t.Fatalf("members: %+v", pj.Members)
 	}
 	m := pj.Members[0]
-	if m.UserID != learnerID.String() || m.Attempts7d != 2 || m.Attempts30d != 2 || m.AttemptsSinceJoined != 2 ||
+	if m.UserID != learnerID.String() || m.Attempts7d != 2 || m.Attempts30d != 2 ||
 		m.AvgScore30d == nil || *m.AvgScore30d != 75 || m.BandEstimate30d == nil || *m.BandEstimate30d != 6.5 ||
 		m.BandedAnswers30d != 1 || m.LastActiveAt == nil || m.Streak != 1 {
 		t.Fatalf("summary: %+v", m)
@@ -406,7 +406,7 @@ func TestDBClassJoinLeaveAndPrivacy(t *testing.T) {
 	}
 	env.classAttempt(learnerID, now.Add(-24*time.Hour), 60, 0)
 	pj = decode[classProgressJSON](t, env.do(http.MethodGet, "/api/teacher/classes/"+c.ID+"/progress", teacher, ""))
-	if m := pj.Members[0]; m.Streak != 3 || m.AttemptsSinceJoined != 4 { // today, yesterday, 2 days ago (the pre-join one is now inside)
+	if m := pj.Members[0]; m.Streak != 3 || m.Attempts7d != 4 { // today, yesterday, 2 days ago (the pre-join one is now inside)
 		t.Fatalf("after moving the join: %+v", m)
 	}
 	env.expect(env.do(http.MethodGet, "/api/teacher/classes/"+c.ID+"/progress?tz=Mars/Base", teacher, ""), 400, "bad tz")
@@ -426,7 +426,7 @@ func TestDBClassJoinLeaveAndPrivacy(t *testing.T) {
 	}
 	env.expect(env.do(http.MethodDelete, "/api/teacher/classes/"+c.ID+"/members/"+l2ID.String(), teacher, ""), 404, "remove twice")
 	for _, path := range []string{"/api/classes/preview", "/api/classes/join"} {
-		r := env.doIP(http.MethodPost, path, learner2, `{"code":"`+code+`","consent":true}`, randomIP())
+		r := env.doIP(http.MethodPost, path, learner2, `{"code":"`+code+`","consent":true,"consentVersion":"`+service.ClassConsentVersion+`"}`, randomIP())
 		if r.code != 403 || r.errCode() != "class_removed" {
 			t.Fatalf("removed learner %s with the same code: %d %s", path, r.code, r.body)
 		}
@@ -461,7 +461,7 @@ func TestDBClassJoinLeaveAndPrivacy(t *testing.T) {
 	}
 
 	// Vietnamese error message.
-	r = env.doReq(http.MethodPost, "/api/classes/join", learner, "vi", `{"code":"ZZZZZZZZ","consent":true}`)
+	r = env.doReq(http.MethodPost, "/api/classes/join", learner, "vi", `{"code":"ZZZZZZZZ","consent":true,"consentVersion":"`+service.ClassConsentVersion+`"}`)
 	if r.code != 404 || !strings.Contains(r.body, "Mã lớp không đúng") {
 		t.Fatalf("vi message: %d %s", r.code, r.body)
 	}
@@ -494,7 +494,7 @@ func TestDBClassJoinBruteForce(t *testing.T) {
 			if i%2 == 0 {
 				path = "/api/classes/preview"
 			}
-			r := env.doIP(http.MethodPost, path, learner, `{"code":"`+guess+`","consent":true}`, randomIP())
+			r := env.doIP(http.MethodPost, path, learner, `{"code":"`+guess+`","consent":true,"consentVersion":"`+service.ClassConsentVersion+`"}`, randomIP())
 			codes[i] = r.code
 			if r.code == 429 && r.errCode() != "class_join_limited" {
 				t.Errorf("429 without class_join_limited: %s", r.body)
@@ -578,7 +578,7 @@ func TestDTOClassProgressHasNoPrivateFields(t *testing.T) {
 	sort.Strings(got)
 	want := []string{
 		"class", "class.archived", "class.id", "class.memberCount", "class.name", "generatedAt", "members",
-		"members.[].attempts30d", "members.[].attempts7d", "members.[].attemptsSinceJoined", "members.[].avgFluency30d",
+		"members.[].attempts30d", "members.[].attempts7d", "members.[].avgFluency30d",
 		"members.[].avgScore30d", "members.[].bandEstimate30d", "members.[].bandedAnswers30d", "members.[].email",
 		"members.[].joinedAt", "members.[].lastActiveAt", "members.[].streak", "members.[].userId",
 	}
@@ -616,14 +616,18 @@ func TestDTOClassProgressHasNoPrivateFields(t *testing.T) {
 }
 
 // TestClassConsentCoversEveryMemberField: everything the teacher API returns about a member
-// (/members and /progress) is named in the consent list the learner agrees to (review: the
-// e-mail and the join date were missing). A new member field fails here until it is mapped
-// to a consent entry (and the consent version is bumped).
+// is named in the consent list the learner agrees to (review: the e-mail and the join date
+// were missing; then attemptsSinceJoined). Not a fixed list of DTO types: the test calls EVERY
+// GET route under /api/teacher of the real router (taken from the router itself) for a class
+// with a member who practised, walks every JSON object in the answers, and every object that
+// describes a person (has "userId" or "email") must have only keys mapped to a consent entry.
+// A new route or field that returns member data fails here until it is mapped (and the
+// consent version is bumped).
 func TestClassConsentCoversEveryMemberField(t *testing.T) {
 	consentOf := map[string]string{
 		"userId": "", // opaque id, not shown
 		"email":  "email", "joinedAt": "joined", "streak": "streak",
-		"attempts7d": "attempts", "attempts30d": "attempts", "attemptsSinceJoined": "attempts",
+		"attempts7d": "attempts", "attempts30d": "attempts",
 		"avgScore30d": "scores", "avgFluency30d": "scores",
 		"bandEstimate30d": "bandEstimate", "bandedAnswers30d": "bandEstimate",
 		"lastActiveAt": "lastActive",
@@ -632,20 +636,134 @@ func TestClassConsentCoversEveryMemberField(t *testing.T) {
 	for _, f := range classSharedFields {
 		shared[f] = true
 	}
-	for _, typ := range []reflect.Type{reflect.TypeOf(classMemberJSON{}), reflect.TypeOf(classMemberSummaryJSON{})} {
-		for i := 0; i < typ.NumField(); i++ {
-			key := strings.Split(typ.Field(i).Tag.Get("json"), ",")[0]
-			c, ok := consentOf[key]
-			if !ok {
-				t.Errorf("%s.%s (%q) is not mapped to a consent entry", typ.Name(), typ.Field(i).Name, key)
-				continue
+	env := newAdminEnv(t)
+	_, owner := env.user("owner", "owner")
+	teacherID, teacher := env.user("teacher", "learner")
+	learnerID, learner := env.user("learner", "learner")
+	env.expect(env.do(http.MethodPut, "/api/admin/users/"+teacherID.String()+"/role", owner, `{"role":"teacher"}`), 200, "make teacher")
+	c := env.newClass(teacher, "Consent walk")
+	env.expect(env.join(learner, *c.JoinCode), 200, "join")
+	var joinedAt time.Time
+	_ = env.pool.QueryRow(context.Background(), `SELECT joined_at FROM class_members WHERE user_id = $1`, learnerID).Scan(&joinedAt)
+	env.classAttempt(learnerID, joinedAt.Add(time.Second), 80, 6.5)
+
+	routes := 0
+	seen := map[string]bool{} // every member key seen
+	for _, rt := range env.e.Routes() {
+		if rt.Method != http.MethodGet || !strings.HasPrefix(rt.Path, "/api/teacher") {
+			continue
+		}
+		path := strings.NewReplacer(":id", c.ID, ":userId", learnerID.String()).Replace(rt.Path)
+		r := env.do(http.MethodGet, path, teacher, "")
+		env.expect(r, http.StatusOK, rt.Path)
+		routes++
+		var v any
+		if err := json.Unmarshal([]byte(r.body), &v); err != nil {
+			t.Fatalf("%s: %v", rt.Path, err)
+		}
+		var walk func(where string, x any)
+		walk = func(where string, x any) {
+			switch x := x.(type) {
+			case map[string]any:
+				_, hasID := x["userId"]
+				_, hasEmail := x["email"]
+				for k, val := range x {
+					if hasID || hasEmail {
+						seen[k] = true
+						cons, ok := consentOf[k]
+						switch {
+						case !ok:
+							t.Errorf("%s: member key %s.%s is not mapped to a consent entry", rt.Path, where, k)
+						case cons != "" && !shared[cons]:
+							t.Errorf("%s: %s needs %q in classSharedFields", rt.Path, k, cons)
+						}
+					}
+					walk(where+"."+k, val)
+				}
+			case []any:
+				for _, e := range x {
+					walk(where+"[]", e)
+				}
 			}
-			if c != "" && !shared[c] {
-				t.Errorf("%s needs %q in classSharedFields", key, c)
-			}
+		}
+		walk("", v)
+	}
+	if routes < 4 {
+		t.Fatalf("only %d GET /api/teacher routes walked", routes)
+	}
+	// The member data really was in the answers (the walk is not vacuous).
+	for _, k := range []string{"email", "joinedAt", "streak", "attempts7d", "avgScore30d", "bandEstimate30d", "lastActiveAt"} {
+		if !seen[k] {
+			t.Errorf("member key %q never seen in the teacher answers", k)
 		}
 	}
 	if service.ClassConsentVersion != "2026-12-class-v2" {
 		t.Errorf("consent version %q", service.ClassConsentVersion)
+	}
+}
+
+// Joining needs the consent text version the server has; an older page gets 409
+// consent_outdated. Joining again with the current version updates a member's stored version
+// (audited as class.member.reconsent).
+func TestDBClassConsentVersionOnJoin(t *testing.T) {
+	env := newAdminEnv(t)
+	_, owner := env.user("owner", "owner")
+	teacherID, teacher := env.user("teacher", "learner")
+	learnerID, learner := env.user("learner", "learner")
+	env.expect(env.do(http.MethodPut, "/api/admin/users/"+teacherID.String()+"/role", owner, `{"role":"teacher"}`), 200, "make teacher")
+	c := env.newClass(teacher, "Versions")
+	for name, body := range map[string]string{
+		"old version": `{"code":"` + *c.JoinCode + `","consent":true,"consentVersion":"2026-12-class-v1"}`,
+		"no version":  `{"code":"` + *c.JoinCode + `","consent":true}`,
+	} {
+		r := env.doIP(http.MethodPost, "/api/classes/join", learner, body, randomIP())
+		if r.code != http.StatusConflict || r.errCode() != "consent_outdated" {
+			t.Fatalf("%s: %d %s", name, r.code, r.body)
+		}
+	}
+	env.expect(env.join(learner, *c.JoinCode), 200, "join")
+	var version string
+	_ = env.pool.QueryRow(context.Background(), `SELECT consent_version FROM class_members WHERE user_id = $1 AND left_at IS NULL`, learnerID).Scan(&version)
+	if version != service.ClassConsentVersion {
+		t.Fatalf("stored version %q", version)
+	}
+	// A member who agreed to an older text joins again with the current one: stored, audited.
+	if _, err := env.pool.Exec(context.Background(), `UPDATE class_members SET consent_version = '2026-12-class-v1' WHERE user_id = $1`, learnerID); err != nil {
+		t.Fatal(err)
+	}
+	env.expect(env.join(learner, *c.JoinCode), 200, "join again")
+	_ = env.pool.QueryRow(context.Background(), `SELECT consent_version FROM class_members WHERE user_id = $1 AND left_at IS NULL`, learnerID).Scan(&version)
+	if version != service.ClassConsentVersion || env.audits("class.member.reconsent", c.ID, &learnerID) != 1 {
+		t.Fatalf("re-join: version %q, reconsent audits %d", version, env.audits("class.member.reconsent", c.ID, &learnerID))
+	}
+	// Same version again: nothing changes, no new audit row.
+	env.expect(env.join(learner, *c.JoinCode), 200, "join a third time")
+	if env.audits("class.member.reconsent", c.ID, &learnerID) != 1 || env.audits("class.member.join", c.ID, &learnerID) != 1 {
+		t.Fatal("a same-version re-join was audited")
+	}
+}
+
+// Class names need a visible letter or digit: names of only Hangul fillers or braille blanks
+// look empty and are refused.
+func TestDBClassNameNeedsAVisibleCharacter(t *testing.T) {
+	env := newAdminEnv(t)
+	_, owner := env.user("owner", "owner")
+	teacherID, teacher := env.user("teacher", "learner")
+	env.expect(env.do(http.MethodPut, "/api/admin/users/"+teacherID.String()+"/role", owner, `{"role":"teacher"}`), 200, "make teacher")
+	for _, name := range []string{"\u3164", "\u115f\u115f", "\u2800 \u2800", "\u3164\u2800\uffa0", "...", "- -"} {
+		r := env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"`+name+`"}`)
+		if r.code != http.StatusBadRequest {
+			t.Errorf("name %q: %d %s", name, r.code, r.body)
+		}
+	}
+	for _, name := range []string{"Lớp 10A", "\u3164 IELTS 7", "9", "日本語"} {
+		r := env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"`+name+`"}`)
+		if r.code != http.StatusCreated {
+			t.Errorf("name %q: %d %s", name, r.code, r.body)
+		}
+	}
+	c := env.newClass(teacher, "Rename me")
+	if r := env.do(http.MethodPatch, "/api/teacher/classes/"+c.ID, teacher, `{"name":"\u3164"}`); r.code != http.StatusBadRequest {
+		t.Errorf("rename to a filler: %d %s", r.code, r.body)
 	}
 }

@@ -74,6 +74,7 @@ type ClassMember struct {
 	UserID         uuid.UUID          `json:"user_id"`
 	JoinedAt       pgtype.Timestamptz `json:"joined_at"`
 	ConsentVersion string             `json:"consent_version"`
+	ConsentedAt    pgtype.Timestamptz `json:"consented_at"`
 	LeftAt         pgtype.Timestamptz `json:"left_at"`
 	LeftReason     pgtype.Text        `json:"left_reason"`
 }

@@ -541,6 +541,26 @@ func (q *Queries) ClassMemberInsert(ctx context.Context, arg ClassMemberInsertPa
 	return i, err
 }
 
+const classMemberReconsent = `-- name: ClassMemberReconsent :one
+UPDATE class_members SET consent_version = $3, consented_at = now()
+WHERE class_id = $1 AND user_id = $2 AND left_at IS NULL AND consent_version <> $3
+RETURNING joined_at
+`
+
+type ClassMemberReconsentParams struct {
+	ClassID        uuid.UUID `json:"class_id"`
+	UserID         uuid.UUID `json:"user_id"`
+	ConsentVersion string    `json:"consent_version"`
+}
+
+// A current member joins again after the consent text changed: the newer version is stored.
+func (q *Queries) ClassMemberReconsent(ctx context.Context, arg ClassMemberReconsentParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, classMemberReconsent, arg.ClassID, arg.UserID, arg.ConsentVersion)
+	var joined_at pgtype.Timestamptz
+	err := row.Scan(&joined_at)
+	return joined_at, err
+}
+
 const classMembersForTeacher = `-- name: ClassMembersForTeacher :many
 SELECT m.user_id, u.email, m.joined_at
 FROM classes c
