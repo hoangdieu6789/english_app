@@ -1,5 +1,6 @@
 // The teachers and classes API (backend/internal/handler/class_handler.go, SUB-001 P4). The
 // types mirror backend/internal/handler/dto_class.go. Join codes go only in POST bodies.
+import { CLASS_CONSENT_VERSION } from "./classes";
 import { postJSON, request } from "./http";
 import { queryKeys } from "./query-keys";
 
@@ -24,7 +25,6 @@ export type MemberSummary = {
   streak: number;
   attempts7d: number;
   attempts30d: number;
-  attemptsSinceJoined: number;
   avgScore30d: number | null;
   avgFluency30d: number | null;
   bandEstimate30d: number | null;
@@ -80,7 +80,8 @@ export const teacherApi = {
 export const learnerClassApi = {
   mine: () => request<{ classes: LearnerClass[]; consentVersion: string }>("/classes"),
   preview: (code: string) => postJSON<ClassPreview>("/classes/preview", { code }),
-  join: (code: string) => postJSON<LearnerClass>("/classes/join", { code, consent: true }),
+  // consentVersion: the consent text this page shows; the API refuses an older one (409 consent_outdated).
+  join: (code: string) => postJSON<LearnerClass>("/classes/join", { code, consent: true, consentVersion: CLASS_CONSENT_VERSION }),
   leave: (id: string) => postJSON<void>(`/classes/${encodeURIComponent(id)}/leave`),
 };
 

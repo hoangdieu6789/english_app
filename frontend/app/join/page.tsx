@@ -2,14 +2,16 @@
 
 // /join#CODE (SUB-001 P4 review): the class join link. The code is in the fragment, which no
 // server ever sees (no access log, no Referer). The page reads it once, takes it out of the
-// address bar (like /register#invite=) and keeps it for the sign-in round trip when the
-// learner is signed out (sessionStorage, an hour). /join/<code> still works.
+// address bar (like /register#invite=) and, only when nobody is signed in, keeps it for the
+// sign-in round trip (sessionStorage, an hour). A signed-in learner's code is never stored, so
+// it cannot be left behind for the next person on a shared browser (logout clears it too).
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { JoinView } from "@/components/classes/join-view";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import { joinCodeFromHash, savePendingJoin } from "@/lib/classes";
 import { urlWithoutHash } from "@/lib/invite-link";
+import { useSessionStore } from "@/lib/session-store";
 
 const WIDTH = 760;
 
@@ -27,7 +29,7 @@ export default function JoinPage() {
       }
       const c = joinCodeFromHash(hash);
       window.history.replaceState(window.history.state, "", urlWithoutHash(window.location.pathname, window.location.search));
-      if (c) savePendingJoin(window.sessionStorage, c);
+      if (c && !useSessionStore.getState().user) savePendingJoin(window.sessionStorage, c);
       setCode(c);
     }
     readCode();

@@ -1,4 +1,4 @@
-// Teachers and classes (SUB-001 P4): /teacher, /teacher/classes/[id], /join (#CODE or /join/[code]), the
+// Teachers and classes (SUB-001 P4): /teacher, /teacher/classes/[id], /join#CODE, the
 // Settings "Classes" section and the admin Classes tab.
 export const classes = {
   // Shared
@@ -92,6 +92,8 @@ export const classes = {
   "join.limited.body": "Too many wrong class codes. Wait 15 minutes and try again.",
   "join.own.title": "This is your class",
   "join.own.body": "You cannot join a class you teach.",
+  "join.outdated.title": "The consent text has changed",
+  "join.outdated.body": "Reload this page to read what the teacher will see now, then tick the box again.",
   "join.full.title": "This class is full",
   "join.full.body": "The class has reached its learner limit. Ask your teacher.",
   "join.removed.title": "You can't join with this code",

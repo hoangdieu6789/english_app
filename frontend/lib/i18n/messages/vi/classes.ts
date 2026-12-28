@@ -1,4 +1,4 @@
-// Giáo viên và lớp học (SUB-001 P4): /teacher, /teacher/classes/[id], /join (#MÃ hoặc /join/[code]), mục "Lớp
+// Giáo viên và lớp học (SUB-001 P4): /teacher, /teacher/classes/[id], /join#MÃ, mục "Lớp
 // học" trong Cài đặt và tab Lớp học của trang quản trị.
 export const classes = {
   // Dùng chung
@@ -92,6 +92,8 @@ export const classes = {
   "join.limited.body": "Bạn đã nhập sai mã lớp quá nhiều lần. Hãy đợi 15 phút rồi thử lại.",
   "join.own.title": "Đây là lớp của bạn",
   "join.own.body": "Bạn không thể vào lớp do chính mình dạy.",
+  "join.outdated.title": "Nội dung đồng ý đã thay đổi",
+  "join.outdated.body": "Tải lại trang để đọc những gì giáo viên sẽ thấy, rồi đánh dấu lại.",
   "join.full.title": "Lớp đã đủ học viên",
   "join.full.body": "Lớp đã đạt số học viên tối đa. Hãy hỏi giáo viên.",
   "join.removed.title": "Bạn không thể vào lớp bằng mã này",

@@ -57,8 +57,8 @@ function SharedList() {
   );
 }
 
-/** The join flow for a code (null = not a code): preview, consent, join. Shared by /join#CODE
- * and the older /join/CODE. Rendered inside AppShell (signed in only). */
+/** The join flow for a code (null = not a code): preview, consent, join (/join#CODE).
+ * Rendered inside AppShell (signed in only). */
 export function JoinView({ code }: { code: string | null }) {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -96,6 +96,9 @@ export function JoinView({ code }: { code: string | null }) {
     body = <Problem title={t("join.bad.title")} body={t("join.bad.body")} />;
   } else if (status === 429 || joinStatus === 429) {
     body = <Problem title={t("join.limited.title")} body={t("join.limited.body")} />;
+  } else if (errCode === "consent_outdated") {
+    // The consent text changed since this page was built (the API has a newer version).
+    body = <Problem title={t("join.outdated.title")} body={t("join.outdated.body")} />;
   } else if (status === 409 || joinStatus === 409) {
     body = errCode === "class_full" ? <Problem title={t("join.full.title")} body={t("join.full.body")} /> : <Problem title={t("join.own.title")} body={t("join.own.body")} />;
   } else if (errCode === "class_removed") {
@@ -182,7 +185,7 @@ export function JoinView({ code }: { code: string | null }) {
               <span>{t("join.submit")}</span>
             </button>
           </div>
-          {join.isError && joinStatus !== 404 && joinStatus !== 409 && joinStatus !== 429 && errCode !== "class_removed" && (
+          {join.isError && joinStatus !== 404 && joinStatus !== 409 && joinStatus !== 429 && errCode !== "class_removed" && errCode !== "consent_outdated" && (
             <p role="alert" className="cls-error">
               {join.error.message || t("join.failed")}
             </p>

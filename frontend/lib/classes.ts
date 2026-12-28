@@ -26,7 +26,7 @@ export function formatClassCode(code: string): string {
 
 /** The in-app join page of a code: the code rides in the fragment (/join#ABCD2345), which no
  * server log or Referer header ever sees; the page reads it and removes it from the address
- * bar. /join/<code> still works for older links. */
+ * bar. */
 export function joinPath(code: string): string {
   return `/join#${encodeURIComponent(code)}`;
 }
