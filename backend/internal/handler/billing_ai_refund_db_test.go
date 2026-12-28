@@ -33,6 +33,11 @@ func (failingEnricher) Enrich(context.Context, []string, map[string]string, stri
 func newFailingAIEnv(t *testing.T, llm service.LLMCompleter, enricher service.VocabEnricher) *adminEnv {
 	return newBillingAPIEnvWith(t, service.BankConfig{}, func(h *Handlers, pool *pgxpool.Pool) {
 		vocab := service.NewVocabService(repository.NewVocabRepository(pool), repository.NewUserRepository(pool), enricher)
+		// The word bank this test draws from: seeded here (idempotent), not left behind by
+		// another test, so the test also passes on a freshly migrated database.
+		if err := vocab.Seed(context.Background()); err != nil {
+			t.Fatalf("seed the word bank: %v", err)
+		}
 		coach := service.NewCoachService(llm, repository.NewCoachRepository(pool), repository.NewPronunciationRepository(pool), vocab)
 		h.Coach = NewCoachHandler(coach)
 		h.Ielts = NewIeltsHandler(nil, service.NewExaminerService(llm))
