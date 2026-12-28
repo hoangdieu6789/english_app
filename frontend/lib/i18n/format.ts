@@ -20,6 +20,16 @@ const SELECTOR = /^\s*(=\d+(?:\.\d+)?|zero|one|two|few|many|other)\s*\{/;
 
 const rulesCache = new Map<string, Intl.PluralRules>();
 
+// Languages with no grammatical plural: a block always takes "other". Not left to
+// Intl.PluralRules, because newer ICU data (ICU 79 / CLDR 48, e.g. Node 26 and new browsers)
+// gives Vietnamese a "one" category, which would pick a "one" form the vi text never meant.
+const NO_PLURAL = new Set(["vi"]);
+
+function pluralCategory(locale: string, value: number): string {
+  if (NO_PLURAL.has(locale.toLowerCase().split(/[-_]/)[0])) return "other";
+  return pluralRules(locale).select(value);
+}
+
 function pluralRules(locale: string): Intl.PluralRules {
   let r = rulesCache.get(locale);
   if (!r) {
@@ -76,7 +86,7 @@ function pickForm(forms: Map<string, string>, value: number, locale: string): st
   if (Number.isFinite(value)) {
     const exact = forms.get(`=${value}`);
     if (exact !== undefined) return exact;
-    const cat = forms.get(pluralRules(locale).select(value));
+    const cat = forms.get(pluralCategory(locale, value));
     if (cat !== undefined) return cat;
   }
   return forms.get("other");
