@@ -90,7 +90,7 @@ export default function AssignmentPage() {
                 </div>
               )}
               {a.closed && <p className="ds-hint">{t("hw.closedNote")}</p>}
-              <p className="ds-hint">
+              <p className="ds-hint hw-eye">
                 <Icon name="eye" /> {a.kind === "word_list" ? t("hw.teacherSeesWords") : t("hw.teacherSees")} {t("hw.teacherNever")}
               </p>
             </section>

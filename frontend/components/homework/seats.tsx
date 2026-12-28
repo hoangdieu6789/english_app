@@ -193,7 +193,7 @@ function GrantForm({ canWrite, onDone }: { canWrite: boolean; onDone: () => void
           <span>{t("seats.grant.submit")}</span>
         </button>
         {done && (
-          <span role="status" className="cls-sub">
+          <span role="status" className="cls-sub hw-eye">
             <Icon name="check" /> {t("seats.grant.done")}
           </span>
         )}

@@ -50,7 +50,7 @@ export function ConsentBanner({ classId, className }: { classId: string; classNa
   const outdated = agree.error && (agree.error as { code?: string }).code === "consent_outdated";
   return (
     <div className="hw-consent" role="region" aria-label={t("hw.consent.title")}>
-      <p style={{ margin: 0 }}>
+      <p className="hw-eye" style={{ margin: 0 }}>
         <Icon name="eye" /> {t("hw.consent.body", { name: className })}
       </p>
       <button type="button" className="ds-btn ds-btn-text ds-btn-sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>

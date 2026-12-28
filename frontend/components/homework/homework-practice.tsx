@@ -43,15 +43,9 @@ function partSet(a: LearnerAssignmentDetail, part: IeltsPart): { set: QuestionSe
 
 export function HomeworkPractice({ assignmentId, item }: { assignmentId: string; item: number | null }) {
   const { t } = useI18n();
-  const router = useRouter();
-  const qc = useQueryClient();
   const q = useQuery({ queryKey: queryKeys.myAssignment(assignmentId), queryFn: () => learnerHomeworkApi.get(assignmentId), staleTime: 30_000 });
   const view = queryView(q);
   const a = q.data;
-  // The part on screen: fixed when the page opens (the asked item, else the first open one);
-  // after Part 2 the Part 3 questions follow.
-  const [part, setPart] = useState<IeltsPart | null>(null);
-  const [startPos, setStartPos] = useState<number | null>(null);
   const back = `/assignments/${assignmentId}`;
 
   if (view.loading) {
@@ -86,13 +80,25 @@ export function HomeworkPractice({ assignmentId, item }: { assignmentId: string;
     );
   }
 
-  const first = pickItem(a.items, item);
-  const current: IeltsPart = part ?? ((first?.taskType as Exclude<HomeworkTaskType, "word">) || "part1");
-  const { set, positions } = partSet(a, current);
-  const wanted = startPos ?? (part === null ? (first?.position ?? positions[0]) : positions[0]);
-  const startIndex = Math.max(0, positions.indexOf(wanted));
+  return <HomeworkRun key={a.id} a={a} item={item} back={back} />;
+}
+
+/** The practice run of a loaded assignment. The part and the first question are fixed when it
+ * opens (a refetch after each answer must not jump to another item). */
+function HomeworkRun({ a, item, back }: { a: LearnerAssignmentDetail; item: number | null; back: string }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const qc = useQueryClient();
+  const [start] = useState(() => {
+    const first = pickItem(a.items, item);
+    return { part: ((first?.taskType as Exclude<HomeworkTaskType, "word">) || "part1") as IeltsPart, pos: first?.position ?? 0 };
+  });
+  const [part, setPart] = useState<IeltsPart>(start.part);
+  const { set, positions } = partSet(a, part);
+  const startIndex = part === start.part ? Math.max(0, positions.indexOf(start.pos)) : 0;
   const hasPart3 = a.items.some((i) => i.taskType === "part3");
   const done = a.items.filter((i) => i.result?.lastAt).length;
+  const current = part;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -125,14 +131,13 @@ export function HomeworkPractice({ assignmentId, item }: { assignmentId: string;
           onFinish: () => {
             if (current === "part2" && hasPart3) {
               setPart("part3");
-              setStartPos(null);
               return;
             }
             router.push(back);
           },
         }}
       />
-      <p className="ds-hint">
+      <p className="ds-hint hw-eye">
         <Icon name="eye" /> {t("hw.teacherSees")} {t("hw.triesRule", { n: a.maxTries })}
       </p>
     </div>
