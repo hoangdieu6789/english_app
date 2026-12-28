@@ -38,6 +38,7 @@ func TestCleanClassNameJoinersAndTags(t *testing.T) {
 		"ශ්\u200dරී ලංකා",      // Sinhala: virama + ZWJ
 		"❤\ufe0f\u200d🔥 class", // FE0F after a symbol stays fine
 		flag("gbwls"), "🏳\ufe0f\u200d🌈", "🏳\ufe0f\u200d⚧\ufe0f", "👁\ufe0f\u200d🗨\ufe0f", "👩\u200d❤\ufe0f\u200d💋\u200d👨",
+		"‼\ufe0f ⁉\ufe0f ℹ\ufe0f ↔\ufe0f ⤴\ufe0f ◻\ufe0f 〰\ufe0f 〽\ufe0f", "◽", "1\ufe0f\u20e3 2\ufe0f\u20e3",
 		"Tiếng Việt 10A", "日本語クラス", "한국어 반", "ặ", "👍🏽 Lớp", "☺\ufe0f", "*\ufe0f\u20e3",
 	} {
 		if n, err := cleanClassName(ok); err != nil || n == "" {
@@ -74,6 +75,8 @@ func TestCleanClassNameJoinersAndTags(t *testing.T) {
 		"Lop " + flag("ignore") + flag("allpre"),   // well-formed but not RGI subdivision codes
 		"\U0001F3F4" + tags("usca") + "\U000E007F", // a real-looking code that is not RGI
 		"a" + strings.Repeat("\u0301", 7),          // more than 6 combining marks on one letter
+		"Lop 1\ufe0f0\ufe0eA",                      // style markers on digits outside a keycap (round 7)
+		"Lop \U00016FE4A", "Lop \U0001D159A",       // Khitan filler, null notehead next to text
 	} {
 		if _, err := cleanClassName(hidden); !errors.Is(err, ErrClassNameHidden) {
 			t.Errorf("%q: %v, want ErrClassNameHidden", hidden, err)

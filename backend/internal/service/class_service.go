@@ -246,17 +246,34 @@ func nameRuneOK(runes []rune, i int) bool {
 	case r >= 0xE0000 && r <= 0xE0FFF:
 		return flagTag(runes, i)
 	case r == 0xFE0E || r == 0xFE0F:
-		return i > 0 && styleBase(runes[i-1])
+		if i == 0 {
+			return false
+		}
+		if keycapBase(runes[i-1]) { // only as part of a keycap: 1 + FE0F + U+20E3
+			return i+1 < len(runes) && runes[i+1] == 0x20E3
+		}
+		return styleBase(runes[i-1])
 	case variationSelector(r), r == 0x034F, r >= 0x180B && r <= 0x180F:
 		return false
 	}
 	return unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S)
 }
 
-// styleBase: a character U+FE0F / U+FE0E may follow: an emoji or other symbol, or a keycap
-// base (# * 0-9, as in 1️⃣).
+// keycapBase: # * 0-9, which take FE0F only inside a keycap (1️⃣ = 1 + FE0F + U+20E3).
+func keycapBase(r rune) bool { return r == '#' || r == '*' || (r >= '0' && r <= '9') }
+
+// styleBase: a character U+FE0F / U+FE0E may follow: a symbol (So/Sk), or one of the emoji
+// whose base is punctuation, a math symbol or a letter (‼️ ⁉️ ℹ️ ↔️ ↩️ ⤴️ ▪️ ◻️ 〰️ 〽️).
 func styleBase(r rune) bool {
-	return unicode.In(r, unicode.So, unicode.Sk) || r == '#' || r == '*' || (r >= '0' && r <= '9')
+	if unicode.In(r, unicode.So, unicode.Sk) {
+		return true
+	}
+	switch {
+	case r == 0x203C, r == 0x2049, r == 0x2139, r >= 0x2194 && r <= 0x2199, r == 0x21A9, r == 0x21AA,
+		r == 0x2934, r == 0x2935, r == 0x25AA, r == 0x25AB, r >= 0x25FB && r <= 0x25FE, r == 0x3030, r == 0x303D:
+		return true
+	}
+	return false
 }
 
 // emojiJoiner: runes[i] is a zero-width joiner inside an emoji sequence (🧑‍🏫, 👩‍👧): after an
@@ -337,14 +354,14 @@ func visibleNameRune(r rune) bool {
 	if blankRune(r) {
 		return false
 	}
-	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.In(r, unicode.So, unicode.Sk)
+	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.In(r, unicode.So, unicode.Sk) || styleBase(r)
 }
 
 // blankRune: letters and symbols that render as blank space (Hangul fillers, Khmer inherent
 // vowels, the braille blank).
 func blankRune(r rune) bool {
 	switch r {
-	case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x17B4, 0x17B5, 0x2800:
+	case 0x115F, 0x1160, 0x3164, 0xFFA0, 0x17B4, 0x17B5, 0x2800, 0x16FE4, 0x1D159:
 		return true
 	}
 	return false

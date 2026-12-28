@@ -392,3 +392,24 @@ plan's full AI scoring is used up" (card title), `ielts.result.why.locked`, `rub
 allows has an en and a vi label).
 
 **Gates.** Same run as the P3 notes (round 4).
+
+
+### Rounds 5-7: class names use an allow-list
+
+A class name may hold only letters, marks (at most 6 on one character), numbers, punctuation,
+symbols and the plain space. A few sequences are allowed only in context: ZWJ inside an emoji
+sequence, ZWNJ/ZWJ between letters of a joining script (Persian, Indic), TAG characters only in
+the RGI subdivision flags (England, Scotland, Wales), FE0E/FE0F only after a symbol, one of the
+emoji with a punctuation/math/letter base (‼ ⁉ ℹ ↔ ⤴ ◻ 〰 〽 ...) or inside a keycap (1️⃣).
+Everything else is refused (`class_name_hidden`): controls, format characters, unassigned and
+private-use code points, noncharacters, other variation selectors (IVS included, on purpose),
+U+034F, the Mongolian variation selectors, and blank fillers next to visible text. A name made
+only of fillers or punctuation is `class_name_blank`.
+
+**Accepted residual risk.** A teacher can still vary the optional ZWJ / ZWNJ / FE0E / FE0F
+between characters that allow them (about 1-2 bits per such character) without changing what
+learners see. This cannot fake or hide what a learner reads (no bidi overrides, no invisible
+letters), class names never reach an LLM prompt or the logs, and they are shown only to the
+teacher, the class members and admins. Closing it fully would need the Unicode emoji data files
+(RGI ZWJ sequences, emoji-variation-sequences) and per-script joiner rules in the code; not
+worth it for this field. Revisit if class names are ever sent to an LLM or shown publicly.
