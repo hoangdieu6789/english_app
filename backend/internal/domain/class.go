@@ -52,6 +52,7 @@ type JoinableClass struct {
 	TeacherRole     string
 	TeacherDisabled bool
 	CodeExpiresAt   time.Time
+	CodeSetAt       time.Time // when the current code was made
 }
 
 // LearnerClass is a class the learner is a current member of.

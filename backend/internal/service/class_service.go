@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -44,6 +45,11 @@ var (
 	ErrClassFull         = errors.New("the class is full")
 	ErrClassOwn          = errors.New("cannot join your own class")
 	ErrClassForbidden    = errors.New("not allowed")
+	// ErrClassRemoved: the teacher removed this learner after the current code was made; that
+	// code cannot bring them back (a new code can).
+	ErrClassRemoved = errors.New("removed from the class")
+	// ErrClassCodeDays: a join code must work for 1 to ClassCodeMaxDays days.
+	ErrClassCodeDays = errors.New("invalid join code days")
 )
 
 // Class limits.
@@ -59,7 +65,8 @@ const (
 	ClassJoinWindow   = 15 * time.Minute
 	// ClassConsentVersion names the consent text shown before joining (frontend
 	// lib/classes.ts CLASS_CONSENT_VERSION); bump both when the text changes.
-	ClassConsentVersion = "2026-12-class-v1"
+	// v2: the text also lists the e-mail address and the join date (the teacher sees both).
+	ClassConsentVersion = "2026-12-class-v2"
 )
 
 // Audit actions of classes.
@@ -127,7 +134,9 @@ func (s *ClassService) JoinLink(code string) string {
 	if s.cfg != nil {
 		origin = strings.TrimRight(s.cfg.FrontendOrigin, "/")
 	}
-	return origin + "/join/" + code
+	// The code rides in the fragment: it never reaches a server log or a Referer header (the
+	// page reads it and removes it from the address bar). /join/<code> still works.
+	return origin + "/join#" + code
 }
 
 // lockClassActor re-reads the actor's row in the transaction and checks p with that role.
@@ -150,8 +159,19 @@ func lockClassActor(ctx context.Context, r repository.ClassRepository, actor Act
 	return actor, nil
 }
 
+// cleanClassName collapses white space and refuses control and format characters (NUL,
+// bidi overrides, zero-width marks: Unicode Cc and Cf), which could break the DB call or fake
+// what a learner reads before joining.
 func cleanClassName(name string) (string, error) {
+	if !utf8.ValidString(name) {
+		return "", ErrClassInvalid
+	}
 	name = strings.Join(strings.Fields(name), " ")
+	for _, r := range name {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return "", ErrClassInvalid
+		}
+	}
 	if n := utf8.RuneCountInString(name); n < 1 || n > ClassMaxName {
 		return "", ErrClassInvalid
 	}
@@ -334,7 +354,7 @@ func (s *ClassService) RegenerateCode(ctx context.Context, actor Actor, id uuid.
 		days = ClassCodeDefaultDays
 	}
 	if days < 1 || days > ClassCodeMaxDays {
-		return nil, ErrClassInvalid
+		return nil, ErrClassCodeDays
 	}
 	err := s.withCode(func(code string) error {
 		return s.tx.InTx(ctx, func(r repository.ClassRepository) error {
@@ -398,7 +418,7 @@ func (s *ClassService) Members(ctx context.Context, actor Actor, id uuid.UUID) (
 }
 
 // RemoveMember ends a learner's membership (left_reason 'removed'); the teacher loses access
-// to their summary at once. The learner can join again with a valid code.
+// to their summary at once. The learner can join again only with a code made after this.
 func (s *ClassService) RemoveMember(ctx context.Context, actor Actor, id, userID uuid.UUID) error {
 	return s.tx.InTx(ctx, func(r repository.ClassRepository) error {
 		actor, err := lockClassActor(ctx, r, actor, rbac.ClassesManage)
@@ -463,6 +483,18 @@ func joinable(c *domain.JoinableClass, userID uuid.UUID) error {
 	return nil
 }
 
+// notRemoved refuses a learner the teacher removed after the current code was made.
+func notRemoved(ctx context.Context, r repository.ClassRepository, c *domain.JoinableClass, userID uuid.UUID) error {
+	removed, err := r.RemovedSince(ctx, c.ID, userID, c.CodeSetAt)
+	if err != nil {
+		return err
+	}
+	if removed {
+		return ErrClassRemoved
+	}
+	return nil
+}
+
 // Preview shows the class of a code before joining (name, teacher e-mail: who will see the
 // learner's summary). Counts as one code attempt; a right code gives it back.
 func (s *ClassService) Preview(ctx context.Context, userID uuid.UUID, raw string) (*domain.JoinableClass, error) {
@@ -478,6 +510,9 @@ func (s *ClassService) Preview(ctx context.Context, userID uuid.UUID, raw string
 		return nil, notFoundAs(err, ErrClassCodeInvalid)
 	}
 	if err := joinable(c, userID); err != nil {
+		return nil, err
+	}
+	if err := notRemoved(ctx, s.repo, c, userID); err != nil {
 		return nil, err
 	}
 	if err := s.repo.RefundJoinAttempt(ctx, userID); err != nil {
@@ -507,6 +542,9 @@ func (s *ClassService) Join(ctx context.Context, userID uuid.UUID, raw string, c
 			return notFoundAs(err, ErrClassCodeInvalid)
 		}
 		if err := joinable(c, userID); err != nil {
+			return err
+		}
+		if err := notRemoved(ctx, r, c, userID); err != nil {
 			return err
 		}
 		n, err := r.CountCurrentMembers(ctx, c.ID)

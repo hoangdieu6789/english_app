@@ -107,9 +107,10 @@ func (q *Queries) ClassCountCurrentMembers(ctx context.Context, classID uuid.UUI
 
 const classCreate = `-- name: ClassCreate :one
 
-INSERT INTO classes (teacher_id, name, join_code, join_code_expires_at)
-VALUES ($1, $2, $3, $4)
-RETURNING id, teacher_id, name, join_code, join_code_expires_at, archived_at, created_at, updated_at
+INSERT INTO classes (teacher_id, name, join_code, join_code_expires_at, join_code_set_at)
+VALUES ($1, $2, $3, $4,
+  CASE WHEN $3::text IS NULL THEN NULL ELSE now() END)
+RETURNING id, teacher_id, name, join_code, join_code_expires_at, join_code_set_at, archived_at, created_at, updated_at
 `
 
 type ClassCreateParams struct {
@@ -137,6 +138,7 @@ func (q *Queries) ClassCreate(ctx context.Context, arg ClassCreateParams) (Class
 		&i.Name,
 		&i.JoinCode,
 		&i.JoinCodeExpiresAt,
+		&i.JoinCodeSetAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -184,7 +186,7 @@ func (q *Queries) ClassDelete(ctx context.Context, arg ClassDeleteParams) (int64
 
 const classFindByCode = `-- name: ClassFindByCode :one
 SELECT c.id, c.name, c.teacher_id, u.email AS teacher_email, u.role AS teacher_role,
-  u.disabled_at AS teacher_disabled_at, c.join_code_expires_at
+  u.disabled_at AS teacher_disabled_at, c.join_code_expires_at, c.join_code_set_at
 FROM classes c JOIN users u ON u.id = c.teacher_id
 WHERE c.join_code = $1 AND c.join_code_expires_at > now() AND c.archived_at IS NULL
 `
@@ -197,6 +199,7 @@ type ClassFindByCodeRow struct {
 	TeacherRole       string             `json:"teacher_role"`
 	TeacherDisabledAt pgtype.Timestamptz `json:"teacher_disabled_at"`
 	JoinCodeExpiresAt pgtype.Timestamptz `json:"join_code_expires_at"`
+	JoinCodeSetAt     pgtype.Timestamptz `json:"join_code_set_at"`
 }
 
 // A class that can be joined with this code now (code set, not expired, class not archived).
@@ -211,12 +214,13 @@ func (q *Queries) ClassFindByCode(ctx context.Context, joinCode pgtype.Text) (Cl
 		&i.TeacherRole,
 		&i.TeacherDisabledAt,
 		&i.JoinCodeExpiresAt,
+		&i.JoinCodeSetAt,
 	)
 	return i, err
 }
 
 const classGetForTeacher = `-- name: ClassGetForTeacher :one
-SELECT c.id, c.teacher_id, c.name, c.join_code, c.join_code_expires_at, c.archived_at, c.created_at, c.updated_at,
+SELECT c.id, c.teacher_id, c.name, c.join_code, c.join_code_expires_at, c.join_code_set_at, c.archived_at, c.created_at, c.updated_at,
   (SELECT count(*) FROM class_members m WHERE m.class_id = c.id AND m.left_at IS NULL)::int AS member_count
 FROM classes c
 WHERE c.id = $1 AND c.teacher_id = $2
@@ -233,6 +237,7 @@ type ClassGetForTeacherRow struct {
 	Name              string             `json:"name"`
 	JoinCode          pgtype.Text        `json:"join_code"`
 	JoinCodeExpiresAt pgtype.Timestamptz `json:"join_code_expires_at"`
+	JoinCodeSetAt     pgtype.Timestamptz `json:"join_code_set_at"`
 	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
@@ -248,6 +253,7 @@ func (q *Queries) ClassGetForTeacher(ctx context.Context, arg ClassGetForTeacher
 		&i.Name,
 		&i.JoinCode,
 		&i.JoinCodeExpiresAt,
+		&i.JoinCodeSetAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -312,7 +318,7 @@ func (q *Queries) ClassLeave(ctx context.Context, arg ClassLeaveParams) (ClassLe
 }
 
 const classListByTeacher = `-- name: ClassListByTeacher :many
-SELECT c.id, c.teacher_id, c.name, c.join_code, c.join_code_expires_at, c.archived_at, c.created_at, c.updated_at,
+SELECT c.id, c.teacher_id, c.name, c.join_code, c.join_code_expires_at, c.join_code_set_at, c.archived_at, c.created_at, c.updated_at,
   (SELECT count(*) FROM class_members m WHERE m.class_id = c.id AND m.left_at IS NULL)::int AS member_count
 FROM classes c
 WHERE c.teacher_id = $1
@@ -325,6 +331,7 @@ type ClassListByTeacherRow struct {
 	Name              string             `json:"name"`
 	JoinCode          pgtype.Text        `json:"join_code"`
 	JoinCodeExpiresAt pgtype.Timestamptz `json:"join_code_expires_at"`
+	JoinCodeSetAt     pgtype.Timestamptz `json:"join_code_set_at"`
 	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
@@ -346,6 +353,7 @@ func (q *Queries) ClassListByTeacher(ctx context.Context, teacherID uuid.UUID) (
 			&i.Name,
 			&i.JoinCode,
 			&i.JoinCodeExpiresAt,
+			&i.JoinCodeSetAt,
 			&i.ArchivedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -406,7 +414,7 @@ func (q *Queries) ClassListForLearner(ctx context.Context, userID uuid.UUID) ([]
 
 const classLockByCode = `-- name: ClassLockByCode :one
 SELECT c.id, c.name, c.teacher_id, u.email AS teacher_email, u.role AS teacher_role,
-  u.disabled_at AS teacher_disabled_at, c.join_code_expires_at
+  u.disabled_at AS teacher_disabled_at, c.join_code_expires_at, c.join_code_set_at
 FROM classes c JOIN users u ON u.id = c.teacher_id
 WHERE c.join_code = $1 AND c.join_code_expires_at > now() AND c.archived_at IS NULL
 FOR UPDATE OF c
@@ -420,6 +428,7 @@ type ClassLockByCodeRow struct {
 	TeacherRole       string             `json:"teacher_role"`
 	TeacherDisabledAt pgtype.Timestamptz `json:"teacher_disabled_at"`
 	JoinCodeExpiresAt pgtype.Timestamptz `json:"join_code_expires_at"`
+	JoinCodeSetAt     pgtype.Timestamptz `json:"join_code_set_at"`
 }
 
 // ClassFindByCode for the join itself: locks the class row, so a rotation, an archive or the
@@ -435,12 +444,13 @@ func (q *Queries) ClassLockByCode(ctx context.Context, joinCode pgtype.Text) (Cl
 		&i.TeacherRole,
 		&i.TeacherDisabledAt,
 		&i.JoinCodeExpiresAt,
+		&i.JoinCodeSetAt,
 	)
 	return i, err
 }
 
 const classLockForTeacher = `-- name: ClassLockForTeacher :one
-SELECT id, teacher_id, name, join_code, join_code_expires_at, archived_at, created_at, updated_at FROM classes WHERE id = $1 AND teacher_id = $2 FOR UPDATE
+SELECT id, teacher_id, name, join_code, join_code_expires_at, join_code_set_at, archived_at, created_at, updated_at FROM classes WHERE id = $1 AND teacher_id = $2 FOR UPDATE
 `
 
 type ClassLockForTeacherParams struct {
@@ -457,6 +467,7 @@ func (q *Queries) ClassLockForTeacher(ctx context.Context, arg ClassLockForTeach
 		&i.Name,
 		&i.JoinCode,
 		&i.JoinCodeExpiresAt,
+		&i.JoinCodeSetAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -684,10 +695,31 @@ func (q *Queries) ClassRemoveMember(ctx context.Context, arg ClassRemoveMemberPa
 	return i, err
 }
 
+const classRemovedSince = `-- name: ClassRemovedSince :one
+SELECT EXISTS (SELECT 1 FROM class_members WHERE class_id = $1 AND user_id = $2
+  AND left_reason = 'removed' AND left_at > $3::timestamptz)::bool
+`
+
+type ClassRemovedSinceParams struct {
+	ClassID uuid.UUID          `json:"class_id"`
+	UserID  uuid.UUID          `json:"user_id"`
+	Since   pgtype.Timestamptz `json:"since"`
+}
+
+// The teacher removed this learner after $since (the current code's time): that code must not
+// let them back in.
+func (q *Queries) ClassRemovedSince(ctx context.Context, arg ClassRemovedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, classRemovedSince, arg.ClassID, arg.UserID, arg.Since)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const classSetCode = `-- name: ClassSetCode :one
-UPDATE classes SET join_code = $3, join_code_expires_at = $4, updated_at = now()
+UPDATE classes SET join_code = $3, join_code_expires_at = $4,
+  join_code_set_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END, updated_at = now()
 WHERE id = $1 AND teacher_id = $2
-RETURNING id, teacher_id, name, join_code, join_code_expires_at, archived_at, created_at, updated_at
+RETURNING id, teacher_id, name, join_code, join_code_expires_at, join_code_set_at, archived_at, created_at, updated_at
 `
 
 type ClassSetCodeParams struct {
@@ -711,6 +743,7 @@ func (q *Queries) ClassSetCode(ctx context.Context, arg ClassSetCodeParams) (Cla
 		&i.Name,
 		&i.JoinCode,
 		&i.JoinCodeExpiresAt,
+		&i.JoinCodeSetAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -721,7 +754,7 @@ func (q *Queries) ClassSetCode(ctx context.Context, arg ClassSetCodeParams) (Cla
 const classUpdate = `-- name: ClassUpdate :one
 UPDATE classes SET name = $3, archived_at = $4, updated_at = now()
 WHERE id = $1 AND teacher_id = $2
-RETURNING id, teacher_id, name, join_code, join_code_expires_at, archived_at, created_at, updated_at
+RETURNING id, teacher_id, name, join_code, join_code_expires_at, join_code_set_at, archived_at, created_at, updated_at
 `
 
 type ClassUpdateParams struct {
@@ -745,6 +778,7 @@ func (q *Queries) ClassUpdate(ctx context.Context, arg ClassUpdateParams) (Class
 		&i.Name,
 		&i.JoinCode,
 		&i.JoinCodeExpiresAt,
+		&i.JoinCodeSetAt,
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,

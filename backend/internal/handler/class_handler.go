@@ -88,6 +88,10 @@ func classErr(c echo.Context, err error, what string) error {
 		return coded(http.StatusConflict, "class_full", i18n.MsgClassFull)
 	case errors.Is(err, service.ErrClassOwn):
 		return coded(http.StatusConflict, "class_own", i18n.MsgClassOwn)
+	case errors.Is(err, service.ErrClassRemoved):
+		return coded(http.StatusForbidden, "class_removed", i18n.MsgClassRemoved)
+	case errors.Is(err, service.ErrClassCodeDays):
+		return coded(http.StatusBadRequest, "class_code_days", i18n.MsgClassCodeDays)
 	case errors.Is(err, service.ErrClassForbidden):
 		return coded(http.StatusForbidden, middleware.CodeForbidden, i18n.MsgForbidden)
 	}

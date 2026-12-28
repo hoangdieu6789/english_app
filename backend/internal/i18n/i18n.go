@@ -123,6 +123,8 @@ const (
 	MsgClassArchived     = "class_archived"
 	MsgClassNotFound     = "class_not_found"
 	MsgClassMemberAbsent = "class_member_absent"
+	MsgClassRemoved      = "class_removed"
+	MsgClassCodeDays     = "class_code_days"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -166,6 +168,8 @@ var backendMessages = map[string]map[string]string{
 		MsgClassArchived:         "Lớp đã được lưu trữ. Mở lại lớp để bật mã tham gia.",
 		MsgClassNotFound:         "Không tìm thấy lớp.",
 		MsgClassMemberAbsent:     "Học viên này không còn trong lớp.",
+		MsgClassRemoved:          "Giáo viên đã cho bạn rời lớp này. Hãy xin giáo viên mã mới nếu muốn vào lại.",
+		MsgClassCodeDays:         "Mã tham gia dùng được từ 1 đến 90 ngày.",
 		"feature_speech_scoring": "chấm phát âm",
 		"feature_ielts_grading":  "báo cáo band AI đầy đủ",
 		"feature_mock_tests":     "thi thử",
@@ -224,6 +228,8 @@ var backendMessages = map[string]map[string]string{
 		MsgClassArchived:         "The class is archived. Reopen it to turn on a join code.",
 		MsgClassNotFound:         "Class not found.",
 		MsgClassMemberAbsent:     "This learner is no longer in the class.",
+		MsgClassRemoved:          "Your teacher removed you from this class. Ask them for a new code to join again.",
+		MsgClassCodeDays:         "A join code can work for 1 to 90 days.",
 		"feature_speech_scoring": "pronunciation scorings",
 		"feature_ielts_grading":  "full AI band reports",
 		"feature_mock_tests":     "mock tests",

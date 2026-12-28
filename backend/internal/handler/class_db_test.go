@@ -117,11 +117,19 @@ func TestDBClassTeacherFlow(t *testing.T) {
 
 	env.expect(env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"   "}`), 400, "empty name")
 	env.expect(env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"`+strings.Repeat("x", 81)+`"}`), 400, "long name")
+	// Control and format characters are refused (NUL used to give a 500; bidi overrides and
+	// zero-width marks could fake the name a learner reads before joining).
+	for _, bad := range []string{`A\u0000B`, `Lop \u202eA`, `Lop\u200bA`, `\u2066Lop\u2069`, `A\u0007`, `\ufeffLop`} {
+		r := env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"`+bad+`"}`)
+		if r.code != 400 || r.errCode() != "class_invalid" {
+			t.Fatalf("name %s: %d %s", bad, r.code, r.body)
+		}
+	}
 	c := env.newClass(teacher, "IELTS  7.0   tối thứ 3")
 	if c.Name != "IELTS 7.0 tối thứ 3" || c.JoinCode == nil || c.JoinLink == nil || c.JoinCodeExpiresAt == nil {
 		t.Fatalf("created: %+v", c)
 	}
-	if code, ok := service.NormalizeClassCode(*c.JoinCode); !ok || code != *c.JoinCode || *c.JoinLink != "http://app.test/join/"+*c.JoinCode {
+	if code, ok := service.NormalizeClassCode(*c.JoinCode); !ok || code != *c.JoinCode || *c.JoinLink != "http://app.test/join#"+*c.JoinCode {
 		t.Fatalf("code %q link %q", *c.JoinCode, *c.JoinLink)
 	}
 	if d := time.Until(*c.JoinCodeExpiresAt); d < 13*24*time.Hour || d > 15*24*time.Hour {
@@ -146,7 +154,12 @@ func TestDBClassTeacherFlow(t *testing.T) {
 		t.Fatalf("regenerated: %+v", c2)
 	}
 	env.expect(env.join(learner, old), 404, "join with the old code")
-	env.expect(env.do(http.MethodPost, "/api/teacher/classes/"+c.ID+"/code", teacher, `{"days":91}`), 400, "too many days")
+	for _, days := range []string{"91", "-1", "100000"} {
+		r := env.do(http.MethodPost, "/api/teacher/classes/"+c.ID+"/code", teacher, `{"days":`+days+`}`)
+		if r.code != 400 || r.errCode() != "class_code_days" {
+			t.Fatalf("days %s: %d %s", days, r.code, r.body)
+		}
+	}
 	var auditDetail string
 	_ = env.pool.QueryRow(context.Background(), `SELECT detail::text FROM audit_log WHERE action = 'class.code.regenerate' AND target_id = $1`, c.ID).Scan(&auditDetail)
 	if auditDetail == "" || strings.Contains(auditDetail, *c2.JoinCode) {
@@ -398,8 +411,9 @@ func TestDBClassJoinLeaveAndPrivacy(t *testing.T) {
 	}
 	env.expect(env.do(http.MethodGet, "/api/teacher/classes/"+c.ID+"/progress?tz=Mars/Base", teacher, ""), 400, "bad tz")
 
-	// A second learner joins; the teacher removes them: gone at once, audited; they can
-	// join again later (a new membership row, the old one is kept with left_at).
+	// A second learner joins; the teacher removes them: gone at once, audited; the same code
+	// cannot bring them back (403 class_removed, preview too), a new code can (a new
+	// membership row, the old one is kept with left_at).
 	env.expect(env.join(learner2, code), 200, "learner2 joins")
 	env.expect(env.do(http.MethodDelete, "/api/teacher/classes/"+c.ID+"/members/"+l2ID.String(), teacher, ""), 204, "remove learner2")
 	if env.audits("class.member.remove", c.ID, &teacherID) != 1 {
@@ -411,7 +425,17 @@ func TestDBClassJoinLeaveAndPrivacy(t *testing.T) {
 		}
 	}
 	env.expect(env.do(http.MethodDelete, "/api/teacher/classes/"+c.ID+"/members/"+l2ID.String(), teacher, ""), 404, "remove twice")
-	env.expect(env.join(learner2, code), 200, "learner2 joins again")
+	for _, path := range []string{"/api/classes/preview", "/api/classes/join"} {
+		r := env.doIP(http.MethodPost, path, learner2, `{"code":"`+code+`","consent":true}`, randomIP())
+		if r.code != 403 || r.errCode() != "class_removed" {
+			t.Fatalf("removed learner %s with the same code: %d %s", path, r.code, r.body)
+		}
+	}
+	r = env.do(http.MethodPost, "/api/teacher/classes/"+c.ID+"/code", teacher, "")
+	env.expect(r, 200, "new code")
+	code = *decode[classJSONResp](t, r).JoinCode
+	env.expect(env.join(learner2, code), 200, "learner2 joins again with the new code")
+	// Leaving by themselves is not a removal: the first learner could come back with any code.
 	var rows int
 	_ = env.pool.QueryRow(context.Background(), `SELECT count(*) FROM class_members WHERE class_id = $1 AND user_id = $2`, c.ID, l2ID).Scan(&rows)
 	if rows != 2 {
@@ -588,5 +612,40 @@ func TestDTOClassProgressHasNoPrivateFields(t *testing.T) {
 		if !strings.Contains(string(body), k) {
 			t.Fatalf("empty summary %s: %s", k, body)
 		}
+	}
+}
+
+// TestClassConsentCoversEveryMemberField: everything the teacher API returns about a member
+// (/members and /progress) is named in the consent list the learner agrees to (review: the
+// e-mail and the join date were missing). A new member field fails here until it is mapped
+// to a consent entry (and the consent version is bumped).
+func TestClassConsentCoversEveryMemberField(t *testing.T) {
+	consentOf := map[string]string{
+		"userId": "", // opaque id, not shown
+		"email":  "email", "joinedAt": "joined", "streak": "streak",
+		"attempts7d": "attempts", "attempts30d": "attempts", "attemptsSinceJoined": "attempts",
+		"avgScore30d": "scores", "avgFluency30d": "scores",
+		"bandEstimate30d": "bandEstimate", "bandedAnswers30d": "bandEstimate",
+		"lastActiveAt": "lastActive",
+	}
+	shared := map[string]bool{}
+	for _, f := range classSharedFields {
+		shared[f] = true
+	}
+	for _, typ := range []reflect.Type{reflect.TypeOf(classMemberJSON{}), reflect.TypeOf(classMemberSummaryJSON{})} {
+		for i := 0; i < typ.NumField(); i++ {
+			key := strings.Split(typ.Field(i).Tag.Get("json"), ",")[0]
+			c, ok := consentOf[key]
+			if !ok {
+				t.Errorf("%s.%s (%q) is not mapped to a consent entry", typ.Name(), typ.Field(i).Name, key)
+				continue
+			}
+			if c != "" && !shared[c] {
+				t.Errorf("%s needs %q in classSharedFields", key, c)
+			}
+		}
+	}
+	if service.ClassConsentVersion != "2026-12-class-v2" {
+		t.Errorf("consent version %q", service.ClassConsentVersion)
 	}
 }

@@ -4,8 +4,9 @@
 -- Member data only comes from rows with left_at IS NULL (current members).
 
 -- name: ClassCreate :one
-INSERT INTO classes (teacher_id, name, join_code, join_code_expires_at)
-VALUES ($1, $2, sqlc.narg(join_code), sqlc.narg(join_code_expires_at))
+INSERT INTO classes (teacher_id, name, join_code, join_code_expires_at, join_code_set_at)
+VALUES ($1, $2, sqlc.narg(join_code), sqlc.narg(join_code_expires_at),
+  CASE WHEN sqlc.narg(join_code)::text IS NULL THEN NULL ELSE now() END)
 RETURNING *;
 
 -- name: ClassCountActiveByTeacher :one
@@ -33,7 +34,8 @@ WHERE id = $1 AND teacher_id = $2
 RETURNING *;
 
 -- name: ClassSetCode :one
-UPDATE classes SET join_code = sqlc.narg(join_code), join_code_expires_at = sqlc.narg(join_code_expires_at), updated_at = now()
+UPDATE classes SET join_code = sqlc.narg(join_code), join_code_expires_at = sqlc.narg(join_code_expires_at),
+  join_code_set_at = CASE WHEN sqlc.narg(join_code)::text IS NULL THEN NULL ELSE now() END, updated_at = now()
 WHERE id = $1 AND teacher_id = $2
 RETURNING *;
 
@@ -117,7 +119,7 @@ UPDATE class_join_attempts SET attempts = greatest(attempts - 1, 0) WHERE user_i
 -- name: ClassFindByCode :one
 -- A class that can be joined with this code now (code set, not expired, class not archived).
 SELECT c.id, c.name, c.teacher_id, u.email AS teacher_email, u.role AS teacher_role,
-  u.disabled_at AS teacher_disabled_at, c.join_code_expires_at
+  u.disabled_at AS teacher_disabled_at, c.join_code_expires_at, c.join_code_set_at
 FROM classes c JOIN users u ON u.id = c.teacher_id
 WHERE c.join_code = $1 AND c.join_code_expires_at > now() AND c.archived_at IS NULL;
 
@@ -125,10 +127,16 @@ WHERE c.join_code = $1 AND c.join_code_expires_at > now() AND c.archived_at IS N
 -- ClassFindByCode for the join itself: locks the class row, so a rotation, an archive or the
 -- member cap cannot race the join.
 SELECT c.id, c.name, c.teacher_id, u.email AS teacher_email, u.role AS teacher_role,
-  u.disabled_at AS teacher_disabled_at, c.join_code_expires_at
+  u.disabled_at AS teacher_disabled_at, c.join_code_expires_at, c.join_code_set_at
 FROM classes c JOIN users u ON u.id = c.teacher_id
 WHERE c.join_code = $1 AND c.join_code_expires_at > now() AND c.archived_at IS NULL
 FOR UPDATE OF c;
+
+-- name: ClassRemovedSince :one
+-- The teacher removed this learner after $since (the current code's time): that code must not
+-- let them back in.
+SELECT EXISTS (SELECT 1 FROM class_members WHERE class_id = $1 AND user_id = $2
+  AND left_reason = 'removed' AND left_at > sqlc.arg(since)::timestamptz)::bool;
 
 -- name: ClassCountCurrentMembers :one
 SELECT count(*)::int FROM class_members WHERE class_id = $1 AND left_at IS NULL;

@@ -13,7 +13,9 @@ import (
 
 // classSharedFields is what a teacher sees about a member (shown before joining, with the
 // consent text; the frontend translates the keys).
-var classSharedFields = []string{"streak", "attempts", "scores", "bandEstimate", "lastActive"}
+// The member list (/members) and the progress table (/progress) also return the learner's
+// e-mail and join date, so both are listed here (consent v2).
+var classSharedFields = []string{"email", "joined", "streak", "attempts", "scores", "bandEstimate", "lastActive"}
 
 // teacherClassJSON is one own class (with its join code, for the teacher only).
 type teacherClassJSON struct {

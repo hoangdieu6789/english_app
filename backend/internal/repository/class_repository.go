@@ -40,6 +40,8 @@ type ClassRepository interface {
 	FindByCode(ctx context.Context, code string) (*domain.JoinableClass, error) // ErrNotFound
 	LockByCode(ctx context.Context, code string) (*domain.JoinableClass, error) // ErrNotFound; FOR UPDATE
 	CountCurrentMembers(ctx context.Context, classID uuid.UUID) (int, error)
+	// RemovedSince: the teacher removed the learner from the class after since.
+	RemovedSince(ctx context.Context, classID, userID uuid.UUID, since time.Time) (bool, error)
 	// AddMember adds a current membership; created=false when the learner already is one.
 	AddMember(ctx context.Context, classID, userID uuid.UUID, consentVersion string) (joinedAt time.Time, created bool, err error)
 	ListForLearner(ctx context.Context, userID uuid.UUID) ([]domain.LearnerClass, error)
@@ -237,7 +239,7 @@ func (r *classRepository) FindByCode(ctx context.Context, code string) (*domain.
 	}
 	return &domain.JoinableClass{
 		ID: row.ID, Name: row.Name, TeacherID: row.TeacherID, TeacherEmail: row.TeacherEmail, TeacherRole: row.TeacherRole,
-		TeacherDisabled: row.TeacherDisabledAt.Valid, CodeExpiresAt: row.JoinCodeExpiresAt.Time,
+		TeacherDisabled: row.TeacherDisabledAt.Valid, CodeExpiresAt: row.JoinCodeExpiresAt.Time, CodeSetAt: row.JoinCodeSetAt.Time,
 	}, nil
 }
 
@@ -248,8 +250,12 @@ func (r *classRepository) LockByCode(ctx context.Context, code string) (*domain.
 	}
 	return &domain.JoinableClass{
 		ID: row.ID, Name: row.Name, TeacherID: row.TeacherID, TeacherEmail: row.TeacherEmail, TeacherRole: row.TeacherRole,
-		TeacherDisabled: row.TeacherDisabledAt.Valid, CodeExpiresAt: row.JoinCodeExpiresAt.Time,
+		TeacherDisabled: row.TeacherDisabledAt.Valid, CodeExpiresAt: row.JoinCodeExpiresAt.Time, CodeSetAt: row.JoinCodeSetAt.Time,
 	}, nil
+}
+
+func (r *classRepository) RemovedSince(ctx context.Context, classID, userID uuid.UUID, since time.Time) (bool, error) {
+	return r.q.ClassRemovedSince(ctx, sqlcgen.ClassRemovedSinceParams{ClassID: classID, UserID: userID, Since: pgtype.Timestamptz{Time: since, Valid: true}})
 }
 
 func (r *classRepository) CountCurrentMembers(ctx context.Context, classID uuid.UUID) (int, error) {

@@ -56,6 +56,7 @@ type Class struct {
 	Name              string             `json:"name"`
 	JoinCode          pgtype.Text        `json:"join_code"`
 	JoinCodeExpiresAt pgtype.Timestamptz `json:"join_code_expires_at"`
+	JoinCodeSetAt     pgtype.Timestamptz `json:"join_code_set_at"`
 	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`

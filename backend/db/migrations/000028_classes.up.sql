@@ -16,10 +16,14 @@ CREATE TABLE classes (
   -- not a secret credential (expiry + rotation + per-user attempt limit guard it).
   join_code            TEXT NULL CONSTRAINT classes_join_code_check CHECK (join_code ~ '^[A-HJ-NP-Z2-9]{8}$'),
   join_code_expires_at TIMESTAMPTZ NULL,
+  -- When the current code was made: a learner the teacher removed AFTER this time cannot come
+  -- back with the same code (a new code lets them in again).
+  join_code_set_at     TIMESTAMPTZ NULL,
   archived_at          TIMESTAMPTZ NULL,
   created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CONSTRAINT classes_code_expiry CHECK ((join_code IS NULL) = (join_code_expires_at IS NULL))
+  CONSTRAINT classes_code_expiry CHECK ((join_code IS NULL) = (join_code_expires_at IS NULL)),
+  CONSTRAINT classes_code_set CHECK ((join_code IS NULL) = (join_code_set_at IS NULL))
 );
 CREATE UNIQUE INDEX classes_join_code_key ON classes(join_code) WHERE join_code IS NOT NULL;
 CREATE INDEX idx_classes_teacher ON classes(teacher_id, created_at DESC);
@@ -38,7 +42,10 @@ CREATE TABLE class_members (
 );
 -- At most one current membership per learner and class (a learner can join again later).
 CREATE UNIQUE INDEX class_members_current ON class_members(class_id, user_id) WHERE left_at IS NULL;
-CREATE INDEX idx_class_members_user ON class_members(user_id) WHERE left_at IS NULL;
+-- Plain indexes on both foreign keys (current and past rows): the ON DELETE CASCADE of a class
+-- or a user, and the learner's class list.
+CREATE INDEX idx_class_members_class ON class_members(class_id);
+CREATE INDEX idx_class_members_user ON class_members(user_id);
 
 -- Join-code attempts per learner (preview + join), fixed 15-minute window. Claimed before the
 -- code is looked up (one atomic upsert), refunded on success, so parallel guesses cannot pass
