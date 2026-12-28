@@ -393,3 +393,107 @@ Plus the exact CI path (throwaway postgres:16-alpine, migrations in the `postgre
 ci.yml): 14/14 ok. Migrations: up → down -all (0 tables) → up, `pg_dump -s` identical (2261
 lines). Frontend: `tsc --noEmit`, `npm run lint`, `npm run check-ui` OK, `npm test` 462/462,
 `next build` OK (`/join`, no `/join/[code]`).
+
+## Review round 3 fixes (integration branch `integ/sub-p124`)
+
+Round 3 (fail-closed) FAILED on payments (P1 alert flood, P2 late alert after a hand mark
+paid). **Migration 000027 was edited in place again** (never deployed): `admin_alerts` got
+`occurrences`, `last_seen_at`, the partial unique index `uq_admin_alerts_outage` and the kind
+`answer_refused`. A dev DB that already ran 000027/000028 must run `migrate down 2` then `up`.
+
+| Commit | What |
+|---|---|
+| cefeb78 | payOS: one outage alert, money alerts never hidden, mark paid = the granting payment, mismatch top-ups watched, grants cancel open replaced links, integral decimals |
+| 9f6be98 | Admin alerts: outage line (count, first/last failure, last error), total, "check both orders" |
+| 922e6f5 | Alert `lastSeenAt` in UTC |
+| b0aa107 | A refused payOS answer (`&key=` memo) is an alert for that order, not an outage |
+| (notes commit) | These notes |
+
+**P1 (provider_unavailable flood).** A failing payOS status call for an order more than 1 h past
+its link expiry no longer adds an alert per order: it counts on ONE open `provider_unavailable`
+row (`UpsertProviderOutageAlert`: `occurrences` + 1, `last_seen_at`, `detail.lastError` /
+`lastOrderCode`; `created_at` = first seen; no order on it). The next status call that payOS
+answers (a verified answer, or its code 101) resolves it by itself (`resolved_by` NULL,
+`detail.autoResolved`, an `alert.resolve` audit row with `auto: true`); a later outage opens a new
+row. `GET /api/admin/alerts` lists the outage row first (at most one), then up to 200 money alerts
+newest first, and returns `total` (all open alerts); the card says "Showing N of M" when more are
+open. Each item has `count` and `lastSeenAt`.
+Tests: `TestDBPayOSOutageIsOneAlert` (real client vs. the HTTP stand-in: 3 mismatches + 60 late
+payments + 55 abandoned checkouts with 401 → 1 outage alert with 55 failures, all 63 money alerts
+listed; key fixed → auto-resolved + audit; a new outage opens a new row),
+`TestDBPayOSWrongKeyNeverExpiresAPaidOrder` (one row, count 2 after two runs, resolved after the
+fix), API `TestDBAdminAlertsOutageShapeAPI`.
+
+**P2 (late_payment after a hand mark paid).** An order whose plan block came from mark paid
+(`subscriptions.source = manual_payment`, `OrderPaidByHand`) was granted on the owner's manual
+payment (`payment_orders.payment_ref`, amount = the order amount: mark paid refuses any other
+amount). That payment stands for the learner's own transfer: when payOS transactions arrive for
+such an order (poll, reconcile watch or webhook), they are recorded in `payment_transactions` as
+usual, and money up to the order amount is the granting money (the transaction whose reference
+equals the typed `payment_ref` is used first). Only money beyond the amount raises
+`late_payment` (for the extra amount, `detail.paidByHand`, `transactionAmountVnd`). Orders granted
+by payOS keep the old rule (every new transaction is late).
+Test `TestDBPayOSMarkPaidDuringOutageNoLateAPI` (the reviewer's flow): paid at payOS, payOS down,
+owner marks paid with the bank ref, payOS back, reconcile → no alert, transaction recorded; the
+owner typed another reference → no alert, a later extra 50 000 → one late alert of 50 000; the
+learner paid twice → one late alert (the transfer that is not the typed reference); the webhook
+brings the transfer → `already_paid`, recorded, no alert. Mutation: turning the hand-paid rule off
+fails case (a).
+
+**Smaller fixes.**
+- `orderCode` / `amount` written as integral decimals (`149000.0`, `1.49e5`) are accepted like SDK
+  v2.0.2 (which decodes numbers as float64) in webhooks, status answers and the create answer, and
+  are signed as `149000` (JavaScript and the SDK write them so); fractions are still refused
+  (`TestPayOSIntValue`, `TestPayOSWebhookIntegralDecimals`, `TestPayOSStatusIntegralDecimals`).
+  The signed text of a non-integer number now follows float64 formatting too (`1.50` → `1.5`).
+- The paid-order watch (`ListPaidCodesToWatch`) also covers `mismatch` orders: a top-up is
+  recorded and raises one `late_payment` alert (status `mismatch`); the first transfer is not raised
+  again (`TestDBPayOSMismatchTopUpPollingOnly`).
+- `duplicate_reference` alerts carry `recordedForOrderCode`; the card says "Check both orders: this
+  one and SPK…" (`TestDBPayOSDuplicateRefNamesBothOrders`).
+- After any grant (poll, reconcile, webhook, mark paid) every other code of the order whose last
+  known status is not final is cancelled at payOS (`cancelOpenCodes`), so a replaced link whose
+  earlier cancel failed is closed too (`TestDBPayOSGrantCancelsOpenReplacedLinks`, webhook and
+  poll). A failed cancel is only logged; the watch still sees money on it until expiry + 30 min.
+
+**The `&key=` memo case (stuck order).** payOS lists the payer's memo in
+`transactions[].description`. A memo holding `&word=` makes every status answer for that order fail
+the SDK data check (`ErrProviderDataRefused`), and the webhook refuses any `=` in a string. Such an
+order stays pending (never paid or expired on a refused answer). More than 1 h past the link
+expiry it raises ONE `answer_refused` alert for that order ("check this order in payOS"), not an
+outage (`TestDBPayOSRefusedAnswerIsAnOrderAlert`). The owner checks the payment in the payOS
+dashboard / bank app and marks the order paid by hand with the bank reference. Its transaction is
+then never recorded (every answer stays refused), and money sent later on that link is not seen by
+the watch either: the owner must look in the bank. This is the price of refusing data that could
+re-split the signed string; the official SDK refuses it the same way.
+
+**The code 101 assumption.** Only payOS error code `101` ("payment link not found") is treated as
+"payOS does not know this orderCode" (the order may then expire, `expired_unknown`). This comes
+from the SDK and the payOS docs; it is NOT yet confirmed against the sandbox. To confirm there:
+`GET /v2/payment-requests/<a code never created>` must answer code `101` (note the HTTP status),
+and a wrong API key must answer 401 (not 101). If the sandbox answers another code for an unknown
+link, orders whose link was never made stay pending until the owner closes them.
+
+**Live re-run (reviewer's scenario, `rv3pay_t6.py` adapted as `fix3_t6.py`: fake payOS over HTTP,
+real API binary, fresh DB).**
+
+| Check | Round 3 review (before) | After the fixes |
+|---|---|---|
+| Mark paid during a 401 outage, keys fixed, reconcile | `late_payment` FT_MPO_… 149 000 + `order.late_payment` audit | no alert, no audit; transaction FT_MPO_… 149 000 (source poll) recorded |
+| 55 abandoned checkouts + 401 | API returned 50 items (all `provider_unavailable`), money alerts hidden | API: 13 of total 13 = 1 `provider_unavailable` (count 55, first/last seen, last error HTTP 401) + all 12 `mismatch` |
+| Keys fixed | `provider_unavailable` rows stayed open | 0 open; row resolved by the system (`autoResolved`), 1 audit row |
+| Top-up on a mismatch order (polling only) | not seen | transaction FT_TOPUP 49 000 recorded + `late_payment` 49 000 |
+| Status answer with `149000.0` | refused | order paid, no provider error |
+
+**Gates (2026-12-28, after the round-3 commits).** Backend: `gofmt -l` clean, `go vet ./...` OK,
+`sqlc diff` (v1.31.1) clean, `govulncheck@latest`: no vulnerabilities (the `~/go/bin` build is
+too old for Go 1.27; run with `go run golang.org/x/vuln/cmd/govulncheck@latest`).
+`CI_REQUIRE_DB=1 go test -race -count=1 ./...` 3 runs in a row on ONE fresh migrated DB: each
+rc=0, 14/14 packages ok (31 s, 28 s, 28 s). Migrations: up → down -all (only
+`schema_migrations` left) → up, `pg_dump -s` identical apart from pg_dump's random `\restrict`
+token (2273 lines). Frontend: `tsc --noEmit`, `npm run lint`, `npm run check-ui` OK, `npm test`
+466/466, `next build` OK.
+
+**Open.** Live payOS behaviour (code 101, decimals, cancel of a PAID link) is unverified until
+the sandbox. The `&key=` memo case needs the owner by hand (see above).
+

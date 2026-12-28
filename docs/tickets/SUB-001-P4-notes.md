@@ -298,3 +298,63 @@ Plus the exact CI path (throwaway postgres:16-alpine, migrations in the `postgre
 ci.yml): 14/14 ok. Migrations: up → down -all (0 tables) → up, `pg_dump -s` identical (2261
 lines). Frontend: `tsc --noEmit`, `npm run lint`, `npm run check-ui` OK, `npm test` 462/462,
 `next build` OK (`/join`, no `/join/[code]`).
+
+## Review round 3 fixes (integration branch `integ/sub-p124`)
+
+Round 3 (fail-closed) FAILED on classes / integration (C1 join after `consent_outdated`, C2 speech
+details header, C3 emoji class names). Payments: see the P3 notes.
+
+| Commit | What |
+|---|---|
+| 419540f | Class names: emoji / symbols accepted, own errors for blank and hidden names; daily AI limit 429 names that limit; quota log line; sentence fallback |
+| eea6874 | Web: Reload keeps the join code, speech details header reason, lock icon, paywall for the daily AI limit |
+| (notes commit) | These notes |
+
+**Dev databases.** 000028 gained `class_members.consented_at` in round 2 and 000027 changed again
+in round 3 (both edited in place, never deployed). A dev DB that already ran them must run
+`migrate down 2` and then `up`, or
+joins fail on the missing `consented_at` column.
+
+**C1 (consent_outdated lost the code).** The "consent text has changed" card now has a **Reload**
+button (`reloadJoinWithCode`): it puts the code back in the fragment (`history.replaceState` to
+`/join#CODE`) and reloads the page. A plain `location.replace('/join#CODE')` from `/join` would
+only change the fragment (no load, the old bundle and consent text stay), so the reload is
+explicit. The text says the code is kept (en/vi). Test in `scripts/classes.test.mjs`.
+Browser check (real API, fresh DB, `next dev`): signed in, `/join#CODE`, the page's join body
+forced to an old consent version → "The consent text has changed" + Reload; Reload → a real
+page load (navigation type `reload`, a page marker and the fetch override gone), the class
+preview shows again with no pending code stored, tick + Join → "You joined 🎓 Lớp fix3".
+
+**C2 (speech details header).** Without a named grader the line under "Speech details" uses the
+same reason as the summary (`graderLineKey` → `unscoredReason`): `plan_limit` → "Locked: today's
+AI reports are used up", `usage_unavailable` → "Not scored: try again in a moment", declined
+answers → their reason; `rubric.notGraded` ("AI could not grade this answer") only for a real
+grader failure. The mock report and the live summary show a `lock` icon when the answers were
+locked (plan limit or the daily AI limit), like the practice result (`noBandIcon`). Tests in
+`scripts/ielts-result.test.mjs` (en/vi keys checked).
+
+**C3 (visible class names).** A name needs one visible character: a letter or digit, or a symbol
+(Unicode So/Sk: emoji, regional-indicator flags, ★, ˆ). "🎓", "🔥🔥🔥", "📚 ✨", "★★★", "💯", "🇻🇳"
+are accepted; a zero-width joiner inside an emoji sequence ("🧑‍🏫") is allowed, every other
+Cc/Cf character is not. Names of only blank fillers (U+3164, U+115F, U+1160, U+FFA0, U+2800,
+U+17B4, U+17B5) or punctuation → 400 `class_name_blank` ("needs at least one letter, digit, symbol
+or emoji that you can see", en/vi); control / format characters → 400 `class_name_hidden`;
+`class_invalid` ("1 to 80 characters") is left for empty or too long names. Tests:
+`TestCleanClassName`, `TestDBClassNameNeedsAVisibleCharacter` (create + rename), the control
+character cases in `TestDBClassTeacherFlow`. Live: the API created "🎓 Lớp fix3".
+
+**Smaller fixes.**
+- Paywall for the daily AI limit (`AI_DAILY_LIMIT_PER_USER`): the 429 body has `cap: true` and the
+  message names that limit ("You have used today's 3 AI turns (the daily AI limit of every
+  account)…", en/vi); the dialog title is "Today's AI turns are used up" and the note says the
+  limit is the same on every plan, never "You are on Premium" for a Free learner
+  (`paywallNoteKind`, `TestQuotaMessageCap`, `scripts/billing.test.mjs`).
+- The quota log line has no empty plan: `quota exceeded: ai_total 3 per day (daily AI limit)`.
+- Built-in sentence fallback: when every built-in sentence was seen lately, the one seen longest
+  ago comes back, never the sentence just shown
+  (`TestStarterFallbackNeverRepeatsTheLastSentence`, 30 rounds).
+
+**Gates.** Same run as the P3 notes (round 3): backend 14/14 packages ok, race ×3 on one fresh
+DB, sqlc diff clean, govulncheck clean, migrations identical; frontend tsc, lint, check-ui,
+`npm test` 466/466, `next build` OK.
+
