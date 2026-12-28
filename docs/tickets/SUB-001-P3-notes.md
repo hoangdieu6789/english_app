@@ -311,3 +311,85 @@ Migrations on a fresh DB: up → down -all (0 tables) → up, and down 2 → up:
 identical; the 26 dump has no P3/P4 object. Frontend: `tsc --noEmit`, `npm run lint`,
 `npm run check-ui` OK, `npm test` 457/457, `next build` OK (`/join`, `/join/[code]`,
 `/unsubscribe`, `/upgrade/orders/[id]`).
+
+## Review round 2 fixes (integration branch `integ/sub-p124`)
+
+Round 2 (fail-closed) FAILED on payments, classes and integration. **Migrations 000027 and
+000028 were edited in place** (never deployed).
+
+| Commit | What |
+|---|---|
+| 764ce63 | payOS: SDK v2.0.2 data checks, duplicate bank reference, error classes, paid-order watch, link claim, check now on mismatch, no redirects |
+| 81792b2 | Test DB: one database per test package; AI refund test seeds its own words |
+| c1b5574 | Practice sentence refills count under the `ai_total` kill switch |
+| bab4aa0 | Admin: labels for the new alerts, check now on mismatch orders |
+| (notes commit) | These notes |
+
+**S1 SECURITY (signed string re-split).** payOS signs `key=value&…` without encoding, so a payer
+memo like `SPKX&orderCode=<B>&paymentLinkId=z` let a genuine signature for order A be re-cut into
+a body that names order B. Ported from payos-lib-golang v2.0.2 (GHSA-ghjh-8q98-fg8g,
+GHSA-5g54-84rc-7p87), all **before** the HMAC check:
+- webhook data (`ValidatePayOSWebhookData`): keys `[A-Za-z0-9_]`, `orderCode`/`amount` safe
+  integers, core strings typed, optional strings or null, no other types, **no `=` in any string**;
+- API answer data (`ValidatePayOSResponseData`): no `&key=` in any value, no top-level objects
+  (objects only inside lists), safe integers.
+- `payment_webhook_events.payload` no longer keeps `signature` (verified payloads and bad-call
+  traces); `GET /api/admin/orders/:id` therefore never returns it.
+- One bank reference never pays two orders: `GetTransactionByRef` before inserting; a reference
+  already stored for ANOTHER order grants nothing and raises a `duplicate_reference` alert (poll
+  and webhook; webhook outcome `duplicate_reference`).
+- Tests: `TestPayOSWebhookDataChecks` (the reviewer's genuine memo and the re-cut body with the
+  same signature → refused), `TestPayOSResponseDataChecks`, `TestWebhookPayloadDropsSignature`,
+  `TestDBPayOSOneTransferNeverPaysTwoOrders` (both orders of discovery), API
+  `TestDBPayOSResplitWebhookAPI` (400 for both bodies, no grant, no transaction, no stored
+  signature), `TestDBPayOSWebhookPayloadNoSignatureAPI`. Mutation: turning the data check off
+  makes the API test fail; turning the duplicate check off makes the DB test fail.
+
+**L1 (only "link not found" is unknown).** `ErrProviderNotFound` = payOS code `101` only. HTTP
+401/403/3xx/4xx/5xx, a non-JSON body and every other code are `ErrProviderUnavailable`: the
+order stays pending (WARN log); still failing more than 1 h past the link expiry → one
+`provider_unavailable` owner alert ("check the API keys"). Expiring an order as unknown raises
+`expired_unknown`. Replaced codes follow the same rule. Tests: `TestPayOSErrorClasses`, and with
+the REAL client against an HTTP payOS stand-in: `TestDBPayOSWrongKeyNeverExpiresAPaidOrder`
+(paid at payOS + 401 + 25 h → NOT expired, one alert; key fixed → granted),
+`TestDBPayOSReplacedCodeOnlyNotFoundIsFinal`; `expired_unknown` in
+`TestDBPayOSStaleOrderRejectedExpires`. Mutation: counting 401 as not-found fails the test.
+
+**L2 (money after the grant, polling only).**
+- Reconcile keeps asking payOS about the codes (current + replaced) of paid payOS orders until
+  link expiry + `PaidWatchGrace` (30 min), with one last check after that (`ListPaidCodesToWatch`);
+  every new transaction raises its own `late_payment` alert, keyed by THAT transaction's
+  reference (`TestDBPayOSSecondTransferAfterGrantPollingOnly`, `TestDBPayOSReplacedLinkAfterPaid`).
+- A webhook grant on a replaced code cancels the current link (`TestDBPayOSPaidOnReplacedLink`).
+- Mark paid on a pending payOS order cancels its payOS link (`TestDBPayOSMarkPaidCancelsLinkAPI`).
+- `ensureLink` reads the previous code from the row under the claim lock, not the caller's copy
+  (`TestDBPayOSEnsureLinkUsesTheRowsCode`; mutation: using the stale copy fails it).
+- Check now on a `mismatch` order: read-only provider check, answers status + `amountPaid`,
+  records nothing (`TestDBPayOSCheckNowMismatchAPI`); the admin card shows the button and the
+  "Nothing was changed: refund, or grant by hand" text.
+- The payOS `http.Client` refuses redirects, so `x-client-id`/`x-api-key` never go to another
+  host (`TestPayOSRefusesRedirects`).
+
+**I2 (DB tests flaky in parallel).** `internal/testdb` gives each test package its own database:
+the first `Pool` call re-creates `<db>_t_<pkg>_<hash>` from the migrated `TEST_DATABASE_URL`
+database (`CREATE DATABASE … TEMPLATE`, advisory lock, retry while the template is busy). The
+role needs CREATEDB (postgres in CI and Compose). `TESTDB_SHARED=1` = old behaviour. The copies
+stay after the run (dropped and re-made by the next run). `TestDBAIRoutesRefundOnProviderFailure`
+seeds its own word bank (it failed on a fresh DB).
+
+**Practice sentence refills.** Each LLM batch of `GET /api/practice/sentence` takes one
+`ai_total` unit (`EntitlementService.ReserveKillSwitch`; not a plan metric), released when the
+call fails; over `AI_DAILY_LIMIT_PER_USER` the learner gets built-in sentences
+(`TestPracticeSentenceRefillCountsUnderTheKillSwitch`, `TestDBReserveKillSwitch`).
+
+**Open.** The paid-code watch ends at link expiry + 30 min: money sent later still needs the
+webhook (or the owner sees it in the bank). Live payOS behaviour is unverified until the sandbox.
+
+**Gates (2026-12-28, after the round-2 commits).** Backend: `gofmt -l` clean, `go vet ./...`
+OK, `sqlc diff` (v1.31.1) clean, `govulncheck@latest`: no vulnerabilities.
+`CI_REQUIRE_DB=1 go test -race -count=1 ./...` **6 runs in a row on ONE fresh migrated DB**:
+run 1–6 each rc=0, 14/14 packages ok, 0 failed, 0 skipped (33 s, 28 s, 27 s, 28 s, 27 s, 29 s).
+Plus the exact CI path (throwaway postgres:16-alpine, migrations in the `postgres` database as in
+ci.yml): 14/14 ok. Migrations: up → down -all (0 tables) → up, `pg_dump -s` identical (2261
+lines). Frontend: `tsc --noEmit`, `npm run lint`, `npm run check-ui` OK, `npm test` 462/462,
+`next build` OK (`/join`, no `/join/[code]`).

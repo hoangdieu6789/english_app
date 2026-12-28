@@ -244,3 +244,57 @@ Migrations on a fresh DB: up → down -all (0 tables) → up, and down 2 → up:
 identical; the 26 dump has no P3/P4 object. Frontend: `tsc --noEmit`, `npm run lint`,
 `npm run check-ui` OK, `npm test` 457/457, `next build` OK (`/join`, `/join/[code]`,
 `/unsubscribe`, `/upgrade/orders/[id]`).
+
+## Review round 2 fixes (integration branch `integ/sub-p124`)
+
+| Commit | What |
+|---|---|
+| 388d7df | Backend: consent version on join / re-join, no `attemptsSinceJoined`, visible class names, consent test walks every teacher route |
+| 4d1bc06 | Frontend: `/join/[code]` deleted, pending code only when signed out, cleared on logout, `consentVersion` sent |
+| 9b843a3 | IELTS results: `plan_limit` = locked (+ /upgrade), `usage_unavailable` = try again |
+| (notes commit) | These notes |
+
+**C1 consent covers every teacher field.** `attemptsSinceJoined` is gone from the progress DTO
+(the UI never showed it). `TestClassConsentCoversEveryMemberField` no longer lists DTO types: it
+calls every GET route under `/api/teacher` of the real router (from `e.Routes()`) for a class with
+a member who practised, walks every JSON object, and every object with `userId` or `email` may
+only have keys mapped to a consent entry; it also checks the member data was really seen.
+Mutation: putting `attemptsSinceJoined` back fails it.
+
+**Consent version from the client.** `POST /api/classes/join` takes `consentVersion` (the page's
+`CLASS_CONSENT_VERSION`); anything else → 409 `consent_outdated` (en/vi: "the text changed,
+reload"). A current member joining again with a newer version gets it stored
+(`class_members.consented_at`, audit `class.member.reconsent`). `TestDBClassConsentVersionOnJoin`.
+
+**Class names** need one visible letter or digit: only U+3164 / U+115F / U+FFA0 fillers, U+2800
+braille blanks or punctuation → 400 (`TestDBClassNameNeedsAVisibleCharacter`; mutation checked).
+
+**C2 shared browser.** `app/join/[code]` deleted (P4 never reached origin/master). `/join` saves
+the pending code only when there is no session user; `useLogout` clears it.
+
+**I1 (master's IELTS results).** `lib/ielts-result.ts` maps `plan_limit` → `locked` (wins over
+`unavailable` and everything else) and `usage_unavailable` → `retry`. Practice result, live
+summary, band summary and mock report say "today's full AI reports are used up" (en/vi
+`ielts.result.why.locked`, `q.unscored.locked`, `locked.title|cta`) with one /upgrade link;
+RubricPanel in "More feedback" no longer adds a second locked card. Tests in
+`scripts/ielts-result.test.mjs` use the real Go rubric JSON of a locked answer
+(`scripts/fixtures/rubric-locked-*.json`, dumped from `PronunciationService.SubmitAttempt` with
+`GradingLocked`).
+
+**Live check** (real API on a fresh DB, `next dev`, browser): signed in as A, `/join/<code>` →
+404, `/join#CODE` shows the class and saves nothing, a hash change saves nothing; a pending key
+left by an older build is removed by Sign out; B signing in on the same tab lands on /dashboard
+(not A's class). Signed out → `/join#CODE` → login → back on `/join`, join works. A page sending
+the old version shows "The consent text has changed". API: stale version → 409
+`consent_outdated`. A temporary page with the real `plan_limit` rubric showed "Full AI scoring is
+used up for today" + "Unlock all scores with Premium", 0 extra locked cards in More feedback, no
+"could not score"; the `usage_unavailable` rubric showed "try again", no /upgrade link.
+
+**Gates (2026-12-28, after the round-2 commits).** Backend: `gofmt -l` clean, `go vet ./...`
+OK, `sqlc diff` (v1.31.1) clean, `govulncheck@latest`: no vulnerabilities.
+`CI_REQUIRE_DB=1 go test -race -count=1 ./...` **6 runs in a row on ONE fresh migrated DB**:
+run 1–6 each rc=0, 14/14 packages ok, 0 failed, 0 skipped (33 s, 28 s, 27 s, 28 s, 27 s, 29 s).
+Plus the exact CI path (throwaway postgres:16-alpine, migrations in the `postgres` database as in
+ci.yml): 14/14 ok. Migrations: up → down -all (0 tables) → up, `pg_dump -s` identical (2261
+lines). Frontend: `tsc --noEmit`, `npm run lint`, `npm run check-ui` OK, `npm test` 462/462,
+`next build` OK (`/join`, no `/join/[code]`).

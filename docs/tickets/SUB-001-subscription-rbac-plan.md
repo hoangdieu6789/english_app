@@ -924,8 +924,11 @@ Use the existing design system (`docs/design-system.md`) and i18n messages; no n
 ## 12. Existing users
 
 - Migration 000024: everyone gets `role='learner'`, nothing else changes.
-- Owner bootstrap: env `OWNER_EMAIL`; at start, if no owner exists, that user becomes owner
-  (audited, idempotent, never demotes anyone). David sets it once.
+- Owner bootstrap: the one-off command `api set-owner <email>` (built in P1; not an
+  `OWNER_EMAIL` env var applied at every start): it makes an existing account the owner
+  (audited, idempotent). David runs it once, e.g.
+  `kubectl -n english-app exec deploy/english-api -- ./api set-owner you@example.com`.
+  See SUB-001-P1-notes.md.
 - P2: everyone is on Free; no rows needed (no subscription = Free). Optional: grant founding
   learners Premium for N months with one admin action (question 6).
 - `SIGNUP_ALLOWED_EMAILS` keeps working; invites are an extra way in.
