@@ -59,6 +59,7 @@ export const mockTest = {
   "mock.quotaRest": "Phần còn lại của bài thi này không chấm được hôm nay. Bạn vẫn có thể làm tiếp để luyện tập.",
   "mock.bandShort": "Band {band}",
   "mock.openHistory": "Xem trong Lịch sử",
+  "mock.newTab": "mở trong thẻ mới",
   "mock.openPiece": "Đoạn {n} trong Lịch sử",
   "mock.report.title": "Kết quả thi thử",
   "mock.report.overall": "Band ước tính",

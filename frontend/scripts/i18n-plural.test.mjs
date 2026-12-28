@@ -22,6 +22,8 @@ test("a number given as a string still picks the form", () => {
 
 test("Vietnamese has only 'other', so a block always takes it", () => {
   assert.equal(formatMessage("{n, plural, one {# thẻ A} other {# thẻ}}", { n: 1 }, "vi-VN"), "1 thẻ");
+  // also for a bare "vi" tag, whatever category the runtime's ICU data has for Vietnamese
+  assert.equal(formatMessage("{n, plural, one {# thẻ A} other {# thẻ}}", { n: 1 }, "vi"), "1 thẻ");
   // A plain vi message (the normal case) is only placeholder substitution.
   assert.equal(formatMessage("{n} thẻ cần ôn", { n: 1 }, "vi-VN"), "1 thẻ cần ôn");
 });

@@ -60,6 +60,7 @@ export const mockTest: Record<keyof typeof source, string> = {
   "mock.quotaRest": "The rest of this test cannot be scored today. You can still finish it to practise.",
   "mock.bandShort": "Band {band}",
   "mock.openHistory": "Open in History",
+  "mock.newTab": "opens in a new tab",
   "mock.openPiece": "Piece {n} in History",
   "mock.report.title": "Mock test result",
   "mock.report.overall": "Estimated band",
