@@ -10,7 +10,7 @@
 // dispose() frees every geometry and material and gives the context back at once.
 
 import * as THREE from "three";
-import { LEADER_MIN, buildModel, labelPriority, layoutTexts, leaderEnd, type DotState, type LabelId, type Marker, type Model, type P3, type TextIn, type TextOut, type View } from "@/lib/mouth-3d";
+import { LEADER_MIN, buildModel, labelPriority, layoutTexts, leaderEnd, turnSpeed, turningFast, type DotState, type LabelId, type Marker, type Model, type P3, type TextIn, type TextOut, type View } from "@/lib/mouth-3d";
 import { shapeFacts, type Pose, type Pt, type Shape } from "@/lib/mouth-shapes";
 import { DotRays, FOV, aimCamera, checkDots, placeRoot, type DotLabel } from "./mouth-3d-dots";
 import { slab, type Palette, type SlabData } from "./mouth-3d-slab";
@@ -40,6 +40,9 @@ const OCCLUSION_MS = 200;
 const IDLE_MS = 250;
 /** While it moves, every FULL_EVERY-th check is a full one anyway (a label can come back mid-drag). */
 const FULL_EVERY = 3;
+/** While the labels are hidden for a fast turn, a frame is drawn at least this often (ms): a drag
+ *  that stops sends no more frames, and this one sees the view still and shows the labels again. */
+const FAST_POLL_MS = 60;
 
 /** Any CSS colour -> a THREE.Color (the browser parses it: hex, rgb(), oklch(), color-mix()...). */
 function cssColor(ctx: CanvasRenderingContext2D | null, value: string, fallback = "gray"): THREE.Color {
@@ -319,6 +322,12 @@ export class MouthScene {
   private settle = 0;
   /** The labels in the order they matter for the current shape (lib/mouth-3d.ts labelPriority). */
   private priority: LabelId[] = [];
+  /** How fast the view turns (lib/mouth-3d.ts turnSpeed) and the view and time of the last frame. */
+  private speed = 0;
+  private lastView: View = { yaw: 0, pitch: 0 };
+  private lastFrameAt = 0;
+  /** The view turns fast (turningFast): the labels are faded out and not checked. */
+  private fast = false;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -568,6 +577,7 @@ export class MouthScene {
       if (t >= 1) this.tween = null;
       else more = true;
     }
+    this.trackSpeed(now);
     this.placeCamera();
     this.renderer.render(this.scene, this.camera);
     this.placeLabels();
@@ -579,19 +589,35 @@ export class MouthScene {
   }
 
   /**
+   * A fast turn (a quick drag, a preset easing in): the label checks run only every OCCLUSION_MS,
+   * so a dot could sit on the wrong part for a moment. The labels fade out instead and are not
+   * checked (no work); once the turn is slow again a full check runs before they show.
+   */
+  private trackSpeed(now: number) {
+    const dt = this.lastFrameAt ? now - this.lastFrameAt : Infinity;
+    this.speed = dt === Infinity ? 0 : turnSpeed(this.speed, this.lastView, this.view, dt);
+    this.lastView = { ...this.view };
+    this.lastFrameAt = now;
+    const fast = turningFast(this.fast, this.speed);
+    if (this.fast && !fast) this.occlusionAt = 0; // slow again: a full check now, keeping nothing
+    this.fast = fast;
+  }
+
+  /**
    * Moves the HTML labels to their points. A label shows only when the middle of its dot is on the
    * label's own part (components/mouth-3d-dots.ts checkDots): a label whose point is behind
    * another part (the lower teeth in front of the tongue tip, the face in front of the ridge)
    * hides instead of marking the wrong part; a dot over the edge of its part moves a few px onto it.
    * Cost: checked at most every OCCLUSION_MS while the model moves, only the middle of each dot
-   * (most of the time); the rings too once it is still (and on a new sound or size).
+   * (most of the time); the rings too once it is still (and on a new sound or size). Not checked
+   * at all while it turns fast (trackSpeed): the labels are faded out then.
    */
   private placeLabels() {
     if (this.labels.size === 0 || !this.model) return;
     const now = performance.now();
     const forced = this.occlusionAt === 0;
     const moving = !!this.tween || now - this.lastMove < IDLE_MS;
-    const check = forced || (!this.settled && now - this.occlusionAt >= OCCLUSION_MS);
+    const check = !this.fast && (forced || (!this.settled && now - this.occlusionAt >= OCCLUSION_MS));
     const v = new THREE.Vector3();
     const cam = this.camera.position;
     const items: DotLabel[] = [];
@@ -611,9 +637,14 @@ export class MouthScene {
       // Still, and no shown label waiting for a second failed check: nothing to check until it moves.
       if (full && !moving) this.settled = [...this.dots.values()].every((d) => d.fails === 0);
     }
-    if (!this.settled && !this.settle) {
+    if (this.labelBox) {
+      // Faded out while it turns fast (CSS in components/mouth-3d.tsx); shown after the check above.
+      if (this.fast) this.labelBox.dataset.fast = "true";
+      else delete this.labelBox.dataset.fast;
+    }
+    if ((this.fast || !this.settled) && !this.settle) {
       // One more frame when the next check is due (after a drag, a full check once it is still).
-      const wait = Math.max(OCCLUSION_MS - (now - this.occlusionAt), moving ? IDLE_MS - (now - this.lastMove) : 0);
+      const wait = this.fast ? FAST_POLL_MS : Math.max(OCCLUSION_MS - (now - this.occlusionAt), moving ? IDLE_MS - (now - this.lastMove) : 0);
       this.settle = window.setTimeout(() => {
         this.settle = 0;
         this.requestRender();

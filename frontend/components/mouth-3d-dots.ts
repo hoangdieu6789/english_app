@@ -235,7 +235,7 @@ export function checkDots(rays: DotRays, labels: DotLabel[], opts: { priority: L
   const ringOk = new Map<LabelId, boolean>();
   labels.forEach((l, i) => {
     const prev = opts.prev.get(l.id);
-    const contacts = dotContacts(opts.facts, l.part);
+    const contacts = dotContacts(opts.facts, l.id);
     const found = findDotSpot(casts[i], l.part, { ownAhead: OWN_HIT_AHEAD, contacts, full: opts.full, moves: dotMoves(prev?.shown ? prev.spot : undefined) });
     const st = decideDot(found, prev, { full: opts.full, first: opts.priority[0] === l.id, forced: opts.forced });
     out.set(l.id, st);
@@ -251,7 +251,7 @@ export function checkDots(rays: DotRays, labels: DotLabel[], opts: { priority: L
     const at = (m: [number, number]): [number, number] => [l.x + m[0], l.y + m[1]];
     const apart = (m: [number, number]) => Math.min(Infinity, ...placed.map((p) => Math.hypot(at(m)[0] - p[0], at(m)[1] - p[1])));
     if (apart(st.spot) < DOT_APART) {
-      const contacts = dotContacts(opts.facts, l.part);
+      const contacts = dotContacts(opts.facts, l.id);
       const needRing = opts.full && (ringOk.get(l.id) ?? false);
       let best = st.spot;
       let bestApart = apart(st.spot);
