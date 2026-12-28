@@ -86,12 +86,14 @@ no centres.
   the plan's "attempt column".
 - `PATCH` takes `closed` (plan: `archived`); no `maxTries` per assignment (fixed at 2).
 - Items cannot be edited after creation (frozen; close and give a new one).
-- The pool's daily cap counts graded answers only; speech units are bounded by 2 tries per item.
+- The pool has two daily caps per learner: 20 graded answers and 80 pronunciation scores
+  (round 1: speech units were only bounded by the tries).
 - The teacher cannot answer their own class's homework (not a member: 404).
-- Results of closed assignments are deleted 180 days after the due date; pool counters after 13
-  months / the usage retention (daily clean-up job).
+- Results of closed assignments are deleted 180 days after the due date (with their attempt
+  links, try counts and usage linkage); assignments still open 30 days after the due date are
+  closed; pool counters after 13 months / the usage retention (daily clean-up job).
 - "Seats until" on the teacher card shows the earliest end among active grants (when the seat
-  count next drops).
+  count next drops). Seat Premium ends when the active seat total first drops below 5.
 - Buying seats is the manual VietQR flow only (the teacher transfers, the owner adds the grant);
   no payOS checkout for seats.
 
@@ -122,6 +124,40 @@ no centres.
   showed bands + criteria and "Waiting for consent" for the v2 member; word list created with
   the live check and done in the drill; owner granted trial + paid seats; a pool-paid answer showed
   as 1/600 on the teacher pages.
+
+## Round-1 review fixes (2026-12-28)
+Migrations 000029 and 000030 were edited in place (never deployed): new table
+`class_assignment_tries`, more `graded_by` values, `class_pool_daily.metric`.
+
+| Finding | Fix | Evidence (before → after) |
+| --- | --- | --- |
+| B1 pool drain: the unit was taken before the request was checked; a 400/422 kept it | `MeterHomework` checks the form first (assignmentId/position from the form only, audio present and ≤ 10 MB, homework taskType), then claims and bills; the unit and the try go back on every outcome except a billed provider call (`MarkProviderCall`); a 422 (no speech) keeps both; homework answers ignore the form's `questionSetId`; daily cap on pool speech units | live: 15 no-audio answers `class_speech 0→15` → `0→0`; bad questionSetId 400 + unit lost → 201 (item's set); query-string assignmentId 201 → 400. `TestDBHomeworkRefusedRequestsCostNothing` (26 refused requests: pool, own plan, tries, links, usage events unchanged, provider never called; 422 keeps unit + try; usage events = pool counters) |
+| B2 leave/remove kept `class_assignment_attempts` (and usage linkage) | leave / remove / re-join / retention delete the links and unlink `usage_events.assignment_id` in the same transaction; daily orphan sweep (old-pod leave); a re-join starts clean | live: after leave `attempts 1→1, usage_linked 3→3` → `0, 0`. `TestDBHomeworkLeaveRetention` (every homework table after leave, remove, old-pod leave + re-join, orphan sweep, retention) |
+| B3 seat Premium end = longest grant | walk active grants by end date; Premium ends when the total drops below 5 | live: 5 seats/3 days + 1 seat/12 months: `endsAt 2027-12-28, banner none` → `endsAt 2026-12-31, banner ends_soon 3 days`. `TestDBHomeworkSeatPremiumEnd`, `TestSeatPremiumRun` |
+| Tries reset by leave + re-join | try counts in `class_assignment_tries` (kept on leave, deleted by retention / assignment delete) | `TestDBHomeworkLeaveRetention` (re-join → item still 0 tries, 409) |
+| Late answers pool-billed forever; never-closed results never deleted | auto-close 30 days after the due date (claims refused at once, `closed_at` by the clean-up); reopening needs a new due date | `TestDBHomeworkLeaveRetention` |
+| What paid when the LLM failed | `graded_by = grading_failed` (result and link); `locked_pool` / `locked_daily` when the class pool was the cause | `TestDBHomeworkRefusedRequestsCostNothing`, `TestDBHomeworkPoolCause` |
+| Reopen in an archived class; delete a class with paid seats | 409 `assignment_class_archived`; 409 `class_has_paid_seats` | `TestDBHomeworkLeaveRetention` |
+| Plan/consent text | /progress share line says homework answers count; learner hint lists tries + 4 criteria | i18n en/vi |
+| F1 score column squeezed the text to 14px at 360 | shrinkable column, stacked under the text ≤ 480px | browser 360: text column 266px, score below; no overflow |
+| F2 "Answer again" after the last try | tries per question in the practice; no "Answer again" at 0; on `assignment_no_tries` the last result stays + Next; errors `role=alert` | browser: last try recorded → no "Answer again"; done learner → "No graded tries left" + Next |
+| F3 empty class pool shown as "your plan is used up" + upsell | API reason `class_pool_empty` / `class_pool_daily` (rubric, 429 body with `upgrade:false`, learner `lockReason`); own copy, no upsell/paywall | browser: result "Your class's AI grading is used up…", no /upgrade link; item line names the class pool |
+| F4 tries line on a closed assignment | hidden; API `triesLeft` 0 when closed | browser: closed assignment, no tries line |
+| F5 "teacher can see" before consent | consent-aware Done text next to the banner (page + word drill) | browser en/vi |
+| F6 class-name errors for titles | `assignment_title_*` codes; counter + `aria-invalid`, submit blocked over 80 | DB + unit tests; browser vi |
+| F7 signed-out Zalo link lost | `/login?next=` (same-origin path only, `lib/next-path.ts` + tests), also on register; non-member line + /join | browser: link → login?next → back after login and after register; `//evil` next → dashboard |
+| F8 focus lost on view changes | focus to detail title, back to the row, first field, back to "Give homework" | browser: activeElement after each change |
+| F9 admin Seats overflow at 360; UUID pasting | scroll box, wrapping cells, class picker + Copy ID | browser 360/1280: no overflow |
+
+Cheap suggestions done: Zalo punctuation, "Sao chép tin nhắn Zalo", word list folded under the
+drill, set preview under the chosen set, Delete hidden once answered (confirm closes on error),
+criteria pairs kept together, dashboard links name the assignment and the card stays when the
+summary fails, past-due hint, practice header shows the set topic (`setTopic`), CORS allows PATCH.
+
+Open points: the fake QA scorer stores `phoneme_scores = null`, which makes `/progress/summary`
+500 on QA data (`jsonb_array_elements` of a scalar; real Azure answers are arrays; not CLS-002
+code). Delete is hidden from what the teacher can see; members on an old consent can still make
+the server refuse it (409 shown, confirm closes).
 
 ## Deploy notes
 - Two new migrations (000029, 000030), additive only; back up the live DB first (skill rule).
