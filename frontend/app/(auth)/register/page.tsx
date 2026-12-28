@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authApi, authErrorMessage, type InviteCheck } from "@/lib/auth-api";
+import { takePendingJoinPath } from "@/lib/classes";
 import { inviteFromHash, urlWithoutHash } from "@/lib/invite-link";
 import { MAX_PASSWORD_BYTES, passwordTooLong } from "@/lib/password";
 import { useSessionStore } from "@/lib/session-store";
@@ -95,7 +96,8 @@ export default function RegisterPage() {
       setUser(await authApi.register(email, password, consent, invite || undefined));
       // Store the language picked on this page on the new account.
       await saveLang(lang);
-      router.replace("/welcome");
+      // A class join link opened while signed out goes on after sign-up (SUB-001 P4).
+      router.replace(takePendingJoinPath(window.sessionStorage) ?? "/welcome");
     } catch (err) {
       setError(authErrorMessage(err, "register", t));
     } finally {

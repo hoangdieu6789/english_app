@@ -3,11 +3,12 @@
 
 /** Version of the consent text shown before joining (backend service.ClassConsentVersion).
  * Bump both when the text (classes.consent.*) changes. */
-export const CLASS_CONSENT_VERSION = "2026-12-class-v1";
+export const CLASS_CONSENT_VERSION = "2026-12-class-v2";
 
-/** What a teacher sees about a member (the API answers the same list in `shares`). Never
+/** What a teacher sees about a member (the API answers the same list in `shares`): every field
+ * of the teacher's member list and progress table, e-mail and join date included (v2). Never
  * audio, transcripts or single answers. */
-export const CLASS_SHARED = ["streak", "attempts", "scores", "bandEstimate", "lastActive"] as const;
+export const CLASS_SHARED = ["email", "joined", "streak", "attempts", "scores", "bandEstimate", "lastActive"] as const;
 
 const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
 
@@ -23,9 +24,65 @@ export function formatClassCode(code: string): string {
   return code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
 }
 
-/** The in-app join page of a code. */
+/** The in-app join page of a code: the code rides in the fragment (/join#ABCD2345), which no
+ * server log or Referer header ever sees; the page reads it and removes it from the address
+ * bar. /join/<code> still works for older links. */
 export function joinPath(code: string): string {
-  return `/join/${encodeURIComponent(code)}`;
+  return `/join#${encodeURIComponent(code)}`;
+}
+
+/** The class code in a location.hash ("#ABCD2345", "#abcd-2345"), or null. */
+export function joinCodeFromHash(hash: string): string | null {
+  let raw = hash.replace(/^#/, "");
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  return raw.length > 32 ? null : normalizeClassCode(raw);
+}
+
+/** sessionStorage key of a join code opened while signed out: kept through sign-in / sign-up
+ * (an hour at most), then the learner lands back on the join page. */
+export const PENDING_JOIN_KEY = "speakup.pendingJoin";
+const PENDING_JOIN_TTL_MS = 60 * 60 * 1000;
+type KV = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export function savePendingJoin(store: KV, code: string, now: number = Date.now()): void {
+  try {
+    store.setItem(PENDING_JOIN_KEY, JSON.stringify({ code, at: now }));
+  } catch {
+    // storage full or blocked: the learner types the code again
+  }
+}
+
+export function clearPendingJoin(store: KV): void {
+  try {
+    store.removeItem(PENDING_JOIN_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** Takes the saved join code (removing it): the join page to open after sign-in, or null
+ * (none, too old, or not a code). */
+export function takePendingJoinPath(store: KV, now: number = Date.now()): string | null {
+  let raw: string | null = null;
+  try {
+    raw = store.getItem(PENDING_JOIN_KEY);
+    store.removeItem(PENDING_JOIN_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as { code?: unknown; at?: unknown };
+    const code = typeof v.code === "string" ? normalizeClassCode(v.code) : null;
+    if (!code || typeof v.at !== "number" || now - v.at > PENDING_JOIN_TTL_MS || v.at > now + 60_000) return null;
+    return joinPath(code);
+  } catch {
+    return null;
+  }
 }
 
 /** A band estimate as shown in the class table ("6.5"), or null for none. */

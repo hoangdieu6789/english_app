@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { authApi, authErrorMessage } from "@/lib/auth-api";
+import { takePendingJoinPath } from "@/lib/classes";
 import { useSessionStore } from "@/lib/session-store";
 import { useRedirectIfSignedIn } from "@/lib/use-redirect-if-signed-in";
 import { saveLang, useI18n } from "@/lib/i18n";
@@ -37,7 +38,8 @@ export default function LoginPage() {
       setUser(user);
       // Store the language picked on this page on the account.
       await saveLang(lang);
-      router.replace("/dashboard");
+      // A class join link opened while signed out goes on after sign-in (SUB-001 P4).
+      router.replace(takePendingJoinPath(window.sessionStorage) ?? "/dashboard");
     } catch (err) {
       setError(authErrorMessage(err, "login", t));
     } finally {

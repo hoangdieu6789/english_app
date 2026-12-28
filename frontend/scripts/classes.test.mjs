@@ -5,7 +5,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { bandText, CLASS_CONSENT_VERSION, CLASS_SHARED, daysUntil, formatClassCode, isInactive, joinPath, normalizeClassCode, sortMembers } from "../lib/classes.ts";
+import {
+  bandText,
+  CLASS_CONSENT_VERSION,
+  CLASS_SHARED,
+  clearPendingJoin,
+  daysUntil,
+  formatClassCode,
+  isInactive,
+  joinCodeFromHash,
+  joinPath,
+  normalizeClassCode,
+  PENDING_JOIN_KEY,
+  savePendingJoin,
+  sortMembers,
+  takePendingJoinPath,
+} from "../lib/classes.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 
@@ -16,7 +31,45 @@ test("class codes: the API's alphabet, case and dashes ignored", () => {
     assert.equal(normalizeClassCode(bad), null, bad);
   }
   assert.equal(formatClassCode("ABCD2345"), "ABCD-2345");
-  assert.equal(joinPath("ABCD2345"), "/join/ABCD2345");
+  assert.equal(joinPath("ABCD2345"), "/join#ABCD2345", "the code rides in the fragment");
+});
+
+test("join links: the code from the fragment, like the API's rule", () => {
+  assert.equal(joinCodeFromHash("#ABCD2345"), "ABCD2345");
+  assert.equal(joinCodeFromHash("#abcd-2345"), "ABCD2345");
+  assert.equal(joinCodeFromHash("#abcd%2D2345"), "ABCD2345");
+  for (const bad of ["", "#", "#ABCD1234", "#%E0%A4%A", "#" + "A".repeat(40), "#invite=abc"]) assert.equal(joinCodeFromHash(bad), null, bad);
+});
+
+test("a join code opened while signed out survives sign-in once, for an hour", () => {
+  const mem = () => {
+    const m = new Map();
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
+  };
+  const now = Date.parse("2026-12-28T10:00:00Z");
+  const s = mem();
+  assert.equal(takePendingJoinPath(s, now), null, "nothing saved");
+  savePendingJoin(s, "ABCD2345", now);
+  assert.equal(takePendingJoinPath(s, now + 10 * 60_000), "/join#ABCD2345");
+  assert.equal(takePendingJoinPath(s, now + 10 * 60_000), null, "taken once");
+  savePendingJoin(s, "ABCD2345", now);
+  assert.equal(takePendingJoinPath(s, now + 61 * 60_000), null, "older than an hour");
+  assert.equal(s.m.has(PENDING_JOIN_KEY), false, "an old one is removed too");
+  savePendingJoin(s, "ABCD2345", now);
+  clearPendingJoin(s);
+  assert.equal(takePendingJoinPath(s, now), null, "cleared once joined");
+  for (const raw of ["not json", '{"code":"ABCD1234","at":0}', '{"code":5,"at":1}', '{"code":"ABCD2345"}']) {
+    s.setItem(PENDING_JOIN_KEY, raw);
+    assert.equal(takePendingJoinPath(s, now), null, raw);
+  }
+  const broken = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }, removeItem: () => { throw new Error("blocked"); } };
+  savePendingJoin(broken, "ABCD2345", now);
+  assert.equal(takePendingJoinPath(broken, now), null, "blocked storage never throws");
+});
+
+test("consent v2 lists the e-mail and the join date (the teacher's member list shows both)", () => {
+  assert.equal(CLASS_CONSENT_VERSION, "2026-12-class-v2");
+  assert.ok(CLASS_SHARED.includes("email") && CLASS_SHARED.includes("joined"));
 });
 
 test("consent version and shared fields match the backend", () => {

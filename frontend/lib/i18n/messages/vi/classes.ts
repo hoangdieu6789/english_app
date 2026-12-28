@@ -1,4 +1,4 @@
-// Giáo viên và lớp học (SUB-001 P4): /teacher, /teacher/classes/[id], /join/[code], mục "Lớp
+// Giáo viên và lớp học (SUB-001 P4): /teacher, /teacher/classes/[id], /join (#MÃ hoặc /join/[code]), mục "Lớp
 // học" trong Cài đặt và tab Lớp học của trang quản trị.
 export const classes = {
   // Dùng chung
@@ -9,6 +9,8 @@ export const classes = {
   "classes.codeChip": "Mã {code}",
   "classes.never": "Chưa có",
   "classes.none": "—",
+  "classes.share.email": "Địa chỉ email của bạn",
+  "classes.share.joined": "Ngày bạn vào lớp",
   "classes.share.streak": "Chuỗi ngày luyện tập liên tiếp của bạn",
   "classes.share.attempts": "Số câu bạn đã ghi âm trong 7 và 30 ngày qua",
   "classes.share.scores": "Điểm phát âm và độ trôi chảy trung bình",
@@ -38,7 +40,7 @@ export const classes = {
   "teacher.class.notFoundBody": "Lớp có thể đã bị xoá hoặc thuộc về giáo viên khác.",
   "teacher.code.title": "Mã tham gia",
   "teacher.code.until": "Dùng được đến {date}",
-  "teacher.code.hint": "Gửi mã hoặc đường link. Trước khi vào lớp, học viên thấy đúng những gì bạn có thể xem.",
+  "teacher.code.hint": "Gửi mã hoặc đường link. Trước khi vào lớp, học viên thấy đầy đủ những gì bạn sẽ xem về họ và đồng ý.",
   "teacher.code.offBody": "Hiện không ai vào lớp được. Tạo mã để học viên tham gia.",
   "teacher.code.new": "Đổi mã mới",
   "teacher.code.make": "Tạo mã tham gia",
@@ -67,7 +69,7 @@ export const classes = {
   "teacher.inactive": "Không luyện tập 7+ ngày",
   "teacher.remove": "Xoá khỏi lớp",
   "teacher.removeLabel": "Xoá {email} khỏi lớp",
-  "teacher.remove.question": "Xoá {email} khỏi lớp? Bạn sẽ không còn thấy tiến độ của học viên này ngay lập tức. Học viên có thể vào lại bằng mã còn hiệu lực.",
+  "teacher.remove.question": "Xoá {email} khỏi lớp? Bạn sẽ không còn thấy tiến độ của học viên này ngay lập tức. Mã hiện tại sẽ không cho học viên vào lại; họ chỉ vào lại được bằng mã mới.",
   "teacher.remove.failed": "Chưa xoá được học viên. Hãy thử lại.",
   "teacher.settings.title": "Cài đặt lớp",
   "teacher.rename.label": "Tên lớp",
@@ -90,11 +92,15 @@ export const classes = {
   "join.limited.body": "Bạn đã nhập sai mã lớp quá nhiều lần. Hãy đợi 15 phút rồi thử lại.",
   "join.own.title": "Đây là lớp của bạn",
   "join.own.body": "Bạn không thể vào lớp do chính mình dạy.",
+  "join.full.title": "Lớp đã đủ học viên",
+  "join.full.body": "Lớp đã đạt số học viên tối đa. Hãy hỏi giáo viên.",
+  "join.removed.title": "Bạn không thể vào lớp bằng mã này",
+  "join.removed.body": "Giáo viên đã cho bạn rời lớp này. Hãy xin giáo viên mã mới nếu bạn cần vào lại.",
   "join.err": "Chưa kiểm tra được mã lớp.",
   "join.class": "Lớp",
   "join.teacher": "Giáo viên",
   "join.sees.title": "Giáo viên sẽ thấy gì",
-  "join.agree": "Tôi đồng ý để {teacher} xem tóm tắt luyện tập này của tôi.",
+  "join.agree": "Tôi đồng ý để {teacher} xem các thông tin trên.",
   "join.agreeRequired": "Hãy tích vào ô đồng ý trước khi vào lớp.",
   "join.submit": "Vào lớp",
   "join.failed": "Chưa vào được lớp. Hãy thử lại.",

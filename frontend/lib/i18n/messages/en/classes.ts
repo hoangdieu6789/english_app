@@ -1,4 +1,4 @@
-// Teachers and classes (SUB-001 P4): /teacher, /teacher/classes/[id], /join/[code], the
+// Teachers and classes (SUB-001 P4): /teacher, /teacher/classes/[id], /join (#CODE or /join/[code]), the
 // Settings "Classes" section and the admin Classes tab.
 export const classes = {
   // Shared
@@ -9,6 +9,8 @@ export const classes = {
   "classes.codeChip": "Code {code}",
   "classes.never": "Never",
   "classes.none": "—",
+  "classes.share.email": "Your e-mail address",
+  "classes.share.joined": "The date you joined the class",
   "classes.share.streak": "Your streak (days in a row with practice)",
   "classes.share.attempts": "How many answers you recorded in the last 7 and 30 days",
   "classes.share.scores": "Your average pronunciation and fluency scores",
@@ -38,7 +40,7 @@ export const classes = {
   "teacher.class.notFoundBody": "It may have been deleted, or it belongs to another teacher.",
   "teacher.code.title": "Join code",
   "teacher.code.until": "Works until {date}",
-  "teacher.code.hint": "Share the code or the link. Before joining, learners see exactly what you can see.",
+  "teacher.code.hint": "Share the code or the link. Before joining, learners see the full list of what you will see about them and agree to it.",
   "teacher.code.offBody": "Nobody can join right now. Make a code to let learners in.",
   "teacher.code.new": "New code",
   "teacher.code.make": "Make a join code",
@@ -67,7 +69,7 @@ export const classes = {
   "teacher.inactive": "Inactive 7+ days",
   "teacher.remove": "Remove",
   "teacher.removeLabel": "Remove {email} from the class",
-  "teacher.remove.question": "Remove {email}? You stop seeing their progress at once. They can join again with a valid code.",
+  "teacher.remove.question": "Remove {email}? You stop seeing their progress at once. This code no longer lets them in; they can join again only with a new code.",
   "teacher.remove.failed": "Couldn't remove the learner. Please try again.",
   "teacher.settings.title": "Class settings",
   "teacher.rename.label": "Class name",
@@ -90,11 +92,15 @@ export const classes = {
   "join.limited.body": "Too many wrong class codes. Wait 15 minutes and try again.",
   "join.own.title": "This is your class",
   "join.own.body": "You cannot join a class you teach.",
+  "join.full.title": "This class is full",
+  "join.full.body": "The class has reached its learner limit. Ask your teacher.",
+  "join.removed.title": "You can't join with this code",
+  "join.removed.body": "Your teacher removed you from this class. Ask them for a new code if you should join again.",
   "join.err": "Couldn't check the class code.",
   "join.class": "Class",
   "join.teacher": "Teacher",
   "join.sees.title": "What your teacher will see",
-  "join.agree": "I agree that {teacher} can see this summary of my practice.",
+  "join.agree": "I agree that {teacher} can see the information above.",
   "join.agreeRequired": "Tick the box to agree before joining.",
   "join.submit": "Join class",
   "join.failed": "Couldn't join the class. Please try again.",
