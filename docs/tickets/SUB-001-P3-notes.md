@@ -222,3 +222,92 @@ All run on 2026-12-28 at the final commit:
 - Container left running: `speakup-sub3-pg` (postgres:16-alpine, 127.0.0.1:55440, throwaway;
   reachable from the Mac on both localhost and 127.0.0.1). Remove with
   `colima ssh -- docker rm -f speakup-sub3-pg`.
+
+
+## Review round 1 fixes (integration branch `integ/sub-p124`)
+
+Review round 1 FAILED with 2 CRITICAL. A previous builder left an uncommitted fix; it was
+applied (`git apply -3`, one conflict in `cmd/api/main.go` with P4's `Classes:` line), sqlc
+regenerated with v1.31.1, finished and tested here. **Migration 000027 was edited in place**:
+000024–000028 were never deployed anywhere.
+
+| Commit | What |
+|---|---|
+| b1efe5b | Backend: create claim, orderCode history, unsigned answers, alerts, reminders opt-out, stricter config, tests |
+| a85669d | Frontend: link-pending / checking states, 4xx stops polling, alerts on Admin Overview, `/unsubscribe` |
+| 6497434 | Test fix (202 API test: the link maker answers 200 or 201) |
+| (notes commit) | These notes |
+
+**CRITICAL 1 (money lost when two requests made two payOS links).**
+- `payment_orders.link_state` / `link_claimed_at`: `ClaimLinkCreation` is one `UPDATE … WHERE id
+  AND checkout_url IS NULL AND (link_claimed_at IS NULL OR link_state='failed' OR link_claimed_at
+  < now − stale) RETURNING`. Only the winner calls payOS; losers return the stored link, or the
+  order with `202 {pending:true}` (create) / `linkPending:true` (poll) and the page polls.
+  Stale = 2 × call timeout + 5 s (21 s with the 8 s default).
+- A takeover (stale or failed claim) switches to a NEW orderCode. A failed call is treated like a
+  stale one on purpose: a timeout may still have made the link at payOS, so its code is never
+  reused. `SetOrderLink` writes only `WHERE provider_order_code = <the caller's code>`; a link
+  made after a takeover is not stored and is canceled at payOS (best effort).
+- `order_provider_codes` keeps every orderCode an order ever had (`replaced_at`, `checked_at`,
+  `last_status`). The webhook maps ANY of them (`LockOrderByProviderCode` joins it). A poll of a
+  still-pending order also asks payOS about its replaced codes; the reconcile job checks replaced
+  codes of the last 24 h. Money on a replaced link grants the plan (and the current link is
+  canceled) or, if the order is already paid / closed, raises a `late_payment` alert for a refund.
+  A replaced code payOS does not know becomes final (`NOT_FOUND`) only after link TTL + stale time
+  (a hung create could still make it before that).
+- Tests (`payment_race_db_test.go`): 10 parallel creates with a slow fake payOS → exactly 1 create
+  call, same order for all, the others 202; two parallel creates → loser polls, gets link A, pay A
+  → Premium; stale takeover (A hangs past the stale time, B stored) then money on A → granted by
+  poll / reconcile / webhook; paid on B then money on A → no second grant, `late_payment` alert +
+  audit, code A final; API: two parallel `POST /billing/orders` → one with the link, one 202.
+  Mutation check: removing the claim condition makes both race tests fail (10 and 2 create calls).
+
+**CRITICAL 2 (unsigned payOS answers trusted).** `payOSClient.call` refuses an answer without a
+signature (`ErrProviderUnavailable`, "answer is not signed"), like the official SDK, and a signed
+answer about another orderCode. Test in `payos_test.go` (`TestPayOSClient`).
+
+**Suggestions done.**
+- Stale orders: after the 24 h window an order payOS does not know (`ErrProviderRejected`, e.g.
+  the link was never made) is expired (`order.expire`, `providerRejected: true`); reconcile lists
+  orders `ORDER BY provider_checked_at NULLS FIRST`. Test `TestDBPayOSStaleOrderRejectedExpires`.
+- No "last day of grace" mail when a plan block runs now (renewed in grace: the new block starts
+  after the old end): `HasPlanAfter` (`ends_at > now`, not canceled). Test
+  `TestDBRemindersGraceRenewalAndOptOut`.
+- Owner alerts: `admin_alerts` (mismatch, late_payment, unknown_order with money; one per kind +
+  bank reference) + a `WARN billing alert …` log line. `GET /api/admin/alerts`
+  (`admin.billing.read`), `POST /api/admin/alerts/:id/resolve` (owner, audited `alert.resolve`).
+  Shown at the top of Admin → Overview ("Payments to check: N", Mark handled for the owner).
+  Tests: `TestDBPayOSAlerts`, `TestDBPayOSReplacedLinkAfterPaid`, `TestDBPayOSAlertsAPI`; route
+  golden + admin guard (27 admin routes; resolve is owner-only).
+- Order page: polling stops on a 4xx (not 408/429); `pollAfterMs` stays > 0 for 5 minutes past a
+  payOS link's expiry and the page shows "Checking your payment…" then; "Preparing your payment
+  link…" while another request makes the link. `scripts/billing-payos.test.mjs`.
+- Reminder mails: footer with the account e-mail, the sender (`SMTP_FROM`, else "SpeakUp") and a
+  signed unsubscribe link (`FRONTEND_ORIGIN/unsubscribe?u=&t=`, HMAC key derived from
+  `JWT_ACCESS_SECRET`); `/unsubscribe` page (one button; a mail scanner opening the link changes
+  nothing) → `POST /api/reminders/unsubscribe` (public, auth rate limit) sets
+  `users.reminders_opt_out_at`; opted-out learners get no reminders. Tests: `TestUnsubscribeToken`,
+  `TestReminderMail`, `TestDBRemindersGraceRenewalAndOptOut`, `TestDBRemindersUnsubscribeAPI`.
+- Config: `PAYOS_FAKE=1` is refused while any real `PAYOS_*` key is set and needs a loopback
+  `FRONTEND_ORIGIN` (parsed URL, `localhost.evil.example` refused); `PAYOS_BASE_URL` must be https
+  (http only for a loopback test server). `cmd/api/payments_test.go`.
+- Admin order detail lists every payOS orderCode of the order (current / replaced).
+
+**Live check** (real API + `PAYOS_FAKE`, fresh DB, `next dev`): an order whose link expired a
+minute ago showed "Checking your payment…" and then "Payment received" when the fake payOS paid;
+an unknown order id showed "not found" with exactly 1 request in 12 s; Admin → Overview as owner
+showed both alerts above the KPIs, Mark handled removed one; `/unsubscribe` with a bad token says
+the link is not valid.
+
+**Left open.** If an order is paid through a replaced link AND later money arrives on its current
+link while the webhook is not reachable, only the webhook would report it (the current link is
+canceled at payOS right after the grant, so this needs a payment in that short window). Live
+payOS behaviour is still unverified until the sandbox / first real payment.
+
+**Gates (2026-12-28, integration branch after these commits).** Backend: `gofmt -l` clean,
+`go vet ./...` OK, `sqlc diff` (v1.31.1) clean, `CI_REQUIRE_DB=1 go test -race -count=1 ./...`
+14/14 packages ok on a fresh throwaway DB (0 skipped), `govulncheck@latest`: no vulnerabilities.
+Migrations on a fresh DB: up → down -all (0 tables) → up, and down 2 → up: `pg_dump -s`
+identical; the 26 dump has no P3/P4 object. Frontend: `tsc --noEmit`, `npm run lint`,
+`npm run check-ui` OK, `npm test` 457/457, `next build` OK (`/join`, `/join/[code]`,
+`/unsubscribe`, `/upgrade/orders/[id]`).

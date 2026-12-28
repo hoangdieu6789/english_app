@@ -194,3 +194,53 @@ the join page; "Actions" label on phone cards.
 - Existing learners have no terms re-consent yet (P1-b); the class consent is separate.
 - Business gate from the review still applies: P4 only after ≥1 tutor with ≥10 students asks and
   ≥20 paying learners.
+
+
+## Review fixes (integration branch `integ/sub-p124`)
+
+Review FAILED with 1 CRITICAL. **Migration 000028 was edited in place** (never deployed).
+
+| Commit | What |
+|---|---|
+| 890e456 | Backend: consent v2, removed learners, `/join#CODE` links, name characters, code days error, FK indexes, tests |
+| c10cbfc | Frontend: consent v2 strings, `/join#CODE` page kept through sign-in, full / own / removed states, tests |
+| (notes commit) | These notes |
+
+**CRITICAL: the consent omitted data the teacher sees.** `/members` and `/progress` return the
+learner's e-mail and join date, so `classSharedFields` (dto_class.go) and `CLASS_SHARED`
+(lib/classes.ts) now start with `email`, `joined` (en/vi `classes.share.email|joined`), and the
+version is `2026-12-class-v2` on both sides. `TestClassConsentCoversEveryMemberField` maps every
+JSON field of the member list and the progress table to a consent entry (a new field fails until
+it is listed); `scripts/classes.test.mjs` checks the version, the two fields and the backend list.
+The teacher hint no longer says learners see "exactly what you can see" (now: "the full list of
+what you will see about them"); the checkbox agrees to "the information above".
+
+**Suggestions done.**
+- A removed learner cannot rejoin with the same code: `classes.join_code_set_at` (set with every
+  code, NULL when joining is off, CHECK-paired with `join_code`); preview and join refuse a
+  learner with a `removed` row whose `left_at` is after it → 403 `class_removed` (vi/en). A new
+  code lets them in. Leaving by themselves does not block. The remove dialog says so.
+- Join links are `FRONTEND_ORIGIN/join#CODE`: `app/join/page.tsx` reads the fragment, removes it
+  with `replaceState` (like `/register#invite=`), also on `hashchange`. `/join/[code]` stays as a
+  fallback; both use `components/classes/join-view.tsx`.
+- Signed out: the join page saves the code in sessionStorage (`speakup.pendingJoin`, 1 hour,
+  taken once); login and register go on to `/join#CODE` instead of /dashboard or /welcome; the
+  join view clears it once signed in.
+- The join page tells 409 `class_full` from `class_own`, and shows `class_removed`.
+- Class names with control or format characters (Unicode Cc/Cf: NUL, bidi overrides, zero-width,
+  BOM) → 400 `class_invalid` (NUL used to give a 500).
+- Join code days outside 1..90 → 400 `class_code_days` (own message).
+- `class_members`: plain indexes on `class_id` and `user_id` (the partial user index is replaced).
+
+**Live check** (real API, fresh DB): signed out, `/join#CODE` → /login with the code saved and
+the fragment gone; signing in as the learner landed on `/join` with the consent list (e-mail,
+join date, streak, …); joining worked; after the teacher removed the learner the same link showed
+"You can't join with this code"; NUL / bidi names → 400; `days: 91` → 400.
+
+**Gates (2026-12-28, integration branch after these commits).** Backend: `gofmt -l` clean,
+`go vet ./...` OK, `sqlc diff` (v1.31.1) clean, `CI_REQUIRE_DB=1 go test -race -count=1 ./...`
+14/14 packages ok on a fresh throwaway DB (0 skipped), `govulncheck@latest`: no vulnerabilities.
+Migrations on a fresh DB: up → down -all (0 tables) → up, and down 2 → up: `pg_dump -s`
+identical; the 26 dump has no P3/P4 object. Frontend: `tsc --noEmit`, `npm run lint`,
+`npm run check-ui` OK, `npm test` 457/457, `next build` OK (`/join`, `/join/[code]`,
+`/unsubscribe`, `/upgrade/orders/[id]`).
