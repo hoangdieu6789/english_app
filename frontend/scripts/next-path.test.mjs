@@ -7,10 +7,15 @@ import { authPathWithNext, keepAsNext, nextFromSearch, safeNextPath } from "../l
 
 const A = "/assignments/0b6f5a52-3c2e-4a8e-9d6e-1f2a3b4c5d6e";
 
-test("in-app paths are kept (query and fragment too)", () => {
+test("assignment pages are kept (query and fragment too)", () => {
   assert.equal(safeNextPath(A), A);
-  assert.equal(safeNextPath("/practice?assignment=x&item=2"), "/practice?assignment=x&item=2");
-  assert.equal(safeNextPath("/join#ABCD2345"), "/join#ABCD2345");
+  assert.equal(safeNextPath(A + "?x=1#top"), A + "?x=1#top");
+});
+
+test("only the paths keepAsNext() allows come back (others: the default page)", () => {
+  for (const other of ["/practice?assignment=x&item=2", "/join#ABCD2345", "/dashboard", "/admin", "/assignments", A + "/x", "/%2F%2Fevil.example"]) {
+    assert.equal(safeNextPath(other), null, other);
+  }
 });
 
 test("other origins, schemes, backslashes and controls are refused", () => {
@@ -36,10 +41,6 @@ test("other origins, schemes, backslashes and controls are refused", () => {
   ]) {
     assert.equal(safeNextPath(bad), null, String(bad));
   }
-});
-
-test("percent-encoded slashes stay a path on the same origin", () => {
-  assert.equal(safeNextPath("/%2F%2Fevil.example"), "/%2F%2Fevil.example");
 });
 
 test("search and auth links", () => {

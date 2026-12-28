@@ -210,7 +210,6 @@ export function WordDrill({ a, onChanged }: { a: LearnerAssignmentDetail; onChan
   }
   if (!item) return null;
   const triesLeft = item.triesLeft;
-  const allDone = items.every((i) => i.result?.lastAt);
   return (
     <section className="ds-card ds-section hw-drill" aria-labelledby="hw-drill-title">
       <h2 id="hw-drill-title" className="ds-section-title">
@@ -292,7 +291,6 @@ export function WordDrill({ a, onChanged }: { a: LearnerAssignmentDetail; onChan
         </button>
       </div>
       {added > 0 && <p className="ds-hint" role="status">{t("assign.wordsAdded", { n: added })}</p>}
-      {allDone && <p className="hw-done" role="status">{a.consentCurrent ? t("hw.allDoneOne") : t("hw.allDoneConsent")}</p>}
     </section>
   );
 }

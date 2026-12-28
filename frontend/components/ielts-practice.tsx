@@ -83,6 +83,13 @@ export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: 
   // on screen when the server says no try is left).
   const [hwTries, setHwTries] = useState<number[]>(() => homework?.triesLeft ?? []);
   const lastResultRef = useRef<PronunciationAttempt | null>(null);
+  // Focus after "Answer again" (the Record button) and after a refused try (the alert, scrolled
+  // into view: it sits above the result the view is scrolled to).
+  const recordBtnRef = useRef<HTMLButtonElement>(null);
+  const refusalRef = useRef<HTMLDivElement>(null);
+  const noTriesRef = useRef<HTMLParagraphElement>(null);
+  const [focusTarget, setFocusTarget] = useState<"record" | "refusal" | null>(null);
+  const refusalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hwIndex = part === "part2" ? 0 : qIndex;
   const triesHere = homework ? (hwTries[hwIndex] ?? 0) : Infinity;
   const prepRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -190,6 +197,7 @@ export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: 
         // No graded try left (e.g. used in another tab): keep the last result and go on.
         setHwTries((tries) => tries.map((n, i) => (i === (part === "part2" ? 0 : qIndex) ? 0 : n)));
         setError(err instanceof Error ? err.message : t("common.scoringFailed"));
+        setFocusTarget("refusal");
         if (lastResultRef.current) {
           setResult(lastResultRef.current);
           setPhase("result");
@@ -200,6 +208,31 @@ export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: 
       setPhase("error");
     }
   }
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (focusTarget === "record") {
+      if (phase !== "ready") return;
+      recordBtnRef.current?.focus();
+    } else {
+      const el = phase === "result" ? refusalRef.current : noTriesRef.current;
+      if (!el) return;
+      // After the kept result's arrival focus and scroll (band-result FADE_MS), so the alert
+      // above it ends up in view and focused.
+      if (refusalTimer.current) clearTimeout(refusalTimer.current);
+      refusalTimer.current = setTimeout(() => {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.focus({ preventScroll: true });
+      }, 400);
+    }
+    setFocusTarget(null);
+  }, [focusTarget, phase]);
+  useEffect(
+    () => () => {
+      if (refusalTimer.current) clearTimeout(refusalTimer.current);
+    },
+    [],
+  );
 
   function spendTry(index: number) {
     setHwTries((tries) => tries.map((n, i) => (i === index ? Math.max(0, n - 1) : n)));
@@ -573,7 +606,7 @@ export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: 
           {(phase === "ready" || phase === "error") && homework && triesHere <= 0 && (
             // Homework: no graded try left for this question (the last result is kept).
             <>
-              <p role="status" style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", textAlign: "center", maxWidth: 460 }}>
+              <p ref={noTriesRef} tabIndex={-1} role="status" style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", textAlign: "center", maxWidth: 460 }}>
                 {t("hw.noTriesQuestion")}
               </p>
               <button onClick={nextQuestion} className="ds-btn ds-btn-lg" style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}>
@@ -591,7 +624,7 @@ export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: 
                     <span>{t("ielts.prepOneMinute")}</span>
                   </button>
                 )}
-                <button onClick={startRecording} className="ds-btn ds-btn-lg" style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}>
+                <button ref={recordBtnRef} onClick={startRecording} className="ds-btn ds-btn-lg" style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}>
                   <Icon name="record" size="lg" />
                   <span>{t("ielts.tapToAnswer")}</span>
                 </button>
@@ -676,7 +709,7 @@ export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: 
         return (
           <>
           {homework && error && (
-            <div role="alert" className="ds-card" style={{ padding: "var(--ds-card-pad-sm) var(--ds-card-pad)", fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
+            <div ref={refusalRef} tabIndex={-1} role="alert" className="ds-card" style={{ padding: "var(--ds-card-pad-sm) var(--ds-card-pad)", fontSize: "var(--text-sm)", color: "var(--ds-danger)", scrollMarginTop: 80 }}>
               {error}
             </div>
           )}
@@ -690,6 +723,7 @@ export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: 
                 : () => {
                     lastResultRef.current = shown;
                     reset();
+                    setFocusTarget("record");
                   }
             }
             onNext={nextQuestion}

@@ -14,6 +14,7 @@ import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonRows } from "@/components/skeleton";
 import { CLASS_NAME_MAX, classNameLength } from "@/lib/classes";
+import { ApiError } from "@/lib/http";
 import type { TeacherClass } from "@/lib/classes-api";
 import {
   NOTE_MAX,
@@ -223,6 +224,8 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
   const [note, setNote] = useState("");
   const [due, setDue] = useState(() => toLocalInput(defaultDueAt()));
   const [error, setError] = useState("");
+  // The server refused the title (assignment_title_*): the field is marked and points at the alert.
+  const [titleRefused, setTitleRefused] = useState(false);
   const knownWords = (checked ?? []).filter((w) => w.status === "known").map((w) => w.word);
   const ready = kind === "word_list" ? knownWords.length >= WORDS_MIN && knownWords.length <= WORDS_MAX : !!setId;
   const noteTooLong = noteLength(note) > NOTE_MAX;
@@ -241,8 +244,12 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
       void qc.invalidateQueries({ queryKey: queryKeys.teacherAssignments(cls.id) });
       onDone(d);
     },
-    onError: (e: Error) => setError(e.message || t("assign.create.failed")),
+    onError: (e: Error) => {
+      setTitleRefused(e instanceof ApiError && e.code.startsWith("assignment_title"));
+      setError(e.message || t("assign.create.failed"));
+    },
   });
+  const titleInvalid = titleTooLong || titleRefused;
   return (
     <section className="ds-card ds-section" aria-labelledby="hw-create-title">
       <div className="ds-section-head">
@@ -260,6 +267,7 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
         onSubmit={(e) => {
           e.preventDefault();
           setError("");
+          setTitleRefused(false);
           if (!ready) return setError(kind === "word_list" ? t("assign.words.count", { n: knownWords.length, min: WORDS_MIN, max: WORDS_MAX }) : t("assign.pickSet"));
           if (titleTooLong) return setError(t("assign.titleTooLong", { max: CLASS_NAME_MAX }));
           if (!create.isPending && !noteTooLong) create.mutate();
@@ -316,9 +324,12 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
                 value={title}
                 maxLength={320}
                 placeholder={topic || t("assign.titleAuto")}
-                aria-invalid={titleTooLong || undefined}
-                aria-describedby="hw-title-count"
-                onChange={(e) => setTitle(e.target.value)}
+                aria-invalid={titleInvalid || undefined}
+                aria-describedby={titleRefused && error ? "hw-title-count hw-create-error" : "hw-title-count"}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setTitleRefused(false);
+                }}
               />
               <span id="hw-title-count" className="cls-sub" aria-live="polite" data-over={titleTooLong || undefined}>
                 {titleTooLong ? t("assign.titleTooLong", { max: CLASS_NAME_MAX }) : t("assign.titleCount", { n: titleLen, max: CLASS_NAME_MAX })}
@@ -348,7 +359,7 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
           </button>
         </div>
         {error && (
-          <p role="alert" className="cls-error">
+          <p id="hw-create-error" role="alert" className="cls-error">
             {error}
           </p>
         )}
@@ -384,7 +395,7 @@ function ResultCell({ r, word }: { r: HomeworkResult | undefined; word: boolean 
   );
 }
 
-function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; onBack: () => void }) {
+function AssignmentView({ cls, id, onBack, onDeleted }: { cls: TeacherClass; id: string; onBack: () => void; onDeleted: () => void }) {
   const { t, locale } = useI18n();
   const qc = useQueryClient();
   const dueText = useDueText();
@@ -393,7 +404,11 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
   const view = queryView(q);
   const [editDue, setEditDue] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The server refused the delete (someone answered meanwhile): Delete stays hidden.
+  const [deleteRefused, setDeleteRefused] = useState(false);
   const [error, setError] = useState("");
+  const [focusError, setFocusError] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const focused = useRef(false);
   const refresh = () => qc.invalidateQueries({ queryKey: queryKeys.teacherAssignments(cls.id) });
@@ -411,11 +426,16 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
     mutationFn: () => homeworkApi.remove(cls.id, id),
     onSuccess: () => {
       void refresh();
-      onBack();
+      // The row is gone: focus goes to "Give homework", not to the removed row (F8).
+      onDeleted();
     },
     onError: (e: Error) => {
+      // Hide Delete (the confirm held focus) and move focus to the alert.
       setConfirmDelete(false);
+      setDeleteRefused(true);
       setError(e.message || t("assign.delete.failed"));
+      setFocusError(true);
+      void qc.invalidateQueries({ queryKey: queryKeys.teacherAssignment(cls.id, id) });
     },
   });
   const d = q.data;
@@ -426,8 +446,16 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
       titleRef.current?.focus();
     }
   }, [d]);
-  // An answered assignment can only be closed (the server refuses the delete).
-  const answered = !!d && d.members.some((m) => m.results.some((r) => r.lastAt));
+  useEffect(() => {
+    if (focusError && error) {
+      errorRef.current?.focus();
+      setFocusError(false);
+    }
+  }, [focusError, error]);
+  // An answered assignment can only be closed (the server refuses the delete). hasAnswers
+  // comes from the server and also counts learners whose consent is not current (their
+  // results are not shown); it is a yes/no, no name or count.
+  const answered = !!d && (d.hasAnswers === true || deleteRefused || d.members.some((m) => m.results.some((r) => r.lastAt)));
   const members = useMemo(() => sortHomeworkMembers(d?.members ?? []), [d]);
   const isWords = d?.assignment.kind === "word_list";
   return (
@@ -506,7 +534,7 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
             />
           )}
           {error && (
-            <p role="alert" className="cls-error">
+            <p role="alert" className="cls-error" ref={errorRef} tabIndex={-1}>
               {error}
             </p>
           )}
@@ -645,13 +673,15 @@ export function ClassHomework({ cls }: { cls: TeacherClass }) {
   // Focus after a view change (F8): the row we came back from, or the "Give homework" button.
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const ctaRef = useRef<HTMLButtonElement>(null);
+  const listTitleRef = useRef<HTMLHeadingElement>(null);
   const [focusCta, setFocusCta] = useState(false);
   useEffect(() => {
     if (focusCta && !creating) {
-      ctaRef.current?.focus();
+      // No "Give homework" in an archived class: the list heading instead.
+      (ctaRef.current ?? listTitleRef.current)?.focus();
       setFocusCta(false);
     }
-  }, [focusCta, creating]);
+  }, [focusCta, creating, open]);
   const list = q.data?.assignments ?? [];
   if (open)
     return (
@@ -661,6 +691,11 @@ export function ClassHomework({ cls }: { cls: TeacherClass }) {
         onBack={() => {
           setReturnTo(open);
           setOpen(null);
+        }}
+        onDeleted={() => {
+          setReturnTo(null);
+          setOpen(null);
+          setFocusCta(true);
         }}
       />
     );
@@ -683,7 +718,7 @@ export function ClassHomework({ cls }: { cls: TeacherClass }) {
       ) : null}
       <section className="ds-card ds-section" aria-labelledby="hw-list-title">
         <div className="ds-section-head">
-          <h3 id="hw-list-title" className="ds-section-title">
+          <h3 id="hw-list-title" ref={listTitleRef} tabIndex={-1} className="ds-section-title">
             {t("assign.title")}
           </h3>
           {!creating && !cls.archived && (

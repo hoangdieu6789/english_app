@@ -59,6 +59,8 @@ export type AssignmentDetail = {
   members: MemberHomework[];
   averages: { position: number; band: number | null; score: number | null; count: number }[];
   maxTries: number;
+  /** A learner stored a graded try (also one whose consent is not current): delete is refused. Yes/no only. */
+  hasAnswers?: boolean;
 };
 
 export type TeacherQuestionSet = { id: string; kind: "part1" | "cue_card"; topic: string; prompt: string; points: string[]; questions: string[]; source: string; used: boolean };

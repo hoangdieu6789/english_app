@@ -4522,6 +4522,12 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* "Use <long class name>" can wrap to two lines at 360: grow with the text (44px minimum). */
+.hw-pick .ds-btn {
+  height: auto;
+  padding-block: var(--ds-space-1);
+  overflow-wrap: anywhere;
+}
 .adm-seats-section {
   min-width: 0;
 }

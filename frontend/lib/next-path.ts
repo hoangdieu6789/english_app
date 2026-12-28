@@ -1,6 +1,7 @@
 // The "next" page after signing in (CLS-002 F7: a Zalo homework link opened while signed out).
 // Only a same-origin path is accepted: it starts with exactly one "/", has no scheme, no
-// backslash, no control or space characters, and resolves to the same origin. No @/ imports
+// backslash, no control or space characters, resolves to the same origin, and is a page that
+// keepAsNext() sends to sign-in (an assignment page); anything else goes to the default page. No @/ imports
 // (scripts/next-path.test.mjs loads it in node).
 
 const BASE = "https://speakup.invalid";
@@ -24,6 +25,8 @@ export function safeNextPath(raw: string | null | undefined): string | null {
   if (!path.startsWith("/") || path.startsWith("//")) return null;
   // The auth pages themselves never come back as "next" (no loop).
   if (/^\/(login|register)(\/|\?|#|$)/.test(path)) return null;
+  // Only the pages that are sent to sign-in with a next (keepAsNext) come back.
+  if (!keepAsNext(url.pathname)) return null;
   return path;
 }
 
