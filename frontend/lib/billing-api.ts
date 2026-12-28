@@ -125,7 +125,9 @@ export type WebhookEvent = {
 export type OrderCode = { code: number; createdAt: string; replacedAt: string | null; checkedAt: string | null; lastStatus: string | null };
 export type AdminOrderDetail = { order: AdminOrder; transactions: PaymentTxn[]; webhooks: WebhookEvent[]; payosEnabled: boolean; codes?: OrderCode[] };
 /** An open owner alert: money that needs a human (amount mismatch, money on a closed or paid
- * order, verified money for an unknown orderCode). */
+ * order, verified money for an unknown orderCode), or payOS trouble. provider_unavailable is ONE
+ * alert per outage: count = failed status calls, createdAt/lastSeenAt = first/last failure,
+ * detail.lastError; it closes by itself when payOS answers again. */
 export type AdminAlert = {
   id: number;
   kind: "mismatch" | "late_payment" | "unknown_order" | "duplicate_reference" | "provider_unavailable" | "expired_unknown";
@@ -136,7 +138,12 @@ export type AdminAlert = {
   amountVnd: number | null;
   reference: string | null;
   createdAt: string;
+  count: number;
+  lastSeenAt: string | null;
+  detail?: { lastError?: string; lastOrderCode?: string; recordedForOrderCode?: string; paidByHand?: boolean; transactionAmountVnd?: number };
 };
+/** GET /admin/alerts: the outage alert first, then money alerts (at most 200 items); total = all open. */
+export type AdminAlerts = { items: AdminAlert[]; total: number };
 export type CheckNowResult = { order: AdminOrder; checked: boolean; throttled: boolean; providerStatus: string; outcome: string; error: string; amountPaid?: number };
 
 export type Subscription = {
@@ -172,7 +179,7 @@ export const billingAdminApi = {
   cancelOrder: (id: string, reason: string) => postJSON<Order>(`/admin/orders/${id}/cancel`, { reason }),
   orderDetail: (id: string) => request<AdminOrderDetail>(`/admin/orders/${id}`),
   checkOrder: (id: string) => postJSON<CheckNowResult>(`/admin/orders/${id}/check`, {}),
-  alerts: () => request<{ items: AdminAlert[] }>("/admin/alerts"),
+  alerts: () => request<AdminAlerts>("/admin/alerts"),
   resolveAlert: (id: number) => request<void>(`/admin/alerts/${id}/resolve`, { method: "POST", body: "{}" }),
   userBilling: (id: string) => request<UserBilling>(`/admin/users/${id}/billing`),
   grant: (id: string, body: { plan: string; days: number; reason: string; amountVnd?: number; paymentRef?: string }) =>
