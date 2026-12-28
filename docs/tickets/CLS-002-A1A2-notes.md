@@ -134,7 +134,7 @@ Migrations 000029 and 000030 were edited in place (never deployed): new table
 | B1 pool drain: the unit was taken before the request was checked; a 400/422 kept it | `MeterHomework` checks the form first (assignmentId/position from the form only, audio present and ≤ 10 MB, homework taskType), then claims and bills; the unit and the try go back on every outcome except a billed provider call (`MarkProviderCall`); a 422 (no speech) keeps both; homework answers ignore the form's `questionSetId`; daily cap on pool speech units | live: 15 no-audio answers `class_speech 0→15` → `0→0`; bad questionSetId 400 + unit lost → 201 (item's set); query-string assignmentId 201 → 400. `TestDBHomeworkRefusedRequestsCostNothing` (26 refused requests: pool, own plan, tries, links, usage events unchanged, provider never called; 422 keeps unit + try; usage events = pool counters) |
 | B2 leave/remove kept `class_assignment_attempts` (and usage linkage) | leave / remove / re-join / retention delete the links and unlink `usage_events.assignment_id` in the same transaction; daily orphan sweep (old-pod leave); a re-join starts clean | live: after leave `attempts 1→1, usage_linked 3→3` → `0, 0`. `TestDBHomeworkLeaveRetention` (every homework table after leave, remove, old-pod leave + re-join, orphan sweep, retention) |
 | B3 seat Premium end = longest grant | walk active grants by end date; Premium ends when the total drops below 5 | live: 5 seats/3 days + 1 seat/12 months: `endsAt 2027-12-28, banner none` → `endsAt 2026-12-31, banner ends_soon 3 days`. `TestDBHomeworkSeatPremiumEnd`, `TestSeatPremiumRun` |
-| Tries reset by leave + re-join | try counts in `class_assignment_tries` (kept on leave, deleted by retention / assignment delete) | `TestDBHomeworkLeaveRetention` (re-join → item still 0 tries, 409) |
+| Tries reset by leave + re-join | try counts in `class_assignment_tries` (kept on leave, deleted by retention / assignment delete; anonymous since round 2) | `TestDBHomeworkLeaveRetention` (re-join → item still 0 tries, 409) |
 | Late answers pool-billed forever; never-closed results never deleted | auto-close 30 days after the due date (claims refused at once, `closed_at` by the clean-up); reopening needs a new due date | `TestDBHomeworkLeaveRetention` |
 | What paid when the LLM failed | `graded_by = grading_failed` (result and link); `locked_pool` / `locked_daily` when the class pool was the cause | `TestDBHomeworkRefusedRequestsCostNothing`, `TestDBHomeworkPoolCause` |
 | Reopen in an archived class; delete a class with paid seats | 409 `assignment_class_archived`; 409 `class_has_paid_seats` | `TestDBHomeworkLeaveRetention` |
@@ -156,12 +156,40 @@ summary fails, past-due hint, practice header shows the set topic (`setTopic`), 
 
 Open points: the fake QA scorer stores `phoneme_scores = null`, which makes `/progress/summary`
 500 on QA data (`jsonb_array_elements` of a scalar; real Azure answers are arrays; not CLS-002
-code). Delete is hidden from what the teacher can see; members on an old consent can still make
-the server refuse it (409 shown, confirm closes).
+code). (The Delete point is fixed in round 2: R4.)
+
+## Round-2 review fixes (2026-12-28)
+Migration 000029 was edited in place again (never deployed): `class_assignment_tries` is keyed by
+`user_key` (32-byte HMAC) instead of `user_id`, and has no `updated_at`. Commits: 7f75bc6 (backend),
+84dba01 (frontend). Live before/after: a QA API built from 7d01421 and one from the fix, each on
+its own fresh DB, same script (`clsfix2_scn.py`).
+
+| Finding | Fix | Evidence (before → after) |
+| --- | --- | --- |
+| R1 pre-leave tries came back into the teacher's view after a re-join; kept rows named the learner with a time | `class_assignment_tries` is only the cap: never copied into results; keyed by HMAC-SHA256(key derived from `JWT_ACCESS_SECRET`, user id + assignment id), no user id, no timestamp, no FK to users; a row back at 0 (refused / refunded try) is deleted in the same transaction. `class_assignment_results.tries` is its own counter (Claim +1, ReleaseTry −1), deleted with the row on leave, so it starts at 0 after a re-join | live: 2 tries on item 0 + 1 on item 1, leave, re-join, 1 answer on item 1: teacher `tries 2 [(1, 2)]` → `tries 1 [(1, 1)]`; kept rows `user_id, updated_at (0=2 at 16:14:57; 1=1 at 16:14:57)` → columns `assignment_id, position, user_key, tries`, no row contains the user id; the cap still refuses item 0 and a 3rd try on item 1 (409 `assignment_no_tries`) in both. `TestDBHomeworkTriesAfterRejoin` (teacher sees 1, cap total 4, no id/time columns, key depends on the assignment, a refunded try leaves no cap or result row), `TestDBHomeworkPoolAtomic` (released claims leave no cap row) |
+| R2 a due-only PATCH reopened an auto-closed, not yet swept assignment without the reopen checks | `Update` treats `autoClosed(due) && closed_at IS NULL` as closed and stores `closed_at` on any PATCH; a reopen goes through the reopen branch (archived class 409, `AssignmentMaxOpen` not counting itself, `assignment.reopen` audit) | live: due-only PATCH `closed:false` → `closed:true`; archived class + reopen `200` → `409 assignment_class_archived`; reopen audits `0 → 0` → `0 → 1`. `TestDBHomeworkUnsweptAutoCloseUpdate` (due-only, title-only, archived, open limit, audit); mutation (check disabled) makes it fail |
+| Usage event linked after a mid-answer leave; dangling links after an old-pod class delete | `InsertHomeworkUsageEvent` names the assignment only while it exists and the learner is a current member (covers RecordAttempt not-found and the background grading event); daily sweep `HwUnlinkGoneUsage` for assignment ids that no longer exist | `TestDBHomeworkUsageLinks` (events after leave unlinked, cost rows kept, swept dangling id) |
+| R3 focus fell to `<body>` after a delete (and after a refused delete) | `AssignmentView.onDeleted` → list + focus "Give homework" (list heading in an archived class); a refused delete hides Delete and focuses the alert (and refetches the detail) | browser 1280 + 360: after delete `BODY` → `BUTTON Give homework`; refused (learner answered while the confirm was open) → `P role=alert` focused, Delete gone |
+| R4 Delete shown when only consent-pending learners answered | teacher detail DTO `hasAnswers` (`HwCountResults` over every member); Delete hidden on it. Decision: a yes/no only (no count, no names) — it says no more than the 409 the teacher would get anyway, so it is fine under consent v3; copy stays "Learners have answered, so this homework can only be closed." | live: `hasAnswers: None` → `true` (members `consent, not_started`; DELETE 409). browser 1280/360: buttons without Delete. `TestDBHomeworkHasAnswers` |
+| Word list showed the done text twice | only the page's done card | browser 1280/360: 1 status message |
+| Server title errors not tied to the input | `aria-invalid` + `aria-describedby="hw-title-count hw-create-error"` on `assignment_title_*`; cleared on edit | browser 360: `a\u200bb` → invalid=true, described by the counter + alert |
+| `next=` accepted any same-origin path | `safeNextPath` keeps only `keepAsNext()` paths (assignment pages) | `scripts/next-path.test.mjs`; browser: `next=/admin` and `/practice?…` → /dashboard, assignment → back |
+| Seats picker button 1px too short at 360 | `.hw-pick .ds-btn { height: auto }` | browser 360: two-line button 48px, scrollHeight 46 = clientHeight 46 |
+| Focus after "Answer again"; refused try alert off screen | Record button focused (homework and normal mode, click and Enter); a refused try scrolls to and focuses the alert (after the kept result's arrival scroll), or the "no tries" line when no result is kept | browser 1280 + 360: `BUTTON Record your answer`; refusal → `DIV role=alert` focused, top 462/900 (1280), 392/780 (360) |
+
+Gates: gofmt, vet, `go test -race` ×2 with `CI_REQUIRE_DB=1` on one fresh DB, `sqlc diff`,
+govulncheck; migrate up / down 2 / up gives an identical schema dump; frontend tsc, lint,
+check-ui, `npm test` (487/487), `next build`.
+
+Open points: rotating `JWT_ACCESS_SECRET` changes the try-cap key, so learners get fresh tries on
+open assignments (acceptable; noted for ops). Cap rows of a deleted account stay (anonymous counts,
+no FK) until the assignment is deleted or retention removes them. `HwCountOpen` still counts other
+auto-closed-but-unswept assignments as open (the daily clean-up closes them; at most one day).
 
 ## Deploy notes
 - Two new migrations (000029, 000030), additive only; back up the live DB first (skill rule).
-- No new env vars. The API needs `FRONTEND_ORIGIN` (already set) for the Zalo link.
+- No new env vars. The API needs `FRONTEND_ORIGIN` (already set) for the Zalo link. The try-cap
+  key is derived from `JWT_ACCESS_SECRET`: rotating it resets the caps of open assignments.
 - Consent becomes v3 on deploy: current members keep their class; teachers see "Waiting for
   consent" until each learner agrees on the dashboard banner.
 - Rolling deploy safe: old pods never read the new tables; `pronunciation_attempts` unchanged;
