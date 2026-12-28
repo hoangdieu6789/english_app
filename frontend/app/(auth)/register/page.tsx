@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authApi, authErrorMessage, type InviteCheck } from "@/lib/auth-api";
 import { takePendingJoinPath } from "@/lib/classes";
+import { authPathWithNext, nextFromSearch } from "@/lib/next-path";
+import { useNextPath } from "@/lib/use-next-path";
 import { inviteFromHash, urlWithoutHash } from "@/lib/invite-link";
 import { MAX_PASSWORD_BYTES, passwordTooLong } from "@/lib/password";
 import { useSessionStore } from "@/lib/session-store";
@@ -47,6 +49,7 @@ export default function RegisterPage() {
   // for a server answer.
   const [errorOn, setErrorOn] = useState<"fields" | "password" | "consent">("fields");
   const [loading, setLoading] = useState(false);
+  const next = useNextPath();
   const consentRef = useRef<HTMLInputElement>(null);
   // Invite link (/register#invite=<token>): the token is in the fragment, which no server ever
   // sees. Read it once, take it out of the address bar (history, bookmarks, screen shares) and
@@ -97,7 +100,8 @@ export default function RegisterPage() {
       // Store the language picked on this page on the new account.
       await saveLang(lang);
       // A class join link opened while signed out goes on after sign-up (SUB-001 P4).
-      router.replace(takePendingJoinPath(window.sessionStorage) ?? "/welcome");
+      // A homework link (?next=) too (CLS-002).
+      router.replace(takePendingJoinPath(window.sessionStorage) ?? nextFromSearch(window.location.search) ?? "/welcome");
     } catch (err) {
       setError(authErrorMessage(err, "register", t));
     } finally {
@@ -175,7 +179,7 @@ export default function RegisterPage() {
           <Icon name="next" />
         </button>
 
-        <AuthSwitch text={t("auth.register.haveAccount")} href="/login" link={t("auth.register.loginLink")} />
+        <AuthSwitch text={t("auth.register.haveAccount")} href={authPathWithNext("/login", next)} link={t("auth.register.loginLink")} />
       </form>
     </AuthLayout>
   );

@@ -12,7 +12,7 @@ export const classes = {
   "classes.share.email": "Your e-mail address",
   "classes.share.joined": "The date you joined the class",
   "classes.share.streak": "Your streak (days in a row with practice)",
-  "classes.share.attempts": "How many answers you recorded in the last 7 and 30 days",
+  "classes.share.attempts": "How many answers you recorded in the last 7 and 30 days (class homework answers included)",
   "classes.share.scores": "Your average pronunciation and fluency scores",
   "classes.share.bandEstimate": "Your AI band estimate for IELTS answers, if you have one",
   "classes.share.lastActive": "When you last practised",

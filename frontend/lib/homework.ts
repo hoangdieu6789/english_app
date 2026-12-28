@@ -51,9 +51,27 @@ export function noteLength(note: string): number {
 }
 
 /** The "Copy message for Zalo" text: one line the teacher pastes into the class group. The
- * template comes from the messages ({title}, {date}, {link}). */
+ * template comes from the messages ({title}, {date}, {link}). A title that already ends with
+ * punctuation ("…", "!", "?", ".") gets no second full stop after it. */
 export function zaloMessage(template: string, title: string, date: string, link: string): string {
-  return template.replace("{title}", title).replace("{date}", date).replace("{link}", link);
+  const t = title.trim();
+  const tpl = /[.!?…]$/u.test(t) ? template.replace("{title}.", "{title}") : template;
+  return tpl.replace("{title}", t).replace("{date}", date).replace("{link}", link);
+}
+
+/** Why the learner's latest try of an item has no full AI grading (backend lockReason). */
+export type LockReason = "plan_limit" | "class_pool_empty" | "class_pool_daily" | "grading_failed";
+
+/** The class pool (not the learner's plan) was the cause: no Premium upsell. */
+export function classPoolReason(reason: string | null | undefined): boolean {
+  return reason === "class_pool_empty" || reason === "class_pool_daily";
+}
+
+/** Graded tries left per question index (homework practice): from the items' triesLeft, in the
+ * order of positions; a position without an item counts as 0. */
+export function triesByPosition(items: { position: number; triesLeft: number }[], positions: number[]): number[] {
+  const m = new Map(items.map((i) => [i.position, i.triesLeft]));
+  return positions.map((p) => m.get(p) ?? 0);
 }
 
 /** The homework practice screen of an assignment (IELTS: the set is fixed). */

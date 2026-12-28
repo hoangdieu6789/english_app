@@ -90,6 +90,8 @@ export function unscoredText(t: T, reason: UnscoredReason, pronOnly: boolean): s
   if (reason === "offTopic") return t("ielts.result.offTopic.text");
   if (reason === "memorised") return t("ielts.result.memorised.text");
   if (reason === "locked") return t("ielts.result.why.locked");
+  if (reason === "classPool") return t("ielts.result.why.classPool");
+  if (reason === "classDaily") return t("ielts.result.why.classDaily");
   if (reason === "retry") return t("ielts.result.why.retry");
   return pronOnly ? t("mock.noAiScore") : t("ielts.result.why.unavailable");
 }

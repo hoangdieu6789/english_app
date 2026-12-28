@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "@/components/icon";
 import { Waveform } from "@/components/charts/waveform";
 import { CLASS_SHARED } from "@/lib/classes";
-import { bandLabel, daysLeft, homeworkPracticePath, sortLearnerAssignments, wordPassed, type AssignmentKind } from "@/lib/homework";
+import { bandLabel, daysLeft, homeworkPracticePath, sortLearnerAssignments, wordPassed, type AssignmentKind, type LockReason } from "@/lib/homework";
 import { learnerHomeworkApi, myAssignmentsQuery, type LearnerAssignment, type LearnerAssignmentDetail, type LearnerItem } from "@/lib/homework-api";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { scoreWord } from "@/lib/pronunciation-api";
@@ -117,7 +117,11 @@ export function HomeworkCard() {
                 <span>{dueLeft(a)}</span>
               </span>
             </div>
-            <Link href={a.kind === "word_list" ? `/assignments/${a.id}` : homeworkPracticePath(a.id)} className="ds-btn ds-btn-sm">
+            <Link
+              href={a.kind === "word_list" ? `/assignments/${a.id}` : homeworkPracticePath(a.id)}
+              className="ds-btn ds-btn-sm"
+              aria-label={`${a.doneCount > 0 ? t("hw.continue") : t("hw.start")}: ${t(KIND_SHORT[a.kind])} · ${a.title}`}
+            >
               <Icon name="record" />
               <span>{a.doneCount > 0 ? t("hw.continue") : t("hw.start")}</span>
             </Link>
@@ -128,11 +132,21 @@ export function HomeworkCard() {
   );
 }
 
-/** One item of the learner's assignment page: ✓ and the band / score of the latest try. */
-export function ItemLine({ item, kind }: { item: LearnerItem; kind: AssignmentKind }) {
+const LOCK_LINE: Record<LockReason, MessageKey> = {
+  plan_limit: "assign.locked",
+  class_pool_empty: "hw.item.poolEmpty",
+  class_pool_daily: "hw.item.poolDaily",
+  grading_failed: "hw.item.gradingFailed",
+};
+
+/** One item of the learner's assignment page: ✓ and the band / score of the latest try (and
+ * why there is no band: the learner's plan, the class pool, a failed grading). The tries line
+ * only while the assignment is open. */
+export function ItemLine({ item, kind, closed }: { item: LearnerItem; kind: AssignmentKind; closed: boolean }) {
   const { t } = useI18n();
   const r = item.result;
   const done = !!r?.lastAt;
+  const lock = item.lockReason ? LOCK_LINE[item.lockReason] : null;
   return (
     <li className="hw-item" data-done={done || undefined}>
       <Icon name={done ? "check" : "next"} label={done ? t("hw.item.done") : t("hw.item.todo")} />
@@ -147,9 +161,9 @@ export function ItemLine({ item, kind }: { item: LearnerItem; kind: AssignmentKi
           ) : r!.band ? (
             <span>{t("hw.band", { band: bandLabel(r!.band)! })}</span>
           ) : (
-            <span className="cls-sub">{r!.locked ? t("assign.locked") : t("assign.grading")}</span>
+            <span className="cls-sub">{lock ? t(lock) : r!.locked ? t("assign.locked") : t("assign.grading")}</span>
           )}
-          {item.triesLeft > 0 && <span className="cls-sub">{t("assign.tries", { n: item.triesLeft })}</span>}
+          {!closed && item.triesLeft > 0 && <span className="cls-sub">{t("assign.tries", { n: item.triesLeft })}</span>}
         </span>
       )}
     </li>
@@ -278,7 +292,7 @@ export function WordDrill({ a, onChanged }: { a: LearnerAssignmentDetail; onChan
         </button>
       </div>
       {added > 0 && <p className="ds-hint" role="status">{t("assign.wordsAdded", { n: added })}</p>}
-      {allDone && <p className="hw-done" role="status">{t("hw.allDoneOne")}</p>}
+      {allDone && <p className="hw-done" role="status">{a.consentCurrent ? t("hw.allDoneOne") : t("hw.allDoneConsent")}</p>}
     </section>
   );
 }

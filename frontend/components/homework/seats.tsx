@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { InlineConfirm, Pager, useDay } from "@/components/admin/admin-ui";
+import { CopyBtn } from "@/components/classes/class-ui";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
@@ -16,6 +17,7 @@ import { PoolLine } from "@/components/homework/teacher-homework";
 import { ADMIN_PAGE_SIZE } from "@/lib/admin-api";
 import { seatPrice } from "@/lib/homework";
 import { adminSeatsApi, homeworkApi, type SeatGrant } from "@/lib/homework-api";
+import { adminClassApi, type AdminClass } from "@/lib/classes-api";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { queryKeys } from "@/lib/query-keys";
 import { queryView } from "@/lib/query-state";
@@ -88,6 +90,52 @@ export function TeacherSeats() {
   );
 }
 
+/** Find a class by name or teacher e-mail and use its ID (no UUID pasting). */
+function ClassPicker({ picked, onPick }: { picked: AdminClass | null; onPick: (c: AdminClass) => void }) {
+  const { t } = useI18n();
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const id = setTimeout(() => setQ(search.trim()), 300);
+    return () => clearTimeout(id);
+  }, [search]);
+  const found = useQuery({
+    queryKey: queryKeys.adminClasses({ q, page: 1, picker: true }),
+    queryFn: () => adminClassApi.list(q, 1),
+    enabled: q.length >= 2,
+    placeholderData: keepPreviousData,
+  });
+  const list = q.length >= 2 ? (found.data?.classes ?? []).filter((c) => !c.archived).slice(0, 5) : [];
+  return (
+    <div className="hw-step adm-wide">
+      <label className="adm-field">
+        <span>{t("seats.grant.find")}</span>
+        <input className="ds-input" type="search" value={search} maxLength={254} placeholder={t("seats.grant.findPlaceholder")} onChange={(e) => setSearch(e.target.value)} />
+      </label>
+      {q.length >= 2 && found.data && list.length === 0 && <p className="ds-hint">{t("seats.grant.pickNone")}</p>}
+      {list.length > 0 && (
+        <ul className="hw-pick" aria-label={t("seats.grant.pick")}>
+          {list.map((c) => (
+            <li key={c.id}>
+              <span>
+                <b>{c.name}</b> <span className="cls-sub">{c.teacherEmail}</span>
+              </span>
+              <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" aria-pressed={picked?.id === c.id} onClick={() => onPick(c)}>
+                <span>{t("seats.grant.use", { name: c.name })}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {picked && (
+        <p className="ds-hint" role="status">
+          {t("seats.grant.picked", { name: picked.name, email: picked.teacherEmail })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 const SOURCES = ["trial", "grant", "manual_payment", "founding"] as const;
 type Source = (typeof SOURCES)[number];
 
@@ -95,6 +143,7 @@ function GrantForm({ canWrite, onDone }: { canWrite: boolean; onDone: () => void
   const { t } = useI18n();
   const vnd = useVnd();
   const [classId, setClassId] = useState("");
+  const [picked, setPicked] = useState<AdminClass | null>(null);
   const [source, setSource] = useState<Source>("trial");
   const [seats, setSeats] = useState(10);
   const [months, setMonths] = useState(1);
@@ -129,6 +178,13 @@ function GrantForm({ canWrite, onDone }: { canWrite: boolean; onDone: () => void
         if (!grant.isPending) grant.mutate();
       }}
     >
+      <ClassPicker
+        picked={picked && picked.id === classId.trim() ? picked : null}
+        onPick={(c) => {
+          setPicked(c);
+          setClassId(c.id);
+        }}
+      />
       <label className="adm-field adm-wide">
         <span>{t("seats.grant.classId")}</span>
         <input className="ds-input adm-mono" required value={classId} maxLength={40} placeholder="00000000-0000-0000-0000-000000000000" onChange={(e) => setClassId(e.target.value)} />
@@ -235,19 +291,20 @@ export function AdminSeats({ canWrite }: { canWrite: boolean }) {
   const d = q.data;
   return (
     <>
-      <section className="ds-card ds-section" aria-labelledby="adm-seat-grant-title">
+      <section className="ds-card ds-section adm-seats-section" aria-labelledby="adm-seat-grant-title">
         <h2 id="adm-seat-grant-title" className="ds-section-title">
           {t("seats.grant.title")}
         </h2>
         <p className="ds-hint">{t("seats.grant.note")}</p>
         <GrantForm canWrite={canWrite} onDone={refresh} />
       </section>
-      <section className="ds-card ds-section" aria-labelledby="adm-pools-title">
+      <section className="ds-card ds-section adm-seats-section" aria-labelledby="adm-pools-title">
         <h2 id="adm-pools-title" className="ds-section-title">
           {t("seats.pools.title")}
         </h2>
         {d && d.pools.length === 0 && <p className="ds-hint">{t("seats.pools.none")}</p>}
         {d && d.pools.length > 0 && (
+          <div className="cls-scroll">
           <table className="adm-table" aria-labelledby="adm-pools-title">
             <thead>
               <tr>
@@ -266,6 +323,7 @@ export function AdminSeats({ canWrite }: { canWrite: boolean }) {
                     <span className="cls-cell-stack">
                       <span>{p.className}</span>
                       <span className="adm-mono cls-sub">{p.classId}</span>
+                      <CopyBtn value={p.classId} label={t("seats.copyId")} />
                     </span>
                   </td>
                   <td data-label={t("admin.classes.col.teacher")} style={{ overflowWrap: "anywhere" }}>{p.teacherEmail}</td>
@@ -277,9 +335,10 @@ export function AdminSeats({ canWrite }: { canWrite: boolean }) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
-      <section className="ds-card ds-section" aria-labelledby="adm-seats-title">
+      <section className="ds-card ds-section adm-seats-section" aria-labelledby="adm-seats-title">
         <div className="ds-section-head">
           <h2 id="adm-seats-title" className="ds-section-title">
             {t("seats.grants.title")}
@@ -300,6 +359,7 @@ export function AdminSeats({ canWrite }: { canWrite: boolean }) {
         {view.failed && <ErrorState message={t("seats.grants.err")} onRetry={() => void q.refetch()} retrying={view.retrying} />}
         {d && d.grants.length === 0 && <EmptyState compact icon="premium" title={t("seats.grants.empty")} body={t("seats.grants.emptyBody")} />}
         {d && d.grants.length > 0 && (
+          <div className="cls-scroll">
           <table className="adm-table" aria-labelledby="adm-seats-title">
             <thead>
               <tr>
@@ -348,6 +408,7 @@ export function AdminSeats({ canWrite }: { canWrite: boolean }) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
         {cancel && (
           <div className="hw-step">

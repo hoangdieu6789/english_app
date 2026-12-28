@@ -1,7 +1,7 @@
 // The class homework API (CLS-002; backend/internal/handler/homework_handler.go). The types
 // mirror backend/internal/handler/dto_homework.go. The teacher sees bands and scores only.
 import { CLASS_CONSENT_VERSION } from "./classes";
-import type { AssignmentKind, HomeworkStatus, HomeworkTaskType } from "./homework";
+import type { AssignmentKind, HomeworkStatus, HomeworkTaskType, LockReason } from "./homework";
 import { postJSON, request } from "./http";
 import { queryKeys } from "./query-keys";
 
@@ -84,12 +84,16 @@ export type LearnerAssignment = {
   consentCurrent: boolean;
 };
 
-export type LearnerItem = AssignmentItem & { result: HomeworkResult | null; triesLeft: number };
+/** triesLeft is 0 when the assignment is closed; lockReason says why the latest try has no full
+ * AI grading (absent when graded). */
+export type LearnerItem = AssignmentItem & { result: HomeworkResult | null; triesLeft: number; lockReason?: LockReason };
 
 export type LearnerAssignmentDetail = LearnerAssignment & {
   note: string;
   teacherEmail: string;
   questionSetId: string | null;
+  /** The IELTS set's topic ("" for word lists): the practice screen shows it, not the title. */
+  setTopic: string;
   items: LearnerItem[];
   maxTries: number;
   consentVersion: string;

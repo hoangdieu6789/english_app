@@ -31,6 +31,7 @@ export default function AssignmentPage() {
   const gone = q.isError && (httpStatus(q.error) === 404 || httpStatus(q.error) === 400);
   const a = q.data;
   const allDone = !!a && a.doneCount >= a.itemCount;
+  const overdue = !!a && !a.closed && !allDone && new Date(a.dueAt).getTime() < Date.now();
   const nextOpen = sortLearnerAssignments(list.data?.assignments ?? []).find((x) => x.id !== id && !x.closed && x.doneCount < x.itemCount);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: queryKeys.myAssignments() });
@@ -50,13 +51,26 @@ export default function AssignmentPage() {
         )}
         {gone && (
           <div className="ds-card">
-            <EmptyState icon="search" title={t("hw.gone.title")} body={t("hw.gone")} />
+            <EmptyState
+              icon="search"
+              title={t("hw.gone.title")}
+              body={t("hw.gone")}
+              action={
+                <span className="hw-gone-join">
+                  <span>{t("hw.gone.notMember")}</span>
+                  <Link href="/join" className="ds-btn ds-btn-outline ds-btn-sm">
+                    <span>{t("hw.gone.join")}</span>
+                  </Link>
+                </span>
+              }
+            />
           </div>
         )}
         {view.failed && !gone && <ErrorState message={t("hw.detail.err")} onRetry={() => void q.refetch()} retrying={view.retrying} />}
         {a && (
           <>
-            {!a.consentCurrent && <ConsentBanner classId={a.classId} className={a.className} />}
+            {/* After the last answer the banner moves next to "Done!" (it says why the teacher sees nothing yet). */}
+            {!a.consentCurrent && !allDone && <ConsentBanner classId={a.classId} className={a.className} />}
             <section className="ds-card ds-section" aria-labelledby="hw-title">
               <span className="cls-sub">
                 {a.className} · {t("myClasses.teacher", { email: a.teacherEmail })}
@@ -71,16 +85,29 @@ export default function AssignmentPage() {
                 <span>{t("assign.due", { date: dueText(a.dueAt) })}</span>
                 <span>{dueLeft(a)}</span>
               </p>
+              {overdue && <p className="ds-hint">{t("hw.overdueHint")}</p>}
               {a.note && (
                 <p className="hw-note">
                   <b>{t("hw.note")}</b> {a.note}
                 </p>
               )}
-              <ol className="hw-item-list">
-                {a.items.map((it) => (
-                  <ItemLine key={it.position} item={it} kind={a.kind} />
-                ))}
-              </ol>
+              {a.kind === "word_list" ? (
+                // Word lists: the drill below is the action; the long list folds away (phones).
+                <details className="hw-items">
+                  <summary>{t("hw.wordsList", { done: a.doneCount, total: a.itemCount })}</summary>
+                  <ol className="hw-item-list">
+                    {a.items.map((it) => (
+                      <ItemLine key={it.position} item={it} kind={a.kind} closed={a.closed} />
+                    ))}
+                  </ol>
+                </details>
+              ) : (
+                <ol className="hw-item-list">
+                  {a.items.map((it) => (
+                    <ItemLine key={it.position} item={it} kind={a.kind} closed={a.closed} />
+                  ))}
+                </ol>
+              )}
               {a.kind !== "word_list" && !a.closed && (
                 <div className="cls-actions">
                   <Link href={homeworkPracticePath(a.id)} className="ds-btn">
@@ -96,8 +123,11 @@ export default function AssignmentPage() {
             </section>
             {a.kind === "word_list" && !a.closed && <WordDrill a={a} onChanged={refresh} />}
             {allDone && (
-              <section className="ds-card ds-section hw-done-card" role="status">
-                <p className="hw-done">{t("hw.allDoneOne")}</p>
+              <section className="ds-card ds-section hw-done-card">
+                <p className="hw-done" role="status">
+                  {a.consentCurrent ? t("hw.allDoneOne") : t("hw.allDoneConsent")}
+                </p>
+                {!a.consentCurrent && <ConsentBanner classId={a.classId} className={a.className} />}
                 {nextOpen && (
                   <Link href={`/assignments/${nextOpen.id}`} className="ds-btn ds-btn-outline ds-btn-sm">
                     <span>{t("hw.nextAssignment", { title: nextOpen.title })}</span>

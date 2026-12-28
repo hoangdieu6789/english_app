@@ -16,7 +16,7 @@ import { Icon } from "@/components/icon";
 import { IeltsPracticeSlot } from "@/components/ielts-practice-slot";
 import { Loading, SkeletonCard } from "@/components/skeleton";
 import { ConsentBanner } from "@/components/homework/learner-homework";
-import { pickItem, type HomeworkTaskType } from "@/lib/homework";
+import { pickItem, triesByPosition, type HomeworkTaskType } from "@/lib/homework";
 import { learnerHomeworkApi, type LearnerAssignmentDetail } from "@/lib/homework-api";
 import type { IeltsPart, QuestionSet } from "@/lib/ielts-api";
 import { useI18n } from "@/lib/i18n";
@@ -31,7 +31,7 @@ function partSet(a: LearnerAssignmentDetail, part: IeltsPart): { set: QuestionSe
     set: {
       id: a.questionSetId ?? a.id,
       kind: a.kind === "ielts_part1" ? "part1" : "cue_card",
-      topic: a.title,
+      topic: a.setTopic || a.title, // the set's topic (the teacher's title is shown on the assignment page)
       prompt: cue?.prompt ?? "",
       points: cue?.points ?? [],
       questions: part === "part2" ? [] : items.map((i) => i.prompt),
@@ -109,7 +109,7 @@ function HomeworkRun({ a, item, back }: { a: LearnerAssignmentDetail; item: numb
         </Link>
         <span className="cls-meta">
           <span>
-            {a.className} · {a.title}
+            {a.className} · {a.setTopic || a.title}
           </span>
           <span>{t("hw.progress", { done, total: a.itemCount })}</span>
         </span>
@@ -122,6 +122,9 @@ function HomeworkRun({ a, item, back }: { a: LearnerAssignmentDetail; item: numb
           assignmentId: a.id,
           set,
           positions,
+          // Fixed when this part opens (the slot is keyed by part): the practice counts down
+          // itself after each graded answer, so a refetch never brings a stale count back.
+          triesLeft: triesByPosition(a.items, positions),
           startIndex,
           badge: t("hw.badge"),
           finishLabel: current === "part2" && hasPart3 ? t("hw.toPart3") : t("hw.finish"),

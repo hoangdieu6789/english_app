@@ -290,6 +290,8 @@ export default function DashboardPage() {
           // `failed` stays true while "Try again" runs, so the hero and the focused button stay.
           <div className="fade" style={{ maxWidth: 1120, display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
             <Hero done={null} goal={goal} userId={me.data?.id} />
+            {/* Homework comes from its own request: it stays when the summary fails. */}
+            <HomeworkCard />
             <div className="ds-card">
               <ErrorState
                 message={t("dashboard.loadFailed")}

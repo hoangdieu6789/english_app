@@ -4281,11 +4281,14 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   margin: 0;
   padding: 0;
   border: none;
-  max-height: 320px;
+  max-height: 360px;
   overflow-y: auto;
 }
-.hw-sets > .hw-set {
+.hw-sets > .hw-set-row {
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
 }
 .hw-set-main {
   display: flex;
@@ -4460,15 +4463,72 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
+/* The score column shrinks and wraps (a long "tries left" line squeezed the text column to
+   14px at 360); on phones it moves under the text (CLS-002 F1). */
 .hw-item-score {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
+  flex: 0 1 auto;
+  max-width: 45%;
   font-size: var(--text-sm);
   font-weight: 700;
   color: var(--ds-text);
-  white-space: nowrap;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .hw-item {
+    flex-wrap: wrap;
+    row-gap: var(--ds-space-1);
+  }
+  .hw-item-main {
+    flex: 1 1 calc(100% - 2.5rem);
+  }
+  .hw-item-score {
+    flex: 1 1 100%;
+    max-width: none;
+    align-items: flex-start;
+    text-align: left;
+    padding-left: calc(1.25rem + var(--ds-space-3));
+  }
+}
+.hw-gone-join {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ds-space-2);
+  font-size: var(--text-sm);
+  color: var(--ds-text-secondary);
+}
+.hw-pick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hw-pick li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+.hw-pick li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.adm-seats-section {
+  min-width: 0;
+}
+.adm-seats-section .adm-date,
+.adm-seats-section .adm-mono {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .hw-item-score [data-pass] {
   color: var(--ds-success);
@@ -4527,7 +4587,7 @@ a.ls-lesson:hover { transform: translateY(-2px); box-shadow: var(--ds-shadow-md)
 }
 .hw-table .hw-cell .cls-sub {
   white-space: normal;
-  max-width: 10rem;
+  max-width: 11rem;
 }
 @media (max-width: 640px) {
   .hw-table .hw-cell {

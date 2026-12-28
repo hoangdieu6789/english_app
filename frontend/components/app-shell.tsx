@@ -18,6 +18,7 @@ import { Loading, Skeleton } from "@/components/skeleton";
 import { isLang, useI18n } from "@/lib/i18n";
 import { NAV_GROUPS, NAV_ITEMS, OTHER_PAGES, PHONE_MORE, PHONE_QUERY, PHONE_TABS } from "@/lib/nav";
 import { canTeach, isStaff } from "@/lib/roles";
+import { authPathWithNext, keepAsNext } from "@/lib/next-path";
 import { RenewalBanner } from "@/components/billing/renewal-banner";
 import { UpgradeDialog } from "@/components/billing/upgrade-dialog";
 
@@ -271,7 +272,8 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
 
   useEffect(() => {
     if (data) setUser(data);
-    if (isError) router.replace("/login");
+    // A homework link opened while signed out (CLS-002, Zalo) comes back after sign-in.
+    if (isError) router.replace(keepAsNext(window.location.pathname) ? authPathWithNext("/login", window.location.pathname) : "/login");
   }, [data, isError, router, setUser]);
 
   // The language saved on the server wins (set on another device or at sign-up).

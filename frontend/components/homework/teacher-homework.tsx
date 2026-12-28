@@ -5,7 +5,7 @@
 // the app's shared content), and one assignment's table (status, tries, AI band per question;
 // word score per word). Bands and scores only: no recording, transcript or feedback text.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { InlineConfirm } from "@/components/admin/admin-ui";
 import { CopyBtn } from "@/components/classes/class-ui";
@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonRows } from "@/components/skeleton";
+import { CLASS_NAME_MAX, classNameLength } from "@/lib/classes";
 import type { TeacherClass } from "@/lib/classes-api";
 import {
   NOTE_MAX,
@@ -125,34 +126,37 @@ function SetPicker({ classId, part, value, onPick }: { classId: string; part: "p
         <fieldset className="hw-sets">
           <legend className="ds-sr-only">{t("assign.sets.legend")}</legend>
           {list.map((s) => (
-            <label key={s.id} className="hw-set" data-selected={s.id === value || undefined}>
-              <input type="radio" name="hw-set" value={s.id} checked={s.id === value} onChange={() => onPick(s.id, s.topic)} />
-              <span className="hw-set-main">
-                <span className="hw-set-topic">{s.topic}</span>
-                <span className="cls-sub">
-                  {part === "part1" ? t("assign.sets.questions", { n: s.questions.length }) : t("assign.sets.cue", { n: s.questions.length })}
+            <div key={s.id} className="hw-set-row">
+              <label className="hw-set" data-selected={s.id === value || undefined}>
+                <input type="radio" name="hw-set" value={s.id} checked={s.id === value} onChange={() => onPick(s.id, s.topic)} />
+                <span className="hw-set-main">
+                  <span className="hw-set-topic">{s.topic}</span>
+                  <span className="cls-sub">
+                    {part === "part1" ? t("assign.sets.questions", { n: s.questions.length }) : t("assign.sets.cue", { n: s.questions.length })}
+                  </span>
                 </span>
-              </span>
-              {s.used && <span className="adm-chip">{t("assign.sets.used")}</span>}
-            </label>
+                {s.used && <span className="adm-chip">{t("assign.sets.used")}</span>}
+              </label>
+              {/* The preview opens right under the chosen set (no scrolling past a long list). */}
+              {picked && picked.id === s.id && (
+                <div className="hw-preview" aria-live="polite">
+                  <div className="cls-sub">{t("assign.preview")}</div>
+                  {part === "part23" && (
+                    <p className="hw-preview-cue">
+                      <b>{picked.prompt}</b>
+                      {picked.points.length > 0 && ` ${t("assign.youShouldSay")} ${picked.points.join("; ")}.`}
+                    </p>
+                  )}
+                  <ol className="hw-questions">
+                    {picked.questions.map((qq) => (
+                      <li key={qq}>{qq}</li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </div>
           ))}
         </fieldset>
-      )}
-      {picked && (
-        <div className="hw-preview" aria-live="polite">
-          <div className="cls-sub">{t("assign.preview")}</div>
-          {part === "part23" && (
-            <p className="hw-preview-cue">
-              <b>{picked.prompt}</b>
-              {picked.points.length > 0 && ` ${t("assign.youShouldSay")} ${picked.points.join("; ")}.`}
-            </p>
-          )}
-          <ol className="hw-questions">
-            {picked.questions.map((qq) => (
-              <li key={qq}>{qq}</li>
-            ))}
-          </ol>
-        </div>
       )}
     </div>
   );
@@ -206,6 +210,9 @@ function WordsInput({ text, onText, checked, onChecked }: { text: string; onText
 
 function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClass; members: number; onDone: (d: AssignmentDetail) => void; onCancel: () => void }) {
   const { t } = useI18n();
+  const firstRef = useRef<HTMLInputElement>(null);
+  // Focus the first field when the form opens (F8).
+  useEffect(() => firstRef.current?.focus(), []);
   const qc = useQueryClient();
   const [kind, setKind] = useState<AssignmentKind>("ielts_part1");
   const [setId, setSetId] = useState("");
@@ -219,6 +226,8 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
   const knownWords = (checked ?? []).filter((w) => w.status === "known").map((w) => w.word);
   const ready = kind === "word_list" ? knownWords.length >= WORDS_MIN && knownWords.length <= WORDS_MAX : !!setId;
   const noteTooLong = noteLength(note) > NOTE_MAX;
+  const titleLen = classNameLength(title.trim());
+  const titleTooLong = titleLen > CLASS_NAME_MAX;
   const create = useMutation({
     mutationFn: () =>
       homeworkApi.create(cls.id, {
@@ -252,6 +261,7 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
           e.preventDefault();
           setError("");
           if (!ready) return setError(kind === "word_list" ? t("assign.words.count", { n: knownWords.length, min: WORDS_MIN, max: WORDS_MAX }) : t("assign.pickSet"));
+          if (titleTooLong) return setError(t("assign.titleTooLong", { max: CLASS_NAME_MAX }));
           if (!create.isPending && !noteTooLong) create.mutate();
         }}
       >
@@ -260,6 +270,7 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
           {(Object.keys(KIND_LABEL) as AssignmentKind[]).map((k) => (
             <label key={k} className="hw-kind" data-selected={kind === k || undefined}>
               <input
+                ref={k === "ielts_part1" ? firstRef : undefined}
                 type="radio"
                 name="hw-kind"
                 value={k}
@@ -300,7 +311,18 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
             </label>
             <label className="adm-field">
               <span>{t("assign.titleLabel")}</span>
-              <input className="ds-input" value={title} maxLength={320} placeholder={topic || t("assign.titleAuto")} onChange={(e) => setTitle(e.target.value)} />
+              <input
+                className="ds-input"
+                value={title}
+                maxLength={320}
+                placeholder={topic || t("assign.titleAuto")}
+                aria-invalid={titleTooLong || undefined}
+                aria-describedby="hw-title-count"
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <span id="hw-title-count" className="cls-sub" aria-live="polite" data-over={titleTooLong || undefined}>
+                {titleTooLong ? t("assign.titleTooLong", { max: CLASS_NAME_MAX }) : t("assign.titleCount", { n: titleLen, max: CLASS_NAME_MAX })}
+              </span>
             </label>
             <label className="adm-field adm-wide">
               <span>{t("assign.noteLabel")}</span>
@@ -320,7 +342,7 @@ function CreateAssignment({ cls, members, onDone, onCancel }: { cls: TeacherClas
           </div>
         </div>
         <div className="cls-actions">
-          <button type="submit" className="ds-btn" aria-disabled={create.isPending || !ready || noteTooLong || undefined}>
+          <button type="submit" className="ds-btn" aria-disabled={create.isPending || !ready || noteTooLong || titleTooLong || undefined}>
             <Icon name={create.isPending ? "loading" : "check"} spin={create.isPending} />
             <span>{t("assign.create.submit")}</span>
           </button>
@@ -372,6 +394,8 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
   const [editDue, setEditDue] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState("");
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focused = useRef(false);
   const refresh = () => qc.invalidateQueries({ queryKey: queryKeys.teacherAssignments(cls.id) });
   const update = useMutation({
     mutationFn: (body: { dueAt?: string; closed?: boolean }) => homeworkApi.update(cls.id, id, body),
@@ -389,9 +413,21 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
       void refresh();
       onBack();
     },
-    onError: (e: Error) => setError(e.message || t("assign.delete.failed")),
+    onError: (e: Error) => {
+      setConfirmDelete(false);
+      setError(e.message || t("assign.delete.failed"));
+    },
   });
   const d = q.data;
+  // Focus the title once the assignment has loaded (F8).
+  useEffect(() => {
+    if (d && !focused.current) {
+      focused.current = true;
+      titleRef.current?.focus();
+    }
+  }, [d]);
+  // An answered assignment can only be closed (the server refuses the delete).
+  const answered = !!d && d.members.some((m) => m.results.some((r) => r.lastAt));
   const members = useMemo(() => sortHomeworkMembers(d?.members ?? []), [d]);
   const isWords = d?.assignment.kind === "word_list";
   return (
@@ -409,7 +445,7 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
       {d && (
         <>
           <div className="hw-head">
-            <h3 id="hw-detail-title" className="ds-section-title" style={{ overflowWrap: "anywhere" }}>
+            <h3 id="hw-detail-title" ref={titleRef} tabIndex={-1} className="ds-section-title" style={{ overflowWrap: "anywhere" }}>
               {d.assignment.title}
             </h3>
             <span className="adm-chip">{t(KIND_LABEL[d.assignment.kind])}</span>
@@ -451,15 +487,15 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
               <Icon name={d.assignment.closed ? "enable" : "lock"} />
               <span>{d.assignment.closed ? t("assign.reopen") : t("assign.close")}</span>
             </button>
-            {!confirmDelete && (
+            {!confirmDelete && !answered && (
               <button type="button" className="ds-btn ds-btn-text ds-btn-sm" aria-expanded={false} onClick={() => setConfirmDelete(true)}>
                 <Icon name="trash" />
                 <span>{t("assign.delete")}</span>
               </button>
             )}
           </div>
-          <p className="ds-hint">{t("assign.closeHint")}</p>
-          {confirmDelete && (
+          <p className="ds-hint">{answered ? t("assign.deleteAnswered") : t("assign.closeHint")}</p>
+          {confirmDelete && !answered && (
             <InlineConfirm
               question={t("assign.delete.question", { title: d.assignment.title })}
               action={t("assign.delete")}
@@ -560,14 +596,19 @@ function AssignmentView({ cls, id, onBack }: { cls: TeacherClass; id: string; on
 
 // ---- the tab ----
 
-function AssignmentRow({ a, onOpen }: { a: AssignmentSummary; onOpen: () => void }) {
+function AssignmentRow({ a, onOpen, focus }: { a: AssignmentSummary; onOpen: () => void; focus: boolean }) {
   const { t } = useI18n();
   const dueText = useDueText();
   const zalo = useZalo();
+  const ref = useRef<HTMLButtonElement>(null);
+  // Back from the assignment: focus goes to its row (F8).
+  useEffect(() => {
+    if (focus) ref.current?.focus();
+  }, [focus]);
   return (
     <li>
       <div className="cls-list-main">
-        <button type="button" className="ds-btn ds-btn-text hw-row-title" onClick={onOpen} aria-label={t("assign.openLabel", { title: a.title })}>
+        <button ref={ref} type="button" className="ds-btn ds-btn-text hw-row-title" onClick={onOpen} aria-label={t("assign.openLabel", { title: a.title })}>
           <span className="cls-sub">{t(KIND_LABEL[a.kind])}</span>
           <span>{a.title}</span>
         </button>
@@ -601,18 +642,42 @@ export function ClassHomework({ cls }: { cls: TeacherClass }) {
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [created, setCreated] = useState<AssignmentDetail | null>(null);
+  // Focus after a view change (F8): the row we came back from, or the "Give homework" button.
+  const [returnTo, setReturnTo] = useState<string | null>(null);
+  const ctaRef = useRef<HTMLButtonElement>(null);
+  const [focusCta, setFocusCta] = useState(false);
+  useEffect(() => {
+    if (focusCta && !creating) {
+      ctaRef.current?.focus();
+      setFocusCta(false);
+    }
+  }, [focusCta, creating]);
   const list = q.data?.assignments ?? [];
-  if (open) return <AssignmentView cls={cls} id={open} onBack={() => setOpen(null)} />;
+  if (open)
+    return (
+      <AssignmentView
+        cls={cls}
+        id={open}
+        onBack={() => {
+          setReturnTo(open);
+          setOpen(null);
+        }}
+      />
+    );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)" }}>
       {creating ? (
         <CreateAssignment
           cls={cls}
           members={q.data?.members ?? cls.memberCount}
-          onCancel={() => setCreating(false)}
+          onCancel={() => {
+            setCreating(false);
+            setFocusCta(true);
+          }}
           onDone={(d) => {
             setCreating(false);
             setCreated(d);
+            setFocusCta(true);
           }}
         />
       ) : null}
@@ -622,7 +687,7 @@ export function ClassHomework({ cls }: { cls: TeacherClass }) {
             {t("assign.title")}
           </h3>
           {!creating && !cls.archived && (
-            <button type="button" className="ds-btn ds-btn-sm" onClick={() => setCreating(true)}>
+            <button ref={ctaRef} type="button" className="ds-btn ds-btn-sm" onClick={() => setCreating(true)}>
               <Icon name="pen" />
               <span>{t("assign.cta")}</span>
             </button>
@@ -648,7 +713,7 @@ export function ClassHomework({ cls }: { cls: TeacherClass }) {
         {list.length > 0 && (
           <ul className="cls-list">
             {list.map((a) => (
-              <AssignmentRow key={a.id} a={a} onOpen={() => setOpen(a.id)} />
+              <AssignmentRow key={a.id} a={a} focus={returnTo === a.id} onOpen={() => setOpen(a.id)} />
             ))}
           </ul>
         )}

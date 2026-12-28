@@ -87,7 +87,8 @@ export function IeltsAnswerResult({
 }: {
   attempt: PronunciationAttempt;
   pendingSecs?: number;
-  onAgain: () => void;
+  /** Absent: no "Answer again" (homework item without a graded try left). */
+  onAgain?: () => void;
   onNext: () => void;
   nextLabel: string;
   disabled?: boolean;
@@ -121,6 +122,10 @@ export function IeltsAnswerResult({
               ? { title: t("ielts.result.memorised.title"), text: withPron(t("ielts.result.memorised.text")), icon: "speakTime" }
               : state === "locked"
                 ? { title: t("ielts.result.locked.title"), text: withPron(t("ielts.result.why.locked")), icon: "lock" }
+                : state === "classPool"
+                  ? { title: t("ielts.result.classPool.title"), text: withPron(t("ielts.result.why.classPool")), icon: "lock" }
+                  : state === "classDaily"
+                    ? { title: t("ielts.result.classDaily.title"), text: withPron(t("ielts.result.why.classDaily")), icon: "lock" }
                 : state === "retry"
                   ? { title: t(pron ? "ielts.result.failed.title" : "ielts.result.failed.titleNone"), text: withPron(t("ielts.result.why.retry")), icon: "refresh" }
                   : state === "unavailable"
@@ -132,11 +137,13 @@ export function IeltsAnswerResult({
   const retryFirst = state === "empty" || state === "short" || state === "offTopic" || state === "memorised" || state === "retry" || (shown.band != null && shown.band < 5);
   const actions = (label: string) => (
     <ResultActions label={label}>
-      <button type="button" onClick={onAgain} disabled={disabled} className={retryFirst ? "ds-btn" : "ds-btn ds-btn-outline"}>
-        <Icon name="refresh" />
-        <span>{t("ielts.answerAgain")}</span>
-      </button>
-      <button type="button" onClick={onNext} disabled={disabled} className={retryFirst ? "ds-btn ds-btn-outline" : "ds-btn"}>
+      {onAgain && (
+        <button type="button" onClick={onAgain} disabled={disabled} className={retryFirst ? "ds-btn" : "ds-btn ds-btn-outline"}>
+          <Icon name="refresh" />
+          <span>{t("ielts.answerAgain")}</span>
+        </button>
+      )}
+      <button type="button" onClick={onNext} disabled={disabled} className={retryFirst && onAgain ? "ds-btn ds-btn-outline" : "ds-btn"}>
         <span>{nextLabel}</span>
         <Icon name="next" />
       </button>
@@ -146,7 +153,10 @@ export function IeltsAnswerResult({
   const crit = (id: string) => a.rubric?.criteria.find((c) => c.id === id);
   // A criterion with no band says why (not "No score yet" when nothing more is coming): its own
   // not_assessed reason, else the answer's.
-  const declined = state === "short" || state === "offTopic" || state === "memorised" || state === "locked" || state === "retry" || state === "unavailable" ? state : null;
+  const declined =
+    state === "short" || state === "offTopic" || state === "memorised" || state === "locked" || state === "classPool" || state === "classDaily" || state === "retry" || state === "unavailable"
+      ? state
+      : null;
   const llmNoScore = (id: CriterionId) => {
     const r = declined && (criterionUnscoredReason(a.rubric, id) ?? declined);
     return r ? t(`ielts.result.q.unscored.${r}`) : undefined;

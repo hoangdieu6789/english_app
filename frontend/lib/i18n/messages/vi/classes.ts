@@ -12,7 +12,7 @@ export const classes = {
   "classes.share.email": "Địa chỉ email của bạn",
   "classes.share.joined": "Ngày bạn vào lớp",
   "classes.share.streak": "Chuỗi ngày luyện tập liên tiếp của bạn",
-  "classes.share.attempts": "Số câu bạn đã ghi âm trong 7 và 30 ngày qua",
+  "classes.share.attempts": "Số câu bạn đã ghi âm trong 7 và 30 ngày qua (kể cả câu trả lời bài tập của lớp)",
   "classes.share.scores": "Điểm phát âm và độ trôi chảy trung bình",
   "classes.share.bandEstimate": "Band ước tính (AI) cho câu trả lời IELTS, nếu có",
   "classes.share.lastActive": "Lần luyện tập gần nhất",

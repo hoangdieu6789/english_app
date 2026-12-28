@@ -27,6 +27,8 @@ import {
   toLocalInput,
   wordPassed,
   zaloMessage,
+  classPoolReason,
+  triesByPosition,
 } from "../lib/homework.ts";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -66,6 +68,25 @@ test("Zalo message: vi template, title, date, link", () => {
   const vi = readFileSync(`${root}lib/i18n/messages/vi/homework.ts`, "utf8").match(/"assign\.zalo": "([^"]+)"/)[1];
   const msg = zaloMessage(vi, "Describe a place", "T6, 10/01 23:59", "https://app.example/assignments/abc");
   assert.equal(msg, "📚 Bài tập Speaking: Describe a place. Hạn: T6, 10/01 23:59. Làm tại: https://app.example/assignments/abc");
+  // A title that ends with punctuation gets no second full stop (round-1 review).
+  for (const title of ["Tuần 3…", "Go!", "Why?", "Bài 2."]) {
+    const m = zaloMessage(vi, title, "T6", "L");
+    assert.ok(m.includes(`${title} Hạn: T6`), m);
+    assert.doesNotMatch(m, /[.!?…]\. Hạn/u);
+  }
+  const en = readFileSync(`${root}lib/i18n/messages/en/homework.ts`, "utf8").match(/"assign\.zalo": "([^"]+)"/)[1];
+  assert.ok(zaloMessage(en, "  Week 3!  ", "Fri", "L").includes("Week 3! Due: Fri"));
+});
+
+test("homework tries per question and the class-pool reasons", () => {
+  assert.deepEqual(triesByPosition([{ position: 0, triesLeft: 2 }, { position: 2, triesLeft: 0 }], [0, 1, 2]), [2, 0, 0]);
+  assert.ok(classPoolReason("class_pool_empty") && classPoolReason("class_pool_daily"));
+  assert.ok(!classPoolReason("plan_limit") && !classPoolReason(undefined));
+});
+
+test("vi copy uses Vietnamese for the Zalo button", () => {
+  const vi = readFileSync(`${root}lib/i18n/messages/vi/homework.ts`, "utf8");
+  assert.match(vi, /"assign\.copyZalo": "Sao chép tin nhắn Zalo"/);
 });
 
 test("practice link and search parsing", () => {
