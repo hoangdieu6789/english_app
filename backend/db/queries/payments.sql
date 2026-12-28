@@ -102,13 +102,14 @@ SELECT order_id, provider_order_code, amount_vnd FROM payment_transactions
 WHERE provider = sqlc.arg(provider) AND reference = sqlc.arg(reference);
 
 -- name: ListPaidCodesToWatch :many
--- Polling-only mode must still see money that arrives AFTER a grant (a second transfer on the
--- paid link or on a replaced one): every code of a paid payOS order of the window is asked
--- again until the order's link expiry + $grace_secs, with one last check after that (a code
--- whose last check is at or after expiry + grace is done), not checked since $before.
+-- Polling-only mode must still see money that arrives AFTER a grant or a mismatch (a second
+-- transfer or a top-up on the link, or money on a replaced one): every code of a paid or
+-- mismatch payOS order of the window is asked again until the order's link expiry +
+-- $grace_secs, with one last check after that (a code whose last check is at or after expiry +
+-- grace is done), not checked since $before.
 SELECT c.provider_order_code, c.order_id, c.created_at FROM order_provider_codes c
 JOIN payment_orders o ON o.id = c.order_id
-WHERE o.status = 'paid' AND o.provider = 'payos' AND o.created_at > sqlc.arg(since)::timestamptz
+WHERE o.status IN ('paid', 'mismatch') AND o.provider = 'payos' AND o.created_at > sqlc.arg(since)::timestamptz
   AND (c.checked_at IS NULL OR c.checked_at < o.expires_at + sqlc.arg(grace_secs)::int * interval '1 second')
   AND (c.checked_at IS NULL OR c.checked_at <= sqlc.arg(before)::timestamptz)
 ORDER BY c.checked_at NULLS FIRST, c.created_at
@@ -167,13 +168,44 @@ VALUES (sqlc.arg(kind), sqlc.narg(order_id), sqlc.narg(provider_order_code), sql
   sqlc.arg(detail), sqlc.arg(now)::timestamptz)
 ON CONFLICT (kind, reference) WHERE reference IS NOT NULL DO NOTHING;
 
+-- name: UpsertProviderOutageAlert :one
+-- payOS status calls fail: ONE open alert per outage (uq_admin_alerts_outage). A new failure
+-- counts on the open row (occurrences, last_seen_at, the last error in detail) instead of
+-- adding a row per order.
+INSERT INTO admin_alerts (kind, detail, created_at, last_seen_at)
+VALUES ('provider_unavailable', sqlc.arg(detail), sqlc.arg(now)::timestamptz, sqlc.arg(now)::timestamptz)
+ON CONFLICT (kind) WHERE kind = 'provider_unavailable' AND resolved_at IS NULL
+DO UPDATE SET occurrences = admin_alerts.occurrences + 1, last_seen_at = EXCLUDED.last_seen_at,
+  detail = admin_alerts.detail || EXCLUDED.detail
+RETURNING id, occurrences;
+
+-- name: ResolveProviderOutageAlert :many
+-- A payOS status call worked again: the open outage alert closes by itself (resolved_by NULL).
+UPDATE admin_alerts SET resolved_at = sqlc.arg(now)::timestamptz,
+  detail = detail || jsonb_build_object('autoResolved', true)
+WHERE kind = 'provider_unavailable' AND resolved_at IS NULL
+RETURNING id, occurrences, created_at;
+
 -- name: ListOpenAdminAlerts :many
+-- The open outage alert first (at most one row), then every money alert newest first. The
+-- limit is high and the total is counted (CountOpenAdminAlerts) so nothing hides silently.
 SELECT a.*, o.code AS order_code, u.email AS email FROM admin_alerts a
 LEFT JOIN payment_orders o ON o.id = a.order_id
 LEFT JOIN users u ON u.id = o.user_id
 WHERE a.resolved_at IS NULL
-ORDER BY a.created_at DESC, a.id DESC
-LIMIT 50;
+ORDER BY (a.kind = 'provider_unavailable') DESC, a.created_at DESC, a.id DESC
+LIMIT 200;
+
+-- name: CountOpenAdminAlerts :one
+SELECT count(*) FROM admin_alerts WHERE resolved_at IS NULL;
+
+-- name: OrderPaidByHand :one
+-- The order's plan block came from the owner's mark paid (the granting payment is the manual
+-- one: payment_orders.payment_ref, amount = the order amount).
+SELECT EXISTS (SELECT 1 FROM subscriptions WHERE order_id = $1 AND source = 'manual_payment')::bool;
+
+-- name: GetOrderCode :one
+SELECT code FROM payment_orders WHERE id = $1;
 
 -- name: ResolveAdminAlert :one
 UPDATE admin_alerts SET resolved_at = sqlc.arg(now)::timestamptz, resolved_by = sqlc.arg(resolved_by)

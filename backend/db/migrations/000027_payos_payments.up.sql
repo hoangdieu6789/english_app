@@ -44,8 +44,8 @@ CREATE INDEX idx_order_provider_codes_replaced ON order_provider_codes(created_a
 
 -- Money the owner must look at (amount mismatch, money on a closed / already paid order,
 -- verified money for an unknown orderCode, one bank reference reported for two orders), and
--- payOS trouble a person must see (status calls failing for an order past the reconcile
--- window, an order expired because payOS does not know its code). Shown at the top of
+-- payOS trouble a person must see (payOS status calls failing: ONE alert per outage, not one
+-- per order; an order expired because payOS does not know its code). Shown at the top of
 -- Admin → Overview until resolved.
 CREATE TABLE admin_alerts (
   id                  BIGSERIAL PRIMARY KEY,
@@ -56,13 +56,21 @@ CREATE TABLE admin_alerts (
   amount_vnd          BIGINT NULL,
   reference           TEXT NULL CHECK (char_length(reference) <= 100),
   detail              JSONB NOT NULL DEFAULT '{}'::jsonb,
-  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),  -- first seen
+  -- provider_unavailable: how many failed status calls the open outage alert stands for, and
+  -- the last one (the last error is in detail). Other kinds: 1, NULL.
+  occurrences         INT NOT NULL DEFAULT 1 CHECK (occurrences >= 1),
+  last_seen_at        TIMESTAMPTZ NULL,
   resolved_at         TIMESTAMPTZ NULL,
-  resolved_by         UUID NULL REFERENCES users(id) ON DELETE SET NULL
+  resolved_by         UUID NULL REFERENCES users(id) ON DELETE SET NULL  -- NULL + resolved: auto-resolved
 );
 CREATE INDEX idx_admin_alerts_open ON admin_alerts(created_at DESC) WHERE resolved_at IS NULL;
 -- One alert per bank transaction and kind (polls and webhook retries report it again).
 CREATE UNIQUE INDEX uq_admin_alerts_ref ON admin_alerts(kind, reference) WHERE reference IS NOT NULL;
+-- At most one open payOS outage alert (failed calls update it; a status call that works again
+-- resolves it, and the next outage opens a new one).
+CREATE UNIQUE INDEX uq_admin_alerts_outage ON admin_alerts(kind)
+  WHERE kind = 'provider_unavailable' AND resolved_at IS NULL;
 
 -- Renewal reminder e-mails can be turned off (signed unsubscribe link in every mail).
 ALTER TABLE users ADD COLUMN reminders_opt_out_at TIMESTAMPTZ NULL;

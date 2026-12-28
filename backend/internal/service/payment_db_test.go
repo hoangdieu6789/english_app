@@ -41,7 +41,7 @@ func newPayEnv(t *testing.T, poll time.Duration) *payEnv {
 		// Owner alerts of this test's orders (and unknown-order alerts with a test reference).
 		_, _ = env.pool.Exec(bg, `DELETE FROM admin_alerts WHERE order_id IN
 			(SELECT id FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1))
-			OR reference LIKE 'FT-TEST-%'`, "%@"+env.tag)
+			OR reference LIKE 'FT-TEST-%' OR kind = 'provider_unavailable'`, "%@"+env.tag)
 	})
 	return pe
 }

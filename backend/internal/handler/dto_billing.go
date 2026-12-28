@@ -408,15 +408,20 @@ type alertJSON struct {
 	AmountVND         *int64          `json:"amountVnd"`
 	Reference         *string         `json:"reference"`
 	Detail            json.RawMessage `json:"detail"`
-	CreatedAt         time.Time       `json:"createdAt"`
+	CreatedAt         time.Time       `json:"createdAt"` // first seen
+	// Count: failed payOS calls an outage alert stands for (1 for money alerts); LastSeenAt:
+	// the last one (null for money alerts).
+	Count      int        `json:"count"`
+	LastSeenAt *time.Time `json:"lastSeenAt"`
 }
 
 type alertsJSON struct {
 	Items []alertJSON `json:"items"`
+	Total int64       `json:"total"` // open alerts (items holds at most 200)
 }
 
-func toAlertsJSON(rows []service.AdminAlert) alertsJSON {
-	out := alertsJSON{Items: make([]alertJSON, 0, len(rows))}
+func toAlertsJSON(rows []service.AdminAlert, total int64) alertsJSON {
+	out := alertsJSON{Items: make([]alertJSON, 0, len(rows)), Total: total}
 	for _, r := range rows {
 		detail := json.RawMessage(r.Detail)
 		if len(detail) == 0 {
@@ -425,7 +430,8 @@ func toAlertsJSON(rows []service.AdminAlert) alertsJSON {
 		out.Items = append(out.Items, alertJSON{ID: r.ID, Kind: r.Kind, OrderID: repository.UUIDPtr(r.OrderID),
 			OrderCode: textPtr(r.OrderCode.String, r.OrderCode.Valid), Email: textPtr(r.Email.String, r.Email.Valid),
 			ProviderOrderCode: repository.Int8Ptr(r.ProviderOrderCode), AmountVND: repository.Int8Ptr(r.AmountVnd),
-			Reference: textPtr(r.Reference.String, r.Reference.Valid), Detail: detail, CreatedAt: r.CreatedAt.Time.UTC()})
+			Reference: textPtr(r.Reference.String, r.Reference.Valid), Detail: detail, CreatedAt: r.CreatedAt.Time.UTC(),
+			Count: int(r.Occurrences), LastSeenAt: repository.TimePtr(r.LastSeenAt)})
 	}
 	return out
 }

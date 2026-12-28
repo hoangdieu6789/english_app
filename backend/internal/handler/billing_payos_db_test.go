@@ -30,6 +30,13 @@ const apiUnsubSecret = "api-unsubscribe-secret-api-unsubscribe-secret"
 
 func newPayOSAPIEnv(t *testing.T, payos bool) (*adminEnv, *service.FakeProvider) {
 	t.Helper()
+	env, fake, _ := newPayOSAPIEnvBill(t, payos)
+	return env, fake
+}
+
+// newPayOSAPIEnvBill also returns the billing service (tests that run the reconcile job).
+func newPayOSAPIEnvBill(t *testing.T, payos bool) (*adminEnv, *service.FakeProvider, *service.BillingService) {
+	t.Helper()
 	env := newAdminEnv(t)
 	pool := env.pool
 	db := repository.NewBilling(pool)
@@ -60,8 +67,9 @@ func newPayOSAPIEnv(t *testing.T, payos bool) (*adminEnv, *service.FakeProvider)
 		_, _ = pool.Exec(bg, `DELETE FROM subscriptions WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM app_events WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
+		_, _ = pool.Exec(bg, `DELETE FROM admin_alerts WHERE kind = 'provider_unavailable'`)
 	})
-	return env, fake
+	return env, fake, bill
 }
 
 func (env *adminEnv) acceptTerms(id uuid.UUID) {

@@ -69,7 +69,7 @@ func TestPayOSSignatureDataValueRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `a=&b=true&c=[{"x":"é<>","y":1}]&d=&e=false&n=1.50&z=`
+	want := `a=&b=true&c=[{"x":"é<>","y":1}]&d=&e=false&n=1.5&z=`
 	if s != want {
 		t.Fatalf("got %s want %s", s, want)
 	}

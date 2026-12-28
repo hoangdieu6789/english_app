@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/netip"
 	"regexp"
+	"sort"
 	"strconv"
 	"time"
 
@@ -155,6 +156,9 @@ func (s *BillingService) check(ctx context.Context, o sqlcgen.PaymentOrder, opt 
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.pay.CallTimeout)
 	st, err := s.provider.GetStatus(cctx, code)
 	cancel()
+	if err == nil || errors.Is(err, ErrProviderNotFound) {
+		s.providerAnswered(ctx)
+	}
 	if err != nil {
 		res.Error = clipUTF8(err.Error(), 300)
 		// Only "payment link not found" means payOS does not know the code; anything else
@@ -180,6 +184,10 @@ func (s *BillingService) check(ctx context.Context, o sqlcgen.PaymentOrder, opt 
 		return nil, err
 	}
 	res.Order, res.Outcome = out, outcome
+	if outcome == "paid" {
+		// Replaced links that may still take money (an earlier cancel failed) are closed.
+		s.cancelOpenCodes(ctx, out, code, "paid on another link")
+	}
 	if out.Status == "pending" {
 		// Money paid on a link the order replaced (after a stale or failed attempt) counts too:
 		// the same check also asks payOS about those codes (rare: only after a takeover).
@@ -208,10 +216,6 @@ func (s *BillingService) checkReplacedOf(ctx context.Context, orderID uuid.UUID,
 			continue
 		}
 		if outcome != "" && outcome != "pending" {
-			if outcome == "paid" {
-				// Paid on an old link: close the current one so it is not paid a second time.
-				s.cancelLink(ctx, o, "paid on a replaced link")
-			}
 			return o, outcome, true
 		}
 	}
@@ -301,31 +305,29 @@ func (s *BillingService) applyStatus(ctx context.Context, orderID uuid.UUID, cod
 		switch {
 		case paidTotal > 0 && o.Status != "pending":
 			// Money for an order that is already paid (e.g. on a replaced link, or a second
-			// transfer after the grant) or closed: one alert per NEW bank transaction, keyed by
-			// that transaction's own reference.
-			if o.Status == "paid" && len(fresh) == 0 {
-				outcome = "already_paid"
+			// transfer after the grant), in mismatch (a top-up) or closed: one alert per NEW
+			// bank transaction, keyed by that transaction's own reference.
+			if (o.Status == "paid" || o.Status == "mismatch") && len(fresh) == 0 {
+				outcome = "already_" + o.Status
 				return nil
 			}
-			raised := false
-			for _, t := range fresh {
-				r, err := s.raiseLate(ctx, tx, o, code, t.Amount, t.Reference, via)
-				if err != nil {
+			raised, late := false, len(fresh) > 0
+			if len(fresh) > 0 {
+				var err error
+				if raised, late, err = s.lateFresh(ctx, tx, o, code, fresh, via); err != nil {
 					return err
 				}
-				raised = raised || r
-			}
-			if len(fresh) == 0 {
+			} else {
 				// A closed order whose money was recorded before (e.g. the order closed after
 				// the transaction was stored): one alert for it (deduplicated).
-				r, err := s.raiseLate(ctx, tx, o, code, paidTotal, ref, via)
+				r, err := s.raiseLate(ctx, tx, o, code, paidTotal, ref, via, nil)
 				if err != nil {
 					return err
 				}
 				raised = r
 			}
 			outcome = "late_payment"
-			if !raised && len(fresh) == 0 {
+			if !late || (!raised && len(fresh) == 0) {
 				outcome = "already_" + o.Status
 			}
 			return nil
@@ -394,15 +396,74 @@ func (s *BillingService) markMismatch(ctx context.Context, tx *repository.Billin
 }
 
 // raiseLate records money that reached an order already paid or closed: an owner alert (one
-// per bank reference) and, when the alert is new, an order.late_payment audit row.
-func (s *BillingService) raiseLate(ctx context.Context, tx *repository.Billing, o sqlcgen.PaymentOrder, code, amount int64, ref, via string) (bool, error) {
+// per bank reference) and, when the alert is new, an order.late_payment audit row. extra adds
+// detail fields.
+func (s *BillingService) raiseLate(ctx context.Context, tx *repository.Billing, o sqlcgen.PaymentOrder, code, amount int64, ref, via string, extra map[string]any) (bool, error) {
 	detail := map[string]any{"code": o.Code, "user": o.UserID.String(), "status": o.Status, "orderAmountVnd": o.AmountVnd,
 		"amountVnd": amount, "paymentRef": ref, "provider": o.Provider, "providerOrderCode": code, "via": via}
+	for k, v := range extra {
+		detail[k] = v
+	}
 	raised, err := s.raiseAlert(ctx, tx, AlertLatePayment, &o, code, amount, ref, detail)
 	if err != nil || !raised {
 		return raised, err
 	}
 	return true, tx.InsertAudit(ctx, domain.AuditRecord{Action: AuditOrderLatePayment, TargetType: "order", TargetID: o.ID.String(), Detail: detail})
+}
+
+// lateFresh raises the late-payment alerts for provider transactions recorded for the first
+// time (fresh) on an order that is not pending. An order paid BY HAND (mark paid during a
+// payOS outage, say) was granted on the owner's manual payment, which stands for the learner's
+// own transfer: the transfer whose reference is the stored payment_ref, else any money up to
+// the order amount, is that payment (recorded, no alert). Only money beyond the order amount
+// is late. Every other order: all fresh money is late. raised = a new alert; late = some
+// money was late.
+func (s *BillingService) lateFresh(ctx context.Context, tx *repository.Billing, o sqlcgen.PaymentOrder, code int64, fresh []ProviderTxn, via string) (raised, late bool, err error) {
+	room := int64(-1) // < 0: every fresh transaction is late
+	if o.Status == "paid" {
+		byHand, err := tx.OrderPaidByHand(ctx, repository.UUIDParam(&o.ID))
+		if err != nil {
+			return false, false, err
+		}
+		if byHand {
+			rows, err := tx.ListOrderTransactions(ctx, repository.UUIDParam(&o.ID))
+			if err != nil {
+				return false, false, err
+			}
+			before := int64(0) // provider money recorded for the order before this call
+			for _, r := range rows {
+				before += r.AmountVnd
+			}
+			for _, t := range fresh {
+				before -= t.Amount
+			}
+			room = max(0, o.AmountVnd-before)
+			manualRef := o.PaymentRef.String
+			fresh = append([]ProviderTxn(nil), fresh...)
+			sort.SliceStable(fresh, func(i, j int) bool { return fresh[i].Reference == manualRef && fresh[j].Reference != manualRef })
+		}
+	}
+	for _, t := range fresh {
+		amount := t.Amount
+		var extra map[string]any
+		if room >= 0 {
+			covered := min(amount, room)
+			room -= covered
+			amount -= covered
+			if amount == 0 {
+				log.Printf("payos: order %s was paid by hand: transaction %s (%d VND) recorded as its payment, not late", o.Code, t.Reference, t.Amount)
+				continue
+			}
+			extra = map[string]any{"paidByHand": true, "transactionAmountVnd": t.Amount}
+		}
+		late = true
+		r, err := s.raiseLate(ctx, tx, o, code, amount, t.Reference, via, extra)
+		if err != nil {
+			return raised, late, err
+		}
+		raised = raised || r
+	}
+	return raised, late, nil
 }
 
 // raiseAlert writes an admin_alerts row (deduplicated by kind + bank reference) and a WARN log
@@ -473,6 +534,12 @@ func (s *BillingService) raiseDuplicateRef(ctx context.Context, tx *repository.B
 	detail := map[string]any{"code": o.Code, "user": o.UserID.String(), "status": o.Status, "orderAmountVnd": o.AmountVnd,
 		"amountVnd": t.Amount, "paymentRef": t.Reference, "provider": o.Provider, "providerOrderCode": code,
 		"recordedForOrder": other.String(), "via": via}
+	// The owner checks BOTH orders (the alert names the other one by its code too).
+	if oc, err := tx.GetOrderCode(ctx, other); err == nil {
+		detail["recordedForOrderCode"] = oc
+	} else if !repository.IsNoRows(err) {
+		return err
+	}
 	_, err := s.raiseAlert(ctx, tx, AlertDuplicateRef, &o, code, t.Amount, t.Reference, detail)
 	return err
 }
@@ -484,17 +551,43 @@ type ReconcileStats struct {
 	Checked, Paid, Closed, Expired, Errors, Replaced, Watched int
 }
 
-// alertProviderDown raises one owner alert per order whose payOS status calls keep failing
-// (wrong API keys, outage, unknown error codes): the order stays pending until payOS answers.
+// alertProviderDown counts a failed payOS status call (wrong API keys, outage, unknown error
+// codes) for an order well past its link expiry on the ONE open outage alert: the first
+// failure opens it, later ones add to its count and keep the last error, order and time. The
+// order stays pending until payOS answers. A status call that works again resolves the alert
+// (providerAnswered), so a long outage with many abandoned checkouts is one line for the owner
+// and never pushes money alerts out of the list.
 func (s *BillingService) alertProviderDown(ctx context.Context, o sqlcgen.PaymentOrder, errText string) {
-	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
-		_, err := s.raiseAlert(ctx, tx, AlertProviderUnavailable, &o, o.ProviderOrderCode.Int64, 0, "unavailable:"+o.Code,
-			map[string]any{"code": o.Code, "user": o.UserID.String(), "providerOrderCode": o.ProviderOrderCode.Int64,
-				"error": errText, "via": "reconcile"})
-		return err
-	})
+	now := s.ent.Now()
+	raw, _ := json.Marshal(map[string]any{"lastError": errText, "lastOrderCode": o.Code, "lastProviderOrderCode": o.ProviderOrderCode.Int64,
+		"via": "reconcile"})
+	r, err := s.db.UpsertProviderOutageAlert(context.WithoutCancel(ctx), sqlcgen.UpsertProviderOutageAlertParams{Detail: raw, Now: repository.TS(now)})
 	if err != nil {
-		log.Printf("payos: alert for order %s: %v", o.ID, err)
+		log.Printf("payos: outage alert (order %s): %v", o.ID, err)
+		return
+	}
+	if r.Occurrences == 1 {
+		log.Printf("WARN billing alert %s: payOS status calls fail (%s): the owner must check the payOS keys", AlertProviderUnavailable, errText)
+	}
+}
+
+// providerAnswered: payOS answered a status call with a verified answer (or its "payment link
+// not found", which also needs working keys). An open outage alert is resolved by itself,
+// with an alert.resolve audit row by the system.
+func (s *BillingService) providerAnswered(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
+	rows, err := s.db.ResolveProviderOutageAlert(ctx, repository.TS(s.ent.Now()))
+	if err != nil {
+		log.Printf("payos: resolve the outage alert: %v", err)
+		return
+	}
+	for _, r := range rows {
+		log.Printf("payos: status calls work again: outage alert %d resolved (%d failed calls since %s)", r.ID, r.Occurrences,
+			r.CreatedAt.Time.UTC().Format(time.RFC3339))
+		if err := s.db.InsertAudit(ctx, domain.AuditRecord{Action: AuditAlertResolve, TargetType: "alert", TargetID: strconv.FormatInt(r.ID, 10),
+			Detail: map[string]any{"kind": AlertProviderUnavailable, "auto": true, "occurrences": r.Occurrences}}); err != nil {
+			log.Printf("payos: audit the outage alert %d: %v", r.ID, err)
+		}
 	}
 }
 
@@ -616,6 +709,9 @@ func (s *BillingService) checkReplacedCode(ctx context.Context, code int64, orde
 	cctx, cancel := context.WithTimeout(ctx, s.pay.CallTimeout)
 	st, err := s.provider.GetStatus(cctx, code)
 	cancel()
+	if err == nil || errors.Is(err, ErrProviderNotFound) {
+		s.providerAnswered(ctx)
+	}
 	if err != nil {
 		if !errors.Is(err, ErrProviderNotFound) {
 			log.Printf("WARN payos: status of code %d (order %s) failed, asked again later: %v", code, orderID, err)
@@ -632,7 +728,15 @@ func (s *BillingService) checkReplacedCode(ctx context.Context, code int64, orde
 	if err != nil {
 		return o, outcome, err
 	}
-	return o, outcome, s.db.SetCodeChecked(ctx, sqlcgen.SetCodeCheckedParams{ProviderOrderCode: code, Now: repository.TS(now), LastStatus: repository.Text(clipUTF8(st.Status, 20))})
+	if err := s.db.SetCodeChecked(ctx, sqlcgen.SetCodeCheckedParams{ProviderOrderCode: code, Now: repository.TS(now), LastStatus: repository.Text(clipUTF8(st.Status, 20))}); err != nil {
+		return o, outcome, err
+	}
+	if outcome == "paid" {
+		// Paid on an old link: close the current one (and any other open one) so it is not
+		// paid a second time.
+		s.cancelOpenCodes(ctx, o, code, "paid on a replaced link")
+	}
+	return o, outcome, nil
 }
 
 func (st *ReconcileStats) count(r *CheckResult, err error) {
@@ -817,12 +921,13 @@ func (s *BillingService) HandleWebhook(ctx context.Context, body []byte, remoteI
 		switch {
 		case o.Status == "paid":
 			// A second, different transfer to a paid order (maybe on a replaced link): refund.
+			// On an order paid by hand, the learner's own transfer is the granting payment.
 			outcome = "already_paid"
-			_, err := s.raiseLate(ctx, tx, o, ev.OrderCode, ev.Amount, ev.Reference, "webhook")
+			_, _, err := s.lateFresh(ctx, tx, o, ev.OrderCode, []ProviderTxn{ev.Txn}, "webhook")
 			return err
 		case o.Status != "pending":
 			outcome = "late_payment"
-			_, err := s.raiseLate(ctx, tx, o, ev.OrderCode, ev.Amount, ev.Reference, "webhook")
+			_, err := s.raiseLate(ctx, tx, o, ev.OrderCode, ev.Amount, ev.Reference, "webhook", nil)
 			return err
 		case ev.Amount != o.AmountVnd:
 			label := PayOSUnderpaid
@@ -850,9 +955,10 @@ func (s *BillingService) HandleWebhook(ctx context.Context, body []byte, remoteI
 		return res, err
 	}
 	finish(outcome, nil)
-	if outcome == "paid" && paidOn.ProviderOrderCode.Valid && paidOn.ProviderOrderCode.Int64 != ev.OrderCode {
-		// Paid on a replaced link: close the current one so it is not paid a second time.
-		s.cancelLink(ctx, paidOn, "paid on a replaced link")
+	if outcome == "paid" {
+		// Paid (maybe on a replaced link): close every other link of the order that could still
+		// take money, the current one and replaced ones whose earlier cancel failed.
+		s.cancelOpenCodes(ctx, paidOn, ev.OrderCode, "paid on another link")
 	}
 	return res, nil
 }
@@ -954,6 +1060,9 @@ func (s *BillingService) peek(ctx context.Context, o sqlcgen.PaymentOrder) *Chec
 	st, err := s.provider.GetStatus(cctx, o.ProviderOrderCode.Int64)
 	cancel()
 	res.Checked = true
+	if err == nil || errors.Is(err, ErrProviderNotFound) {
+		s.providerAnswered(ctx)
+	}
 	if err != nil {
 		res.Error = clipUTF8(err.Error(), 300)
 		res.Rejected = errors.Is(err, ErrProviderNotFound)
@@ -972,9 +1081,16 @@ func (s *BillingService) peek(ctx context.Context, o sqlcgen.PaymentOrder) *Chec
 // AdminAlert is an open owner alert.
 type AdminAlert = sqlcgen.ListOpenAdminAlertsRow
 
-// OpenAlerts lists the open owner alerts (newest first, 50).
-func (s *BillingService) OpenAlerts(ctx context.Context) ([]AdminAlert, error) {
-	return s.db.ListOpenAdminAlerts(ctx)
+// OpenAlerts lists the open owner alerts: the one open payOS outage alert first, then the
+// money alerts newest first (up to 200), with the number of open alerts (total) so the page
+// can say when some are not listed.
+func (s *BillingService) OpenAlerts(ctx context.Context) ([]AdminAlert, int64, error) {
+	rows, err := s.db.ListOpenAdminAlerts(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	total, err := s.db.CountOpenAdminAlerts(ctx)
+	return rows, total, err
 }
 
 // ResolveAlert closes an owner alert (owner, audited).
@@ -1007,5 +1123,35 @@ func (s *BillingService) cancelLink(ctx context.Context, o sqlcgen.PaymentOrder,
 	defer cancel()
 	if err := s.provider.Cancel(cctx, o.ProviderOrderCode.Int64, reason); err != nil {
 		log.Printf("payos: cancel link of order %s: %v", o.ID, err)
+	}
+}
+
+// cancelOpenCodes cancels, best effort after the commit, every payOS link of a granted order
+// that could still take money: its current code and the replaced codes whose last known status
+// is not final (an earlier cancel may have failed), except paidCode (the link that paid; 0 =
+// none, e.g. mark paid). A failed cancel is only logged: the paid-order watch still sees money
+// on the code until the link expiry + grace (a late-payment alert). The code's status is not
+// changed here (a cancel answer does not prove the link took no money; the watch reads the
+// real status).
+func (s *BillingService) cancelOpenCodes(ctx context.Context, o sqlcgen.PaymentOrder, paidCode int64, reason string) {
+	if s.provider == nil || o.Provider != ProviderPayOS {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	codes, err := s.db.ListOrderCodes(ctx, o.ID)
+	if err != nil {
+		log.Printf("payos: codes of order %s: %v", o.ID, err)
+		return
+	}
+	for _, c := range codes {
+		if c.ProviderOrderCode == paidCode || finalCodeStatus(c.LastStatus.String) {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, s.pay.CallTimeout)
+		err := s.provider.Cancel(cctx, c.ProviderOrderCode, reason)
+		cancel()
+		if err != nil {
+			log.Printf("payos: cancel link %d of order %s: %v", c.ProviderOrderCode, o.ID, err)
+		}
 	}
 }

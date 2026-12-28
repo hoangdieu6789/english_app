@@ -250,7 +250,7 @@ func TestDBPayOSReplacedLinkAfterPaid(t *testing.T) {
 	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE order_id = $1`, oid); n != 1 {
 		t.Fatalf("alerts after the watch = %d, want the one late payment", n)
 	}
-	alerts, err := env.bill.OpenAlerts(ctx)
+	alerts, _, err := env.bill.OpenAlerts(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

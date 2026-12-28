@@ -93,11 +93,11 @@ func (h *BillingHandler) Unsubscribe(c echo.Context) error {
 
 // AdminAlerts: GET /api/admin/alerts: open owner alerts (money to look at).
 func (h *BillingHandler) AdminAlerts(c echo.Context) error {
-	rows, err := h.bill.OpenAlerts(c.Request().Context())
+	rows, total, err := h.bill.OpenAlerts(c.Request().Context())
 	if err != nil {
 		return billingError(c, err, "load alerts")
 	}
-	return c.JSON(http.StatusOK, toAlertsJSON(rows))
+	return c.JSON(http.StatusOK, toAlertsJSON(rows, total))
 }
 
 // ResolveAlert: POST /api/admin/alerts/:id/resolve (owner, audited).

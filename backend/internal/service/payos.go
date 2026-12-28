@@ -183,14 +183,14 @@ func PayOSSignatureData(data json.RawMessage) (string, error) {
 				v = x
 			}
 		case json.Number:
-			v = x.String()
+			v = payOSNumberText(x)
 		case bool:
 			v = strconv.FormatBool(x)
 		default: // arrays and objects: JSON (Go sorts map keys), no HTML escaping
 			var buf bytes.Buffer
 			enc := json.NewEncoder(&buf)
 			enc.SetEscapeHTML(false)
-			if err := enc.Encode(x); err != nil {
+			if err := enc.Encode(payOSNormalizeNumbers(x)); err != nil {
 				return "", err
 			}
 			v = strings.TrimRight(buf.String(), "\n")
@@ -235,14 +235,79 @@ func payOSValidKey(k string) bool {
 	return true
 }
 
-// payOSSafeInt: a JSON integer within the JS safe range.
+// payOSSafeInt: a JSON integer within the JS safe range. Like SDK v2.0.2 (it decodes JSON
+// numbers as float64) an integral decimal such as 149000.0 or 1.49e5 counts as the integer.
 func payOSSafeInt(v any) bool {
 	n, ok := v.(json.Number)
 	if !ok {
 		return false
 	}
-	i, err := strconv.ParseInt(string(n), 10, 64)
-	return err == nil && -payOSMaxSafe <= i && i <= payOSMaxSafe
+	_, ok = payOSIntValue(n)
+	return ok
+}
+
+// payOSIntValue reads a safe integer from a JSON number, integral decimals included.
+func payOSIntValue(x json.Number) (int64, bool) {
+	if i, err := strconv.ParseInt(string(x), 10, 64); err == nil {
+		return i, -payOSMaxSafe <= i && i <= payOSMaxSafe
+	}
+	f, err := strconv.ParseFloat(string(x), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || math.Abs(f) > payOSMaxSafe {
+		return 0, false
+	}
+	return int64(f), true
+}
+
+// payOSNumberText is a JSON number in the signed string. payOS (JavaScript) and SDK v2.0.2
+// (float64, strconv 'f' -1) both write 149000.0 as "149000": integers stay as written, other
+// numbers are formatted like a float64.
+func payOSNumberText(x json.Number) string {
+	if _, err := strconv.ParseInt(string(x), 10, 64); err == nil {
+		return x.String()
+	}
+	if f, err := strconv.ParseFloat(string(x), 64); err == nil && !math.IsInf(f, 0) && !math.IsNaN(f) {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return x.String()
+}
+
+// payOSNormalizeNumbers rewrites every number inside a list or object the way payOSNumberText
+// writes it (149000.0 → 149000), so nested values are signed like payOS and the SDK do.
+func payOSNormalizeNumbers(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		return json.Number(payOSNumberText(x))
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = payOSNormalizeNumbers(e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = payOSNormalizeNumbers(e)
+		}
+		return out
+	}
+	return v
+}
+
+// payOSInt is a payOS integer field (orderCode, amounts): integral decimals are accepted like
+// the SDK does; a fraction or a value outside the safe range is refused.
+type payOSInt int64
+
+// UnmarshalJSON reads a JSON number (null = 0).
+func (n *payOSInt) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return nil
+	}
+	v, ok := payOSIntValue(json.Number(b))
+	if !ok {
+		return fmt.Errorf("payOS: %s is not a safe integer", clipUTF8(string(b), 40))
+	}
+	*n = payOSInt(v)
+	return nil
 }
 
 func decodeObject(data json.RawMessage) (map[string]any, error) {
@@ -559,35 +624,35 @@ func (p *PayOS) CreateLink(ctx context.Context, r LinkRequest) (*PaymentLink, er
 		return nil, err
 	}
 	var d struct {
-		Bin           string `json:"bin"`
-		AccountNumber string `json:"accountNumber"`
-		AccountName   string `json:"accountName"`
-		Amount        int64  `json:"amount"`
-		Description   string `json:"description"`
-		OrderCode     int64  `json:"orderCode"`
-		PaymentLinkID string `json:"paymentLinkId"`
-		Status        string `json:"status"`
-		CheckoutURL   string `json:"checkoutUrl"`
-		QRCode        string `json:"qrCode"`
+		Bin           string   `json:"bin"`
+		AccountNumber string   `json:"accountNumber"`
+		AccountName   string   `json:"accountName"`
+		Amount        payOSInt `json:"amount"`
+		Description   string   `json:"description"`
+		OrderCode     payOSInt `json:"orderCode"`
+		PaymentLinkID string   `json:"paymentLinkId"`
+		Status        string   `json:"status"`
+		CheckoutURL   string   `json:"checkoutUrl"`
+		QRCode        string   `json:"qrCode"`
 	}
 	if err := json.Unmarshal(data, &d); err != nil {
 		return nil, fmt.Errorf("%w: create link: %v", ErrProviderUnavailable, err)
 	}
-	if d.OrderCode != r.OrderCode || d.Amount != r.Amount || d.CheckoutURL == "" {
+	if int64(d.OrderCode) != r.OrderCode || int64(d.Amount) != r.Amount || d.CheckoutURL == "" {
 		return nil, fmt.Errorf("%w: create link: the answer does not match the request", ErrProviderUnavailable)
 	}
 	return &PaymentLink{PaymentLinkID: d.PaymentLinkID, CheckoutURL: d.CheckoutURL, QRCode: d.QRCode, Status: d.Status,
-		PayTo: PayTo{BIN: d.Bin, AccountNumber: d.AccountNumber, AccountName: d.AccountName, Amount: d.Amount, Description: d.Description}}, nil
+		PayTo: PayTo{BIN: d.Bin, AccountNumber: d.AccountNumber, AccountName: d.AccountName, Amount: int64(d.Amount), Description: d.Description}}, nil
 }
 
 type payOSTxn struct {
-	Reference              string  `json:"reference"`
-	Amount                 int64   `json:"amount"`
-	TransactionDateTime    string  `json:"transactionDateTime"`
-	CounterAccountBankName *string `json:"counterAccountBankName"`
-	CounterAccountBankID   *string `json:"counterAccountBankId"`
-	CounterAccountName     *string `json:"counterAccountName"`
-	CounterAccountNumber   *string `json:"counterAccountNumber"`
+	Reference              string   `json:"reference"`
+	Amount                 payOSInt `json:"amount"`
+	TransactionDateTime    string   `json:"transactionDateTime"`
+	CounterAccountBankName *string  `json:"counterAccountBankName"`
+	CounterAccountBankID   *string  `json:"counterAccountBankId"`
+	CounterAccountName     *string  `json:"counterAccountName"`
+	CounterAccountNumber   *string  `json:"counterAccountNumber"`
 }
 
 func (t payOSTxn) toTxn() ProviderTxn {
@@ -595,7 +660,7 @@ func (t payOSTxn) toTxn() ProviderTxn {
 	if bank == "" {
 		bank = deref(t.CounterAccountBankID)
 	}
-	return ProviderTxn{Reference: t.Reference, Amount: t.Amount, TransactionDateTime: t.TransactionDateTime,
+	return ProviderTxn{Reference: t.Reference, Amount: int64(t.Amount), TransactionDateTime: t.TransactionDateTime,
 		CounterAccountName: clipUTF8(deref(t.CounterAccountName), 120), CounterAccountLast4: last4(deref(t.CounterAccountNumber)),
 		CounterBank: clipUTF8(bank, 120)}
 }
@@ -633,16 +698,16 @@ func (p *PayOS) GetStatus(ctx context.Context, orderCode int64) (*ProviderStatus
 func parsePayOSLink(data json.RawMessage) (*ProviderStatus, error) {
 	var d struct {
 		ID           string     `json:"id"`
-		OrderCode    int64      `json:"orderCode"`
-		Amount       int64      `json:"amount"`
-		AmountPaid   int64      `json:"amountPaid"`
+		OrderCode    payOSInt   `json:"orderCode"`
+		Amount       payOSInt   `json:"amount"`
+		AmountPaid   payOSInt   `json:"amountPaid"`
 		Status       string     `json:"status"`
 		Transactions []payOSTxn `json:"transactions"`
 	}
 	if err := json.Unmarshal(data, &d); err != nil {
 		return nil, fmt.Errorf("%w: payment link: %v", ErrProviderUnavailable, err)
 	}
-	st := &ProviderStatus{PaymentLinkID: d.ID, OrderCode: d.OrderCode, Status: d.Status, Amount: d.Amount, AmountPaid: d.AmountPaid}
+	st := &ProviderStatus{PaymentLinkID: d.ID, OrderCode: int64(d.OrderCode), Status: d.Status, Amount: int64(d.Amount), AmountPaid: int64(d.AmountPaid)}
 	for _, t := range d.Transactions {
 		st.Transactions = append(st.Transactions, t.toTxn())
 	}
@@ -683,14 +748,14 @@ func parsePayOSWebhook(checksumKey string, body []byte) (*WebhookEvent, error) {
 	ev := &WebhookEvent{SignatureOK: PayOSVerify(checksumKey, env.Data, env.Signature)}
 	var d struct {
 		payOSTxn
-		OrderCode     int64  `json:"orderCode"`
-		PaymentLinkID string `json:"paymentLinkId"`
-		Code          string `json:"code"`
+		OrderCode     payOSInt `json:"orderCode"`
+		PaymentLinkID string   `json:"paymentLinkId"`
+		Code          string   `json:"code"`
 	}
 	if err := json.Unmarshal(env.Data, &d); err != nil {
 		return nil, ErrWebhookInvalid
 	}
-	ev.Code, ev.OrderCode, ev.Amount, ev.Reference, ev.PaymentLinkID = d.Code, d.OrderCode, d.Amount, clipUTF8(d.Reference, 100), d.PaymentLinkID
+	ev.Code, ev.OrderCode, ev.Amount, ev.Reference, ev.PaymentLinkID = d.Code, int64(d.OrderCode), int64(d.Amount), clipUTF8(d.Reference, 100), d.PaymentLinkID
 	ev.Success = env.Success && env.Code == "00" && d.Code == "00"
 	ev.Txn = d.toTxn()
 	ev.Txn.Reference = ev.Reference

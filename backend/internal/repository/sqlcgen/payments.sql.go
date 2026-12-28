@@ -209,6 +209,17 @@ func (q *Queries) CloseProviderOrder(ctx context.Context, arg CloseProviderOrder
 	return i, err
 }
 
+const countOpenAdminAlerts = `-- name: CountOpenAdminAlerts :one
+SELECT count(*) FROM admin_alerts WHERE resolved_at IS NULL
+`
+
+func (q *Queries) CountOpenAdminAlerts(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenAdminAlerts)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countRecentBadWebhooks = `-- name: CountRecentBadWebhooks :one
 SELECT count(*) FROM payment_webhook_events WHERE NOT signature_ok AND received_at > $1::timestamptz
 `
@@ -383,6 +394,17 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, err
 		&i.LinkClaimedAt,
 	)
 	return i, err
+}
+
+const getOrderCode = `-- name: GetOrderCode :one
+SELECT code FROM payment_orders WHERE id = $1
+`
+
+func (q *Queries) GetOrderCode(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getOrderCode, id)
+	var code string
+	err := row.Scan(&code)
+	return code, err
 }
 
 const getTransactionByRef = `-- name: GetTransactionByRef :one
@@ -603,12 +625,12 @@ func (q *Queries) InsertWebhookEvent(ctx context.Context, arg InsertWebhookEvent
 }
 
 const listOpenAdminAlerts = `-- name: ListOpenAdminAlerts :many
-SELECT a.id, a.kind, a.order_id, a.provider_order_code, a.amount_vnd, a.reference, a.detail, a.created_at, a.resolved_at, a.resolved_by, o.code AS order_code, u.email AS email FROM admin_alerts a
+SELECT a.id, a.kind, a.order_id, a.provider_order_code, a.amount_vnd, a.reference, a.detail, a.created_at, a.occurrences, a.last_seen_at, a.resolved_at, a.resolved_by, o.code AS order_code, u.email AS email FROM admin_alerts a
 LEFT JOIN payment_orders o ON o.id = a.order_id
 LEFT JOIN users u ON u.id = o.user_id
 WHERE a.resolved_at IS NULL
-ORDER BY a.created_at DESC, a.id DESC
-LIMIT 50
+ORDER BY (a.kind = 'provider_unavailable') DESC, a.created_at DESC, a.id DESC
+LIMIT 200
 `
 
 type ListOpenAdminAlertsRow struct {
@@ -620,12 +642,16 @@ type ListOpenAdminAlertsRow struct {
 	Reference         pgtype.Text        `json:"reference"`
 	Detail            []byte             `json:"detail"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	Occurrences       int32              `json:"occurrences"`
+	LastSeenAt        pgtype.Timestamptz `json:"last_seen_at"`
 	ResolvedAt        pgtype.Timestamptz `json:"resolved_at"`
 	ResolvedBy        pgtype.UUID        `json:"resolved_by"`
 	OrderCode         pgtype.Text        `json:"order_code"`
 	Email             pgtype.Text        `json:"email"`
 }
 
+// The open outage alert first (at most one row), then every money alert newest first. The
+// limit is high and the total is counted (CountOpenAdminAlerts) so nothing hides silently.
 func (q *Queries) ListOpenAdminAlerts(ctx context.Context) ([]ListOpenAdminAlertsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenAdminAlerts)
 	if err != nil {
@@ -644,6 +670,8 @@ func (q *Queries) ListOpenAdminAlerts(ctx context.Context) ([]ListOpenAdminAlert
 			&i.Reference,
 			&i.Detail,
 			&i.CreatedAt,
+			&i.Occurrences,
+			&i.LastSeenAt,
 			&i.ResolvedAt,
 			&i.ResolvedBy,
 			&i.OrderCode,
@@ -731,7 +759,7 @@ func (q *Queries) ListOrderTransactions(ctx context.Context, orderID pgtype.UUID
 const listPaidCodesToWatch = `-- name: ListPaidCodesToWatch :many
 SELECT c.provider_order_code, c.order_id, c.created_at FROM order_provider_codes c
 JOIN payment_orders o ON o.id = c.order_id
-WHERE o.status = 'paid' AND o.provider = 'payos' AND o.created_at > $1::timestamptz
+WHERE o.status IN ('paid', 'mismatch') AND o.provider = 'payos' AND o.created_at > $1::timestamptz
   AND (c.checked_at IS NULL OR c.checked_at < o.expires_at + $2::int * interval '1 second')
   AND (c.checked_at IS NULL OR c.checked_at <= $3::timestamptz)
 ORDER BY c.checked_at NULLS FIRST, c.created_at
@@ -750,10 +778,11 @@ type ListPaidCodesToWatchRow struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
-// Polling-only mode must still see money that arrives AFTER a grant (a second transfer on the
-// paid link or on a replaced one): every code of a paid payOS order of the window is asked
-// again until the order's link expiry + $grace_secs, with one last check after that (a code
-// whose last check is at or after expiry + grace is done), not checked since $before.
+// Polling-only mode must still see money that arrives AFTER a grant or a mismatch (a second
+// transfer or a top-up on the link, or money on a replaced one): every code of a paid or
+// mismatch payOS order of the window is asked again until the order's link expiry +
+// $grace_secs, with one last check after that (a code whose last check is at or after expiry +
+// grace is done), not checked since $before.
 func (q *Queries) ListPaidCodesToWatch(ctx context.Context, arg ListPaidCodesToWatchParams) ([]ListPaidCodesToWatchRow, error) {
 	rows, err := q.db.Query(ctx, listPaidCodesToWatch, arg.Since, arg.GraceSecs, arg.Before)
 	if err != nil {
@@ -1090,10 +1119,23 @@ func (q *Queries) MarkProviderCodeReplaced(ctx context.Context, arg MarkProvider
 	return err
 }
 
+const orderPaidByHand = `-- name: OrderPaidByHand :one
+SELECT EXISTS (SELECT 1 FROM subscriptions WHERE order_id = $1 AND source = 'manual_payment')::bool
+`
+
+// The order's plan block came from the owner's mark paid (the granting payment is the manual
+// one: payment_orders.payment_ref, amount = the order amount).
+func (q *Queries) OrderPaidByHand(ctx context.Context, orderID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, orderPaidByHand, orderID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const resolveAdminAlert = `-- name: ResolveAdminAlert :one
 UPDATE admin_alerts SET resolved_at = $1::timestamptz, resolved_by = $2
 WHERE id = $3 AND resolved_at IS NULL
-RETURNING id, kind, order_id, provider_order_code, amount_vnd, reference, detail, created_at, resolved_at, resolved_by
+RETURNING id, kind, order_id, provider_order_code, amount_vnd, reference, detail, created_at, occurrences, last_seen_at, resolved_at, resolved_by
 `
 
 type ResolveAdminAlertParams struct {
@@ -1114,10 +1156,46 @@ func (q *Queries) ResolveAdminAlert(ctx context.Context, arg ResolveAdminAlertPa
 		&i.Reference,
 		&i.Detail,
 		&i.CreatedAt,
+		&i.Occurrences,
+		&i.LastSeenAt,
 		&i.ResolvedAt,
 		&i.ResolvedBy,
 	)
 	return i, err
+}
+
+const resolveProviderOutageAlert = `-- name: ResolveProviderOutageAlert :many
+UPDATE admin_alerts SET resolved_at = $1::timestamptz,
+  detail = detail || jsonb_build_object('autoResolved', true)
+WHERE kind = 'provider_unavailable' AND resolved_at IS NULL
+RETURNING id, occurrences, created_at
+`
+
+type ResolveProviderOutageAlertRow struct {
+	ID          int64              `json:"id"`
+	Occurrences int32              `json:"occurrences"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+// A payOS status call worked again: the open outage alert closes by itself (resolved_by NULL).
+func (q *Queries) ResolveProviderOutageAlert(ctx context.Context, now pgtype.Timestamptz) ([]ResolveProviderOutageAlertRow, error) {
+	rows, err := q.db.Query(ctx, resolveProviderOutageAlert, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ResolveProviderOutageAlertRow
+	for rows.Next() {
+		var i ResolveProviderOutageAlertRow
+		if err := rows.Scan(&i.ID, &i.Occurrences, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setCodeChecked = `-- name: SetCodeChecked :exec
@@ -1304,6 +1382,35 @@ func (q *Queries) SetRemindersOptOut(ctx context.Context, arg SetRemindersOptOut
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertProviderOutageAlert = `-- name: UpsertProviderOutageAlert :one
+INSERT INTO admin_alerts (kind, detail, created_at, last_seen_at)
+VALUES ('provider_unavailable', $1, $2::timestamptz, $2::timestamptz)
+ON CONFLICT (kind) WHERE kind = 'provider_unavailable' AND resolved_at IS NULL
+DO UPDATE SET occurrences = admin_alerts.occurrences + 1, last_seen_at = EXCLUDED.last_seen_at,
+  detail = admin_alerts.detail || EXCLUDED.detail
+RETURNING id, occurrences
+`
+
+type UpsertProviderOutageAlertParams struct {
+	Detail []byte             `json:"detail"`
+	Now    pgtype.Timestamptz `json:"now"`
+}
+
+type UpsertProviderOutageAlertRow struct {
+	ID          int64 `json:"id"`
+	Occurrences int32 `json:"occurrences"`
+}
+
+// payOS status calls fail: ONE open alert per outage (uq_admin_alerts_outage). A new failure
+// counts on the open row (occurrences, last_seen_at, the last error in detail) instead of
+// adding a row per order.
+func (q *Queries) UpsertProviderOutageAlert(ctx context.Context, arg UpsertProviderOutageAlertParams) (UpsertProviderOutageAlertRow, error) {
+	row := q.db.QueryRow(ctx, upsertProviderOutageAlert, arg.Detail, arg.Now)
+	var i UpsertProviderOutageAlertRow
+	err := row.Scan(&i.ID, &i.Occurrences)
+	return i, err
 }
 
 const userEmail = `-- name: UserEmail :one

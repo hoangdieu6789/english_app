@@ -20,6 +20,8 @@ type AdminAlert struct {
 	Reference         pgtype.Text        `json:"reference"`
 	Detail            []byte             `json:"detail"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	Occurrences       int32              `json:"occurrences"`
+	LastSeenAt        pgtype.Timestamptz `json:"last_seen_at"`
 	ResolvedAt        pgtype.Timestamptz `json:"resolved_at"`
 	ResolvedBy        pgtype.UUID        `json:"resolved_by"`
 }

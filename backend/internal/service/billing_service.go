@@ -727,7 +727,7 @@ func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid
 		return nil, false, ErrBillingBadInput
 	}
 	var out sqlcgen.PaymentOrder
-	already, mismatch, wasPending := false, false, false
+	already, mismatch, granted := false, false, false
 	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
 		if err := recheckActor(ctx, tx, &actor, rbac.BillingWrite); err != nil {
 			return err
@@ -766,7 +766,7 @@ func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid
 		if err != nil {
 			return err
 		}
-		out, wasPending = paid, o.Status == "pending"
+		out, granted = paid, true
 		return nil
 	})
 	if err != nil {
@@ -775,10 +775,11 @@ func (s *BillingService) MarkPaid(ctx context.Context, actor Actor, orderID uuid
 	if mismatch {
 		return nil, false, ErrOrderMismatch
 	}
-	if wasPending {
-		// A pending payOS order paid by hand: close its payOS link so it cannot be paid again
-		// (best effort, after the commit; money on it anyway is raised as a late payment).
-		s.cancelLink(ctx, out, "paid by hand")
+	if granted {
+		// A pending (or mismatch) payOS order paid by hand: close every link of it that could
+		// still take money, the current one and replaced ones whose earlier cancel failed (best
+		// effort, after the commit; money beyond the order amount is raised as a late payment).
+		s.cancelOpenCodes(ctx, out, 0, "paid by hand")
 	}
 	return &out, already, nil
 }

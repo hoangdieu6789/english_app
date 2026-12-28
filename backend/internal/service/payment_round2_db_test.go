@@ -268,13 +268,16 @@ func TestDBPayOSWrongKeyNeverExpiresAPaidOrder(t *testing.T) {
 	if status != "pending" || env.blocks(uid) != 0 {
 		t.Fatalf("after 401 + 25 h: %s blocks=%d", status, env.blocks(uid))
 	}
-	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'provider_unavailable' AND order_id = $1`, oid); n != 1 {
+	// One provider-level outage alert (no order on it), not one per order.
+	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'provider_unavailable' AND resolved_at IS NULL AND order_id IS NULL
+		AND detail->>'lastError' LIKE '%HTTP 401%'`); n != 1 {
 		t.Fatalf("provider_unavailable alerts = %d", n)
 	}
-	// A second run does not add a second alert.
+	// A second run counts on the same alert.
 	env.set(env.now.Add(10 * time.Minute))
 	_, _ = env.bill.Reconcile(ctx)
-	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'provider_unavailable' AND order_id = $1`, oid); n != 1 {
+	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'provider_unavailable' AND resolved_at IS NULL AND occurrences = 2
+		AND last_seen_at > created_at`); n != 1 {
 		t.Fatalf("provider_unavailable alerts after 2 runs = %d", n)
 	}
 	// The key is fixed: granted.
@@ -286,6 +289,10 @@ func TestDBPayOSWrongKeyNeverExpiresAPaidOrder(t *testing.T) {
 	_ = env.pool.QueryRow(ctx, `SELECT status FROM payment_orders WHERE id = $1`, oid).Scan(&status)
 	if status != "paid" || env.blocks(uid) != 1 || env.paidAudits(oid) != 1 {
 		t.Fatalf("after the key is fixed: %s blocks=%d", status, env.blocks(uid))
+	}
+	// payOS answers again: the outage alert resolved itself.
+	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'provider_unavailable' AND resolved_at IS NULL`); n != 0 {
+		t.Fatalf("open outage alerts after the key is fixed = %d", n)
 	}
 }
 
