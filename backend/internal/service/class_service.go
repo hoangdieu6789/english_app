@@ -184,23 +184,30 @@ func cleanClassName(name string) (string, error) {
 		return "", ErrClassInvalid
 	}
 	name = strings.Join(strings.Fields(name), " ")
-	visible := false
+	visible, blank := false, false
 	runes := []rune(name)
+	marks := 0 // combining marks in a row on the current base character
 	for i, r := range runes {
-		if (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) && !emojiJoiner(runes, i) && !scriptJoiner(runes, i) && !flagTag(runes, i) {
+		if !nameRuneOK(runes, i) {
 			return "", ErrClassNameHidden
 		}
-		// A variation selector with nothing to modify (at the start, after a space) prints
-		// as nothing.
-		// At most one selector per character (more would carry invisible data), and the
-		// U+E0100.. ideographic selectors only after a Han character.
-		if variationSelector(r) && (i == 0 || runes[i-1] == ' ' || variationSelector(runes[i-1]) ||
-			(r >= 0xE0100 && !unicode.Is(unicode.Han, runes[i-1]))) {
-			return "", ErrClassNameHidden
+		if unicode.IsMark(r) && !variationSelector(r) && r != 0x20E3 {
+			if marks++; marks > maxMarksPerBase {
+				return "", ErrClassNameHidden
+			}
+		} else {
+			marks = 0
 		}
-		if visibleNameRune(r) {
+		if blankRune(r) {
+			blank = true
+		} else if visibleNameRune(r) || r == 0x20E3 { // a keycap (#️⃣) is visible
 			visible = true
 		}
+	}
+	// Fillers that print as blank only make sense on their own (refused below as blank);
+	// next to visible text they would only hide something.
+	if visible && blank {
+		return "", ErrClassNameHidden
 	}
 	if name == "" {
 		return "", ErrClassInvalid
@@ -212,6 +219,44 @@ func cleanClassName(name string) (string, error) {
 		return "", ErrClassInvalid
 	}
 	return name, nil
+}
+
+// maxMarksPerBase: Vietnamese needs 2 marks on a letter, Indic / Tibetan stacks a few more;
+// long stacks ("Zalgo") only clutter what learners read.
+const maxMarksPerBase = 6
+
+// nameRuneOK is an allow-list (round-5/6 reviews: every deny-list left a way to hide data in
+// a name): letters, marks, numbers, punctuation, symbols and the plain space are allowed;
+// everything else (controls, format characters, private use, unassigned code points,
+// noncharacters, other spaces) is refused, except these sequences:
+//   - ZWJ inside an emoji sequence (🧑‍🏫) and ZWNJ/ZWJ between letters of a joining script;
+//   - TAG characters inside an RGI subdivision flag (England, Scotland, Wales);
+//   - U+FE0F / U+FE0E (emoji / text style) right after an emoji symbol or a keycap base.
+//
+// Characters that draw nothing although they are marks are refused too: U+034F (combining
+// grapheme joiner), the Mongolian variation selectors, and every other variation selector
+// (U+FE00..FE0D, the ideographic U+E0100..E01EF), which can each hide a few bits.
+func nameRuneOK(runes []rune, i int) bool {
+	r := runes[i]
+	switch {
+	case r == ' ':
+		return true
+	case r == 0x200C || r == 0x200D:
+		return emojiJoiner(runes, i) || scriptJoiner(runes, i)
+	case r >= 0xE0000 && r <= 0xE0FFF:
+		return flagTag(runes, i)
+	case r == 0xFE0E || r == 0xFE0F:
+		return i > 0 && styleBase(runes[i-1])
+	case variationSelector(r), r == 0x034F, r >= 0x180B && r <= 0x180F:
+		return false
+	}
+	return unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S)
+}
+
+// styleBase: a character U+FE0F / U+FE0E may follow: an emoji or other symbol, or a keycap
+// base (# * 0-9, as in 1️⃣).
+func styleBase(r rune) bool {
+	return unicode.In(r, unicode.So, unicode.Sk) || r == '#' || r == '*' || (r >= '0' && r <= '9')
 }
 
 // emojiJoiner: runes[i] is a zero-width joiner inside an emoji sequence (🧑‍🏫, 👩‍👧): after an
@@ -268,24 +313,17 @@ func flagTag(runes []rune, i int) bool {
 	if start == 0 || runes[start-1] != 0x1F3F4 || end == start || runes[end] != 0xE007F {
 		return false
 	}
-	// The tags must spell a subdivision code (Unicode TR51): 2 lowercase tag letters (the
-	// region, e.g. "gb") then 1-4 lowercase tag letters or digits ("sct"). Anything else
-	// (uppercase, punctuation, long runs) would carry invisible text.
-	body := runes[start:end]
-	if len(body) < 3 || len(body) > 6 {
-		return false
+	// Only the RGI subdivision flags (England, Scotland, Wales). Any other code, even a
+	// well-formed one, shows as a plain black flag and would carry 3-6 hidden letters.
+	var code strings.Builder
+	for _, t := range runes[start:end] {
+		code.WriteRune(t - 0xE0000)
 	}
-	tagLower := func(r rune) bool { return r >= 0xE0061 && r <= 0xE007A }
-	tagDigit := func(r rune) bool { return r >= 0xE0030 && r <= 0xE0039 }
-	for j, t := range body {
-		if j < 2 && !tagLower(t) {
-			return false
-		}
-		if j >= 2 && !tagLower(t) && !tagDigit(t) {
-			return false
-		}
+	switch code.String() {
+	case "gbeng", "gbsct", "gbwls":
+		return true
 	}
-	return true
+	return false
 }
 
 // variationSelector: U+FE00..U+FE0F and U+E0100..U+E01EF (they only change the character

@@ -758,11 +758,15 @@ func TestDBClassNameNeedsAVisibleCharacter(t *testing.T) {
 			t.Errorf("name %q: %d %s", name, r.code, r.body)
 		}
 	}
-	for _, name := range []string{"Lớp 10A", "\u3164 IELTS 7", "9", "日本語", "🎓", "🔥🔥🔥", "📚 ✨", "★★★", "💯", "🇻🇳", "^_^"} {
+	for _, name := range []string{"Lớp 10A", "9", "日本語", "🎓", "🔥🔥🔥", "📚 ✨", "★★★", "💯", "🇻🇳", "^_^"} {
 		r := env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"`+name+`"}`)
 		if r.code != http.StatusCreated {
 			t.Errorf("name %q: %d %s", name, r.code, r.body)
 		}
+	}
+	// A blank filler next to visible text only hides something (round-6 allow-list).
+	if r := env.do(http.MethodPost, "/api/teacher/classes", teacher, `{"name":"\u3164 IELTS 7"}`); r.code != http.StatusBadRequest || r.errCode() != "class_name_hidden" {
+		t.Errorf("filler + text: %d %s", r.code, r.body)
 	}
 	c := env.newClass(teacher, "Rename me")
 	if r := env.do(http.MethodPatch, "/api/teacher/classes/"+c.ID, teacher, `{"name":"\u3164"}`); r.code != http.StatusBadRequest || r.errCode() != "class_name_blank" {
