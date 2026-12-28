@@ -38,7 +38,7 @@ func TestCleanClassNameJoinersAndTags(t *testing.T) {
 		"ශ්\u200dරී ලංකා",      // Sinhala: virama + ZWJ
 		"❤\ufe0f\u200d🔥 class", // FE0F after a symbol stays fine
 		flag("gbwls"), "🏳\ufe0f\u200d🌈", "🏳\ufe0f\u200d⚧\ufe0f", "👁\ufe0f\u200d🗨\ufe0f", "👩\u200d❤\ufe0f\u200d💋\u200d👨",
-		"‼\ufe0f ⁉\ufe0f ℹ\ufe0f ↔\ufe0f ⤴\ufe0f ◻\ufe0f 〰\ufe0f 〽\ufe0f", "◽", "1\ufe0f\u20e3 2\ufe0f\u20e3",
+		"‼\ufe0f ⁉\ufe0f ℹ\ufe0f ↔\ufe0f ⤴\ufe0f ◻\ufe0f 〰\ufe0f 〽\ufe0f", "◽", "1\ufe0f\u20e3 2\ufe0f\u20e3", "Lớp 🙂\u200d↔\ufe0f", "🙂\u200d↕\ufe0f",
 		"Tiếng Việt 10A", "日本語クラス", "한국어 반", "ặ", "👍🏽 Lớp", "☺\ufe0f", "*\ufe0f\u20e3",
 	} {
 		if n, err := cleanClassName(ok); err != nil || n == "" {

@@ -284,7 +284,7 @@ func emojiJoiner(runes []rune, i int) bool {
 		return false
 	}
 	prev, next := runes[i-1], runes[i+1]
-	return (unicode.In(prev, unicode.So, unicode.Sk) || prev == 0xFE0F) && unicode.Is(unicode.So, next) && !blankRune(prev) && !blankRune(next)
+	return (unicode.In(prev, unicode.So, unicode.Sk) || prev == 0xFE0F) && (unicode.Is(unicode.So, next) || styleBase(next)) && !blankRune(prev) && !blankRune(next)
 }
 
 // joinerScripts: scripts where a zero-width non-joiner / joiner between two letters changes
