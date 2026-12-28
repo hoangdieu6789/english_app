@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { authApi, authErrorMessage } from "@/lib/auth-api";
 import { takePendingJoinPath } from "@/lib/classes";
+import { authPathWithNext, nextFromSearch } from "@/lib/next-path";
+import { useNextPath } from "@/lib/use-next-path";
 import { useSessionStore } from "@/lib/session-store";
 import { useRedirectIfSignedIn } from "@/lib/use-redirect-if-signed-in";
 import { saveLang, useI18n } from "@/lib/i18n";
@@ -27,6 +29,7 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const next = useNextPath();
   useRedirectIfSignedIn();
 
   async function handleSubmit(e: React.FormEvent) {
@@ -38,8 +41,9 @@ export default function LoginPage() {
       setUser(user);
       // Store the language picked on this page on the account.
       await saveLang(lang);
-      // A class join link opened while signed out goes on after sign-in (SUB-001 P4).
-      router.replace(takePendingJoinPath(window.sessionStorage) ?? "/dashboard");
+      // A class join link opened while signed out goes on after sign-in (SUB-001 P4); so does
+      // a homework link (?next=, same-origin paths only: CLS-002).
+      router.replace(takePendingJoinPath(window.sessionStorage) ?? nextFromSearch(window.location.search) ?? "/dashboard");
     } catch (err) {
       setError(authErrorMessage(err, "login", t));
     } finally {
@@ -101,7 +105,7 @@ export default function LoginPage() {
           <Icon name="next" />
         </button>
 
-        <AuthSwitch text={t("auth.login.noAccount")} href="/register" link={t("auth.login.registerLink")} />
+        <AuthSwitch text={t("auth.login.noAccount")} href={authPathWithNext("/register", next)} link={t("auth.login.registerLink")} />
       </form>
     </AuthLayout>
   );

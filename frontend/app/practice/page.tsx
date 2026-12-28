@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
@@ -8,6 +8,8 @@ import { AppShell } from "@/components/app-shell";
 import { ChunkedText } from "@/components/chunked-text";
 import { Waveform } from "@/components/charts/waveform";
 import { IeltsPracticeSlot, prefetchIeltsPractice } from "@/components/ielts-practice-slot";
+import { HomeworkPractice } from "@/components/homework/homework-practice";
+import { homeworkFromSearch } from "@/lib/homework";
 import { PracticeResult } from "@/components/practice-result";
 import type { IeltsPart } from "@/lib/ielts-api";
 import { fetchNextSentence, type PracticeSentence } from "@/lib/practice-api";
@@ -33,7 +35,22 @@ const MODES: { id: Mode; label: MessageKey }[] = [
 ];
 const MODE_IDS = MODES.map((m) => m.id);
 
+// CLS-002: /practice?assignment=<id> is class homework: the IELTS screen with the set fixed.
+const noSubscribe = () => () => {};
 export default function PracticePage() {
+  const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => "");
+  const homework = homeworkFromSearch(search);
+  if (!homework) return <RegularPractice />;
+  return (
+    <AppShell width={940}>
+      <div className="fade" style={{ maxWidth: 940 }}>
+        <HomeworkPractice assignmentId={homework.id} item={homework.item} />
+      </div>
+    </AppShell>
+  );
+}
+
+function RegularPractice() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>("shadowing");

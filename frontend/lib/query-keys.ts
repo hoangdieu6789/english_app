@@ -52,4 +52,13 @@ export const queryKeys = {
   teacherClassProgress: <T>(id: T) => ["teacher-classes", id, "progress"] as const,
   myClasses: () => ["my-classes"] as const,
   adminClasses: <T>(filter: T) => ["admin", "classes", filter] as const,
+  /** CLS-002: a class's assignments (under the class prefix, so class changes refresh them),
+   * one assignment, the teacher's pool, the bank browse; the learner's homework; admin seats. */
+  teacherAssignments: <T>(classId: T) => ["teacher-classes", classId, "assignments"] as const,
+  teacherAssignment: <T, U>(classId: T, id: U) => ["teacher-classes", classId, "assignments", id] as const,
+  teacherPool: () => ["teacher-classes", "pool"] as const,
+  teacherQuestionSets: <T>(filter: T) => ["teacher-question-sets", filter] as const,
+  myAssignments: () => ["my-assignments"] as const,
+  myAssignment: <T>(id: T) => ["my-assignments", id] as const,
+  adminSeats: <T>(filter: T) => ["admin", "seats", filter] as const,
 };

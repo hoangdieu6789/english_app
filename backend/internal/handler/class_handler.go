@@ -82,6 +82,8 @@ func classErr(c echo.Context, err error, what string) error {
 		return coded(http.StatusConflict, "class_too_many", i18n.MsgClassTooMany)
 	case errors.Is(err, service.ErrClassArchived):
 		return coded(http.StatusConflict, "class_archived", i18n.MsgClassArchived)
+	case errors.Is(err, service.ErrClassHasPaidSeats):
+		return coded(http.StatusConflict, "class_has_paid_seats", i18n.MsgClassHasPaidSeats)
 	case errors.Is(err, service.ErrClassCodeInvalid):
 		return coded(http.StatusNotFound, "class_code_invalid", i18n.MsgClassCodeInvalid)
 	case errors.Is(err, service.ErrClassJoinLimited):

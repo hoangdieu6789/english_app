@@ -96,6 +96,8 @@ export const billing = {
   "upgrade.err": "Chưa tải được bảng giá.",
 
   "rubric.reason.plan_limit": "gói của bạn đã hết lượt báo cáo AI",
+  "rubric.reason.class_pool_empty": "lớp đã hết lượt chấm AI của tháng này",
+  "rubric.reason.class_pool_daily": "hôm nay đã hết lượt chấm của lớp",
   "rubric.locked.title": "Mở khoá với Premium",
   "rubric.locked.body": "Gói của bạn đã hết lượt báo cáo band AI đầy đủ. Phát âm và độ trôi chảy vẫn được chấm ở trên.",
   "rubric.locked.cta": "Xem gói Premium",

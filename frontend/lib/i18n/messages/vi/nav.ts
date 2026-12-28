@@ -45,6 +45,8 @@ export const nav = {
   "nav.teacher": "Giảng dạy",
   "nav.sub.teacher": "Lớp học, mã tham gia và tóm tắt tiến độ của từng học viên",
   "nav.join": "Vào lớp",
+  "nav.sub.assignments": "Bài tập từ lớp học: cần làm gì và hạn khi nào",
+  "nav.assignments": "Bài tập",
   "nav.sub.join": "Xem lớp và những gì giáo viên sẽ thấy, rồi vào lớp",
   "nav.toLight": "Chuyển sang giao diện sáng",
   "nav.toDark": "Chuyển sang giao diện tối",

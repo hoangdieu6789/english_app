@@ -226,18 +226,22 @@ export const LLM_CRITERIA = ["fluency_coherence", "lexical_resource", "grammatic
  * not be checked just now ("retry": usage_unavailable — answer again in a moment); or the AI
  * itself failed ("unavailable": grader_unavailable, a bad or missing band, a busy model).
  */
-export type UnscoredReason = "short" | "offTopic" | "memorised" | "locked" | "retry" | "unavailable";
+export type UnscoredReason = "short" | "offTopic" | "memorised" | "locked" | "classPool" | "classDaily" | "retry" | "unavailable";
 
 // With mixed reasons: a plan lock first (the AI never looked at the answer, and only upgrading
 // or waiting for tomorrow changes that; it always wins over "unavailable"); then what the
 // learner can act on: say more, answer the question, use their own words; then "try again";
 // an AI failure says nothing about the answer, so it comes last.
-const REASON_ORDER: UnscoredReason[] = ["locked", "short", "offTopic", "memorised", "retry", "unavailable"];
+// Class homework (CLS-002): the class pool used up (classPool) or the learner's daily class
+// limit (classDaily) lock like a plan, but the class is the cause (no Premium upsell).
+const REASON_ORDER: UnscoredReason[] = ["locked", "classPool", "classDaily", "short", "offTopic", "memorised", "retry", "unavailable"];
 const REASON_OF: Record<string, UnscoredReason> = {
   insufficient_speech: "short",
   off_topic: "offTopic",
   memorised_response: "memorised",
   plan_limit: "locked",
+  class_pool_empty: "classPool",
+  class_pool_daily: "classDaily",
   usage_unavailable: "retry",
 };
 
@@ -276,7 +280,7 @@ export function graderLineKey(rubric: RubricResult | null | undefined): string {
  * locked by a limit (plan_limit, or the daily AI limit), like the practice result; else the
  * failed icon. */
 export function noBandIcon(reason: NoScoreReason | null): "lock" | "loadFailed" {
-  return reason === "locked" || reason === "quota" ? "lock" : "loadFailed";
+  return reason === "locked" || reason === "classPool" || reason === "classDaily" || reason === "quota" ? "lock" : "loadFailed";
 }
 
 /** The not_assessed reason of one AI-scored criterion (null when it has a band or no reason). */

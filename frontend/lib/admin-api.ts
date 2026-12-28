@@ -117,6 +117,15 @@ export const AUDIT_ACTIONS = [
   "class.member.join",
   "class.member.leave",
   "class.member.remove",
+  "class.member.reconsent",
+  // CLS-002 class assignments and seats.
+  "assignment.create",
+  "assignment.update",
+  "assignment.close",
+  "assignment.reopen",
+  "assignment.delete",
+  "seats.grant",
+  "seats.cancel",
 ] as const;
 
 export const ADMIN_PAGE_SIZE = 25;

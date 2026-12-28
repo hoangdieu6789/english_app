@@ -631,12 +631,19 @@ func TestClassConsentCoversEveryMemberField(t *testing.T) {
 		"avgScore30d": "scores", "avgFluency30d": "scores",
 		"bandEstimate30d": "bandEstimate", "bandedAnswers30d": "bandEstimate",
 		"lastActiveAt": "lastActive",
+		// CLS-002 consent v3: class homework (GET .../assignments/:aid members and results).
+		"status": "homeworkDone", "done": "homeworkDone", "tries": "homeworkDone", "lastAt": "homeworkDone",
+		"late": "homeworkDone", "position": "",
+		"results": "homeworkBands", "band": "homeworkBands", "criteria": "homeworkBands",
+		"fc": "homeworkBands", "lr": "homeworkBands", "gra": "homeworkBands", "p": "homeworkBands", "locked": "homeworkBands",
+		"score": "homeworkWords",
 	}
 	shared := map[string]bool{}
 	for _, f := range classSharedFields {
 		shared[f] = true
 	}
-	env := newAdminEnv(t)
+	he := newHomeworkEnv(t, 0)
+	env := he.adminEnv
 	_, owner := env.user("owner", "owner")
 	teacherID, teacher := env.user("teacher", "learner")
 	learnerID, learner := env.user("learner", "learner")
@@ -646,6 +653,13 @@ func TestClassConsentCoversEveryMemberField(t *testing.T) {
 	var joinedAt time.Time
 	_ = env.pool.QueryRow(context.Background(), `SELECT joined_at FROM class_members WHERE user_id = $1`, learnerID).Scan(&joinedAt)
 	env.classAttempt(learnerID, joinedAt.Add(time.Second), 80, 6.5)
+	// Homework with an IELTS answer and a word answer of the member.
+	p1 := env.questionSet("part1", 1)
+	a := env.newAssignment(teacher, c.ID, `{"kind":"ielts_part1","questionSetId":"`+p1.String()+`"}`)
+	env.expect(env.answer(learner, a.Assignment.ID, 0, "part1"), 201, "homework answer")
+	w := env.newAssignment(teacher, c.ID, `{"kind":"word_list","words":["study","environment","protect","pollution","energy"]}`)
+	env.expect(env.answer(learner, w.Assignment.ID, 0, "word"), 200, "homework word")
+	he.waitGraded()
 
 	routes := 0
 	seen := map[string]bool{} // every member key seen
@@ -653,51 +667,63 @@ func TestClassConsentCoversEveryMemberField(t *testing.T) {
 		if rt.Method != http.MethodGet || !strings.HasPrefix(rt.Path, "/api/teacher") {
 			continue
 		}
-		path := strings.NewReplacer(":id", c.ID, ":userId", learnerID.String()).Replace(rt.Path)
-		r := env.do(http.MethodGet, path, teacher, "")
-		env.expect(r, http.StatusOK, rt.Path)
-		routes++
-		var v any
-		if err := json.Unmarshal([]byte(r.body), &v); err != nil {
-			t.Fatalf("%s: %v", rt.Path, err)
+		paths := []string{strings.NewReplacer(":id", c.ID, ":userId", learnerID.String(), ":aid", a.Assignment.ID).Replace(rt.Path)}
+		if strings.Contains(rt.Path, ":aid") {
+			paths = append(paths, strings.NewReplacer(":id", c.ID, ":aid", w.Assignment.ID).Replace(rt.Path))
 		}
-		var walk func(where string, x any)
-		walk = func(where string, x any) {
-			switch x := x.(type) {
-			case map[string]any:
-				_, hasID := x["userId"]
-				_, hasEmail := x["email"]
-				for k, val := range x {
-					if hasID || hasEmail {
-						seen[k] = true
-						cons, ok := consentOf[k]
-						switch {
-						case !ok:
-							t.Errorf("%s: member key %s.%s is not mapped to a consent entry", rt.Path, where, k)
-						case cons != "" && !shared[cons]:
-							t.Errorf("%s: %s needs %q in classSharedFields", rt.Path, k, cons)
+		if rt.Path == "/api/teacher/question-sets" {
+			paths = []string{rt.Path + "?part=part1&classId=" + c.ID}
+		}
+		for _, path := range paths {
+			r := env.do(http.MethodGet, path, teacher, "")
+			env.expect(r, http.StatusOK, rt.Path)
+			routes++
+			var v any
+			if err := json.Unmarshal([]byte(r.body), &v); err != nil {
+				t.Fatalf("%s: %v", rt.Path, err)
+			}
+			// Every key of an object that describes a person (has "userId" or "email"), and of
+			// every object nested in it, must map to a consent entry.
+			var walk func(where string, x any, member bool)
+			walk = func(where string, x any, member bool) {
+				switch x := x.(type) {
+				case map[string]any:
+					_, hasID := x["userId"]
+					_, hasEmail := x["email"]
+					member = member || hasID || hasEmail
+					for k, val := range x {
+						if member {
+							seen[k] = true
+							cons, ok := consentOf[k]
+							switch {
+							case !ok:
+								t.Errorf("%s: member key %s.%s is not mapped to a consent entry", rt.Path, where, k)
+							case cons != "" && !shared[cons]:
+								t.Errorf("%s: %s needs %q in classSharedFields", rt.Path, k, cons)
+							}
 						}
+						walk(where+"."+k, val, member)
 					}
-					walk(where+"."+k, val)
-				}
-			case []any:
-				for _, e := range x {
-					walk(where+"[]", e)
+				case []any:
+					for _, e := range x {
+						walk(where+"[]", e, member)
+					}
 				}
 			}
+			walk("", v, false)
 		}
-		walk("", v)
 	}
-	if routes < 4 {
-		t.Fatalf("only %d GET /api/teacher routes walked", routes)
+	if routes < 7 {
+		t.Fatalf("only %d GET /api/teacher answers walked", routes)
 	}
 	// The member data really was in the answers (the walk is not vacuous).
-	for _, k := range []string{"email", "joinedAt", "streak", "attempts7d", "avgScore30d", "bandEstimate30d", "lastActiveAt"} {
+	for _, k := range []string{"email", "joinedAt", "streak", "attempts7d", "avgScore30d", "bandEstimate30d", "lastActiveAt",
+		"status", "results", "band", "criteria", "fc", "p", "score", "tries", "lastAt"} {
 		if !seen[k] {
 			t.Errorf("member key %q never seen in the teacher answers", k)
 		}
 	}
-	if service.ClassConsentVersion != "2026-12-class-v2" {
+	if service.ClassConsentVersion != "2026-12-class-v3" {
 		t.Errorf("consent version %q", service.ClassConsentVersion)
 	}
 }
@@ -713,7 +739,7 @@ func TestDBClassConsentVersionOnJoin(t *testing.T) {
 	env.expect(env.do(http.MethodPut, "/api/admin/users/"+teacherID.String()+"/role", owner, `{"role":"teacher"}`), 200, "make teacher")
 	c := env.newClass(teacher, "Versions")
 	for name, body := range map[string]string{
-		"old version": `{"code":"` + *c.JoinCode + `","consent":true,"consentVersion":"2026-12-class-v1"}`,
+		"old version": `{"code":"` + *c.JoinCode + `","consent":true,"consentVersion":"2026-12-class-v2"}`,
 		"no version":  `{"code":"` + *c.JoinCode + `","consent":true}`,
 	} {
 		r := env.doIP(http.MethodPost, "/api/classes/join", learner, body, randomIP())
@@ -728,7 +754,7 @@ func TestDBClassConsentVersionOnJoin(t *testing.T) {
 		t.Fatalf("stored version %q", version)
 	}
 	// A member who agreed to an older text joins again with the current one: stored, audited.
-	if _, err := env.pool.Exec(context.Background(), `UPDATE class_members SET consent_version = '2026-12-class-v1' WHERE user_id = $1`, learnerID); err != nil {
+	if _, err := env.pool.Exec(context.Background(), `UPDATE class_members SET consent_version = '2026-12-class-v2' WHERE user_id = $1`, learnerID); err != nil {
 		t.Fatal(err)
 	}
 	env.expect(env.join(learner, *c.JoinCode), 200, "join again")

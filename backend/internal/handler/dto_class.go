@@ -14,8 +14,10 @@ import (
 // classSharedFields is what a teacher sees about a member (shown before joining, with the
 // consent text; the frontend translates the keys).
 // The member list (/members) and the progress table (/progress) also return the learner's
-// e-mail and join date, so both are listed here (consent v2).
-var classSharedFields = []string{"email", "joined", "streak", "attempts", "scores", "bandEstimate", "lastActive"}
+// e-mail and join date, so both are listed here (consent v2). v3 (CLS-002) adds class
+// homework: done or not / when / tries (homeworkDone), the AI band and the 4 criteria bands
+// of each answer (homeworkBands), the score of each homework word (homeworkWords).
+var classSharedFields = []string{"email", "joined", "streak", "attempts", "scores", "bandEstimate", "lastActive", "homeworkDone", "homeworkBands", "homeworkWords"}
 
 // teacherClassJSON is one own class (with its join code, for the teacher only).
 type teacherClassJSON struct {

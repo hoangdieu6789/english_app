@@ -133,6 +133,9 @@ export type QuotaBody = {
   upgrade: boolean;
   /** The daily AI limit of every account refused it (not the plan): no plan has more. */
   cap?: boolean;
+  /** Class homework (CLS-002): class_pool_empty / class_pool_daily when the learner holds a
+   * class seat and the class pool was the cause (no upgrade offer). */
+  reason?: string;
 };
 
 /** The note under the paywall message: the daily AI limit of every account (whatever the plan),
@@ -151,6 +154,8 @@ export function isQuotaBody(x: unknown): x is QuotaBody {
 /** The paywall dialog opens for every plan limit except new TTS clips: the app then uses the
  * browser voice by itself, so a dialog would interrupt listening for nothing. */
 export function opensPaywall(b: QuotaBody): boolean {
+  // A homework answer the class pool could not pay: the page says so; no Premium upsell.
+  if (b.reason === "class_pool_empty" || b.reason === "class_pool_daily") return false;
   return b.metric !== "tts_clips";
 }
 

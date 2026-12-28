@@ -45,6 +45,8 @@ export const nav: Record<keyof typeof source, string> = {
   "nav.teacher": "Teaching",
   "nav.sub.teacher": "Your classes, join codes and each learner's progress summary",
   "nav.join": "Join a class",
+  "nav.sub.assignments": "Homework from your classes: what to do and by when",
+  "nav.assignments": "Homework",
   "nav.sub.join": "Check the class and what your teacher will see, then join",
   "nav.toLight": "Switch to the light theme",
   "nav.toDark": "Switch to the dark theme",

@@ -69,7 +69,7 @@ func TestAdminRoutesRealGuard(t *testing.T) {
 			(r.Method == http.MethodPut && r.Path == "/api/admin/plans") ||
 			strings.HasSuffix(r.Path, "/mark-paid") || strings.HasPrefix(r.Path, "/api/admin/orders/:id/cancel") ||
 			strings.HasSuffix(r.Path, "/revoke") || r.Path == "/api/admin/orders/:id/check" ||
-			r.Path == "/api/admin/alerts/:id/resolve"
+			r.Path == "/api/admin/alerts/:id/resolve" || r.Path == "/api/admin/seats/:id/cancel" // CLS-002 A2
 		for caller, id := range ids {
 			want := "forbidden"
 			switch caller {
@@ -111,8 +111,8 @@ func TestAdminRoutesRealGuard(t *testing.T) {
 			t.Errorf("%s %s without a token: %d", r.Method, r.Path, rec.Code)
 		}
 	}
-	if n != 27 { // 11 (P1) + 11 (P2 billing) + 4 (P3 order detail, check now, alerts, resolve) + 1 (P4 classes)
-		t.Fatalf("%d admin routes, want 27", n)
+	if n != 30 { // 11 (P1) + 11 (P2 billing) + 4 (P3 order detail, check now, alerts, resolve) + 1 (P4 classes) + 3 (CLS-002 seats)
+		t.Fatalf("%d admin routes, want 30", n)
 	}
 }
 
