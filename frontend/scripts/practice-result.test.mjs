@@ -4,7 +4,7 @@
 // missed (omission) and extra (insertion) words included with 0 scores.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { distinctSounds, goodButSlow, nextStep, nothingHeard, resultBand, saidSounds, soundsWeakestFirst, wordStatus, WEAK_SOUND } from "../lib/practice-result.ts";
+import { BAD_SOUND, distinctSounds, errorKind, escapeAction, goodButSlow, isFunctionWord, nextStep, notSaid, nothingHeard, resultBand, saidSounds, soundsWeakestFirst, wordStatus, WEAK_SOUND } from "../lib/practice-result.ts";
 
 const p = (phoneme, score) => ({ phoneme, score });
 const w = (word, accuracyScore, errorType = "none", phonemes) => ({
@@ -177,4 +177,48 @@ test("next step: everything clear but slow -> fluency; all good -> next sentence
 
 test("next step: none when nothing was heard", () => {
   assert.equal(nextStep(attempt(fine(), { recognizedText: null })), null);
+});
+
+test("next step (review): low score + a missed function word + a sound below 50 -> the sound first, the missed word too", () => {
+  const words = [w("think", 40, "mispronunciation", [p("th", 30), p("ih", 85)]), w("to", 0, "omission", [p("t", 0), p("uw", 0)]), w("go", 70, "none", [p("g", 80), p("ow", 75)])];
+  assert.deepEqual(nextStep(attempt(words, { overallScore: 55 })), { kind: "sound", phoneme: "th", word: "think", missed: "to" });
+  // Any case or punctuation of the function word.
+  const the = [w("The,", 0, "omission", [p("dh", 0)]), w("think", 40, "mispronunciation", [p("th", 30)])];
+  assert.equal(nextStep(attempt(the, { overallScore: 50 })).kind, "sound");
+  // Not low: the missed word first, as before.
+  assert.deepEqual(nextStep(attempt(words, { overallScore: 75 })), { kind: "missed", word: "to" });
+  // A content word missed: it comes first even with a low score.
+  const brown = [w("think", 40, "mispronunciation", [p("th", 30)]), w("brown", 0, "omission", [p("b", 0)])];
+  assert.deepEqual(nextStep(attempt(brown, { overallScore: 50 })), { kind: "missed", word: "brown" });
+  // A function word AND a content word missed: still the missed word.
+  const both = [...words, w("home", 0, "omission", [p("hh", 0)])];
+  assert.deepEqual(nextStep(attempt(both, { overallScore: 50 })), { kind: "missed", word: "to" });
+  // The weakest sound is weak but not below BAD_SOUND: the missed word first.
+  const meh = [w("think", 60, "none", [p("th", BAD_SOUND)]), w("a", 0, "omission", [p("ah", 0)])];
+  assert.deepEqual(nextStep(attempt(meh, { overallScore: 55 })), { kind: "missed", word: "a" });
+  // The missed word's own 0 sounds are never the weak sound.
+  const onlyMissed = [w("go", 90, "none", [p("g", 90)]), w("the", 0, "omission", [p("dh", 0)])];
+  assert.deepEqual(nextStep(attempt(onlyMissed, { overallScore: 45 })), { kind: "missed", word: "the" });
+  for (const fw of ["a", "an", "the", "to", "of", "in", "on", "at", "and", "is", "are"]) assert.ok(isFunctionWord(fw), fw);
+  assert.ok(!isFunctionWord("think") && !isFunctionWord("as"));
+});
+
+test("errorType (review): read in lower case once (errorKind), so Azure's 'Omission' still counts as missed", () => {
+  assert.equal(errorKind({ errorType: "Omission" }), "omission");
+  assert.equal(errorKind({ errorType: "INSERTION" }), "insertion");
+  assert.equal(errorKind({ errorType: "Monotone" }), "none", "unknown types are none");
+  assert.equal(errorKind({ errorType: undefined }), "none");
+  assert.equal(wordStatus({ accuracyScore: 95, errorType: "Omission" }), "needsWork");
+  assert.ok(notSaid({ errorType: "Insertion" }));
+  assert.ok(nothingHeard("x", [w("hi", 0, "Omission")]));
+  assert.deepEqual(nextStep(attempt([...fine(), w("now", 0, "Omission", [p("n", 0)])])), { kind: "missed", word: "now" });
+});
+
+test("Escape on an open word detail (review): focus moves to the word only from the detail or <body>; a <dialog> keeps its Escape", () => {
+  // The closest('dialog') guard: the sound guide dialog sits inside the detail (no portal); its
+  // Escape must close only the dialog, or its opener unmounts and focus drops to <body>.
+  assert.equal(escapeAction({ inDialog: true, inDetail: true, onBody: false }), "ignore");
+  assert.equal(escapeAction({ inDialog: false, inDetail: true, onBody: false }), "closeAndFocus", "the How to say it button");
+  assert.equal(escapeAction({ inDialog: false, inDetail: false, onBody: true }), "closeAndFocus", "focus on body");
+  assert.equal(escapeAction({ inDialog: false, inDetail: false, onBody: false }), "close", "on another word button: focus stays there");
 });

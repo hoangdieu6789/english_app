@@ -13,11 +13,24 @@ export const SOUNDS_SHOWN = 4;
 
 export type ResultBand = "great" | "good" | "keep" | "unclear";
 
+export type ErrorKind = WordScore["errorType"];
+const ERROR_KINDS: readonly string[] = ["none", "mispronunciation", "omission", "insertion"];
+
+/**
+ * A word's error type in lower case (the backend sends lower case, but Azure's own spelling is
+ * "Omission": an old or proxied attempt must not lose its missed words). Every helper here and the
+ * result screen read the type through this, never w.errorType directly. Unknown types are "none".
+ */
+export function errorKind(w: Pick<WordScore, "errorType">): ErrorKind {
+  const k = String(w.errorType ?? "none").toLowerCase();
+  return (ERROR_KINDS.includes(k) ? k : "none") as ErrorKind;
+}
+
 /** Nothing usable was heard: no transcript, or every expected word was missed (or scored 0). */
 export function nothingHeard(recognizedText: string | null, words: WordScore[]): boolean {
   if (!recognizedText || !recognizedText.trim()) return true;
-  const expected = words.filter((w) => w.errorType !== "insertion");
-  return expected.length > 0 && expected.every((w) => w.errorType === "omission" || w.accuracyScore <= 0);
+  const expected = words.filter((w) => errorKind(w) !== "insertion");
+  return expected.length > 0 && expected.every((w) => errorKind(w) === "omission" || w.accuracyScore <= 0);
 }
 
 /** The message band: never a shaming one; "unclear" asks to try again, not for a better voice. */
@@ -37,7 +50,7 @@ export type WordStatus = "good" | "fair" | "needsWork";
 
 /** A word's band. A missed word always needs work, whatever its score. */
 export function wordStatus(w: Pick<WordScore, "accuracyScore" | "errorType">): WordStatus {
-  if (w.errorType === "omission") return "needsWork";
+  if (errorKind(w) === "omission") return "needsWork";
   if (w.accuracyScore >= GOOD_SCORE) return "good";
   if (w.accuracyScore >= FAIR_SCORE) return "fair";
   return "needsWork";
@@ -53,7 +66,8 @@ export function soundsWeakestFirst<T extends PhonemeScore>(phonemes: T[]): T[] {
 
 /** A word that was skipped (omission) or not in the sentence (insertion): its sounds are not real scores. */
 export function notSaid(w: Pick<WordScore, "errorType">): boolean {
-  return w.errorType === "omission" || w.errorType === "insertion";
+  const k = errorKind(w);
+  return k === "omission" || k === "insertion";
 }
 
 /** One sound of the sentence, with the word it came from (null when the word is not known). */
@@ -91,15 +105,29 @@ export function distinctSounds(wordScores: WordScore[], phonemeScores: PhonemeSc
 }
 
 export type NextStep =
-  | { kind: "sound"; phoneme: string; word: string | null }
+  /** missed: a short function word that was also skipped (said after the sound, see nextStep). */
+  | { kind: "sound"; phoneme: string; word: string | null; missed?: string }
   | { kind: "word"; word: string }
   | { kind: "missed"; word: string }
   | { kind: "fluency" }
   | { kind: "nextSentence" };
 
+/** Short words that are easy to swallow in fast speech: missing one matters less than a bad sound. */
+export const FUNCTION_WORDS: readonly string[] = ["a", "an", "the", "to", "of", "in", "on", "at", "and", "is", "are"];
+/** A sound below this is a real problem (well inside the red band). */
+export const BAD_SOUND = 50;
+
+/** Is the word a short function word (FUNCTION_WORDS), whatever its case and punctuation? */
+export function isFunctionWord(word: string): boolean {
+  return FUNCTION_WORDS.includes(word.toLowerCase().replace(/[^a-z]/g, ""));
+}
+
 /**
  * The one most useful next step, in this order:
- * 1. a missed word (the first one): saying every word comes before fixing one sound;
+ * 1. a missed word (the first one): saying every word comes before fixing one sound. Except when
+ *    the score is low (below FAIR_SCORE), every missed word is a short function word ("the",
+ *    "to"...) and a sound that was said scored below BAD_SOUND: then the weak sound comes first and
+ *    the missed word rides along (missed), so the learner works on what hurts the score most;
  * 2. the weakest sound that was really said (below WEAK_SOUND), with the word where it was weakest;
  * 3. the weakest word said wrongly (below FAIR_SCORE);
  * 4. fluency below FAIR_SCORE: say it in one go;
@@ -115,10 +143,14 @@ export function nextStep(a: {
 }): NextStep | null {
   if (nothingHeard(a.recognizedText, a.wordScores)) return null;
 
-  const missed = a.wordScores.find((w) => w.errorType === "omission");
-  if (missed) return { kind: "missed", word: missed.word };
-
   const weakest = distinctSounds(a.wordScores, a.phonemeScores)[0];
+  const missedAll = a.wordScores.filter((w) => errorKind(w) === "omission");
+  if (missedAll.length > 0) {
+    const small = a.overallScore < FAIR_SCORE && missedAll.every((w) => isFunctionWord(w.word));
+    if (small && weakest && weakest.score < BAD_SOUND) return { kind: "sound", phoneme: weakest.phoneme, word: weakest.word, missed: missedAll[0].word };
+    return { kind: "missed", word: missedAll[0].word };
+  }
+
   if (weakest && weakest.score < WEAK_SOUND) return { kind: "sound", phoneme: weakest.phoneme, word: weakest.word };
 
   const said = a.wordScores.filter((w) => !notSaid(w) && w.accuracyScore < FAIR_SCORE);
@@ -128,4 +160,18 @@ export function nextStep(a: {
   }
   if (a.fluencyScore < FAIR_SCORE) return { kind: "fluency" };
   return { kind: "nextSentence" };
+}
+
+/**
+ * What Escape does while a word's detail is open (components/practice-result.tsx WordsCard):
+ * - inDialog: nothing. The sound guide <dialog> is rendered inside the detail (no portal) and its
+ *   own Escape closes only it; closing the detail too would unmount the dialog's opener, and focus
+ *   would drop to <body>.
+ * - focus inside the detail (its "How to say it" button) or on <body> (the learner clicked plain
+ *   text): close it and put focus on the selected word, so focus is never lost;
+ * - anywhere else (the learner is on another word button): close it and leave focus there.
+ */
+export function escapeAction(at: { inDialog: boolean; inDetail: boolean; onBody: boolean }): "ignore" | "close" | "closeAndFocus" {
+  if (at.inDialog) return "ignore";
+  return at.inDetail || at.onBody ? "closeAndFocus" : "close";
 }

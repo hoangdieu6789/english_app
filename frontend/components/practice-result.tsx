@@ -12,6 +12,8 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { phonemeToIpa } from "@/lib/phonemes";
 import {
   distinctSounds,
+  errorKind,
+  escapeAction,
   goodButSlow,
   nextStep,
   notSaid,
@@ -78,10 +80,12 @@ function useCountUp(target: number, ms = 700): number {
 
 function nextStepText(t: ReturnType<typeof useI18n>["t"], step: NextStep): string {
   switch (step.kind) {
-    case "sound":
-      return step.word
+    case "sound": {
+      const sound = step.word
         ? t("practice.result.next.sound", { sound: phonemeToIpa(step.phoneme), word: step.word })
         : t("practice.result.next.soundOnly", { sound: phonemeToIpa(step.phoneme) });
+      return step.missed ? `${sound} ${t("practice.result.next.alsoMissed", { word: step.missed })}` : sound;
+    }
     case "word":
       return t("practice.result.next.word", { word: step.word });
     case "missed":
@@ -151,12 +155,13 @@ function WordDetail({ w }: { w: WordScore }) {
   // A missed or extra word's sounds are not real scores (all 0): no sounds, no "How to say it".
   const sounds = notSaid(w) ? [] : (w.phonemes ?? []);
   const weakest = soundsWeakestFirst(sounds).find((p) => p.score < WEAK_SOUND);
+  const kind = errorKind(w);
   const error =
-    w.errorType === "mispronunciation"
+    kind === "mispronunciation"
       ? t("practice.result.word.mispronunciation")
-      : w.errorType === "omission"
+      : kind === "omission"
         ? t("practice.result.word.omission")
-        : w.errorType === "insertion"
+        : kind === "insertion"
           ? t("practice.result.word.insertion")
           : null;
   return (
@@ -205,17 +210,43 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
   const detailId = useId();
   const words = result.wordScores;
   const pick = selected != null ? words[selected] : null;
-  // Escape closes the open word detail (the word buttons are aria-pressed toggles).
-  // An Escape from inside the sound guide <dialog> (rendered in the detail, no portal) only
-  // closes the dialog: closing the detail too would unmount the dialog's opener, and focus
-  // would drop to <body>.
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || selected == null || e.defaultPrevented) return;
-    if (e.target instanceof Element && e.target.closest("dialog")) return;
-    e.stopPropagation();
-    wordRefs.current[selected]?.focus();
+  const detailRef = useRef<HTMLDivElement>(null);
+  // Escape closes the open word detail (the word buttons are aria-pressed toggles). Where focus
+  // goes, and why an Escape inside the sound guide <dialog> is left alone: lib/practice-result.ts
+  // escapeAction (tested in scripts/practice-result.test.mjs).
+  const onEscape = (target: EventTarget | null): boolean => {
+    if (selected == null) return false;
+    const el = target instanceof Element ? target : null;
+    const action = escapeAction({
+      inDialog: !!el?.closest("dialog"),
+      inDetail: !!el && !!detailRef.current?.contains(el),
+      onBody: !el || el === document.body || el === document.documentElement,
+    });
+    if (action === "ignore") return false;
+    if (action === "closeAndFocus") wordRefs.current[selected]?.focus();
     setSelected(null);
+    return true;
   };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (onEscape(e.target)) e.stopPropagation();
+  };
+  // Focus on <body> (a click on plain text in the detail): the key never reaches the card.
+  const escapeRef = useRef(onEscape);
+  useEffect(() => {
+    escapeRef.current = onEscape;
+  });
+  useEffect(() => {
+    if (selected == null) return;
+    const onDocKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && a !== document.documentElement) return;
+      escapeRef.current(a);
+    };
+    document.addEventListener("keydown", onDocKey);
+    return () => document.removeEventListener("keydown", onDocKey);
+  }, [selected]);
   return (
     <section className="ds-card ds-section" aria-labelledby={titleId} style={{ minWidth: 0 }}>
       <h3 id={titleId} className="ds-section-title">
@@ -245,7 +276,7 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
                   aria-controls={detailId}
                   aria-label={
                     notSaid(w)
-                      ? `${w.word}: ${t(w.errorType === "omission" ? "practice.result.word.omission" : "practice.result.word.insertion")}`
+                      ? `${w.word}: ${t(errorKind(w) === "omission" ? "practice.result.word.omission" : "practice.result.word.insertion")}`
                       : t("practice.result.word.aria", { word: w.word, score, status: t(STATUS_LABEL[status]) })
                   }
                   onClick={() => setSelected(on ? null : i)}
@@ -255,13 +286,15 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
                     font: "600 var(--text-xl)/1.4 var(--font-display)",
                     minHeight: 44,
                     minWidth: 44,
-                    padding: "2px 8px",
-                    border: "none",
+                    // Pressed: a 2 px frame as a border (not an inset box-shadow): forced-colors /
+                    // Windows high-contrast mode drops shadows but paints borders, so the pressed
+                    // word stays marked there. The padding shrinks by the border: same box size.
+                    padding: on ? "0 6px" : "2px 8px",
+                    border: on ? "2px solid currentColor" : "none",
                     borderRadius: "var(--ds-radius-md)",
                     cursor: "pointer",
                     color: scoreColor(w.accuracyScore),
                     background: scoreColorSoft(w.accuracyScore),
-                    boxShadow: on ? "inset 0 0 0 2px currentColor" : "none",
                     maxWidth: "100%",
                     overflowWrap: "anywhere",
                   }}
@@ -271,7 +304,7 @@ function WordsCard({ result }: { result: PronunciationAttempt }) {
               );
             })}
           </div>
-          <div id={detailId} aria-live="polite">
+          <div id={detailId} ref={detailRef} aria-live="polite">
             {pick && <WordDetail w={pick} />}
           </div>
           <div
