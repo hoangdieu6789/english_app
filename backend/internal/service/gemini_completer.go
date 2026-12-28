@@ -71,7 +71,8 @@ func (e *geminiStatusError) retryable() bool {
 	return e.code == http.StatusNotFound || e.code == http.StatusTooManyRequests || e.code >= 500
 }
 
-func (g *GeminiCompleter) Complete(ctx context.Context, system, user string) (string, error) {
+func (g *GeminiCompleter) Complete(ctx context.Context, system, user string) (_ string, err error) {
+	defer func() { err = asUpstream(err) }()
 	var errs []error
 	for _, model := range g.models {
 		text, err := g.completeWith(ctx, model, system, user)

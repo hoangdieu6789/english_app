@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -24,7 +25,9 @@ func IsUniqueViolation(err error) bool {
 }
 
 type UserRepository interface {
-	Create(ctx context.Context, email, passwordHash string) (*domain.User, error)
+	// Create stores the account with its consent record (terms_accepted_at = now(),
+	// termsVersion: the version of the terms + privacy text the person accepted).
+	Create(ctx context.Context, email, passwordHash, termsVersion string) (*domain.User, error)
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
 	UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) error
@@ -41,8 +44,10 @@ func NewUserRepository(pool *pgxpool.Pool) UserRepository {
 	return &userRepository{q: sqlcgen.New(pool)}
 }
 
-func (r *userRepository) Create(ctx context.Context, email, passwordHash string) (*domain.User, error) {
-	row, err := r.q.CreateUser(ctx, sqlcgen.CreateUserParams{Email: email, PasswordHash: passwordHash})
+func (r *userRepository) Create(ctx context.Context, email, passwordHash, termsVersion string) (*domain.User, error) {
+	row, err := r.q.CreateUser(ctx, sqlcgen.CreateUserParams{
+		Email: email, PasswordHash: passwordHash, TermsVersion: pgtype.Text{String: termsVersion, Valid: true},
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -147,5 +152,20 @@ func toDomainUser(row sqlcgen.User) *domain.User {
 	if row.SampleVoice.Valid {
 		u.SampleVoice = row.SampleVoice.String
 	}
+	u.Role = row.Role
+	u.DisabledAt = timePtr(row.DisabledAt)
+	u.LastSeenAt = timePtr(row.LastSeenAt)
+	u.SignupSource = row.SignupSource.String
+	u.TermsAcceptedAt = timePtr(row.TermsAcceptedAt)
+	u.TermsVersion = row.TermsVersion.String
 	return u
+}
+
+// timePtr is a nullable timestamptz as a *time.Time (nil when NULL).
+func timePtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
 }

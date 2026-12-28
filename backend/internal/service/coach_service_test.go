@@ -66,7 +66,7 @@ func (c *countingLLM) Complete(_ context.Context, _, user string) (string, error
 func newCoachFixture(t *testing.T, reply string) (*CoachService, *countingLLM, *fakeRepo, uuid.UUID) {
 	t.Helper()
 	users := &memUsers{}
-	u, _ := users.Create(context.Background(), "c@example.com", "x")
+	u, _ := users.Create(context.Background(), "c@example.com", "x", TermsVersion)
 	vocabSvc := NewVocabService(newMemVocab(), users, nil)
 	if err := vocabSvc.SetGoals(context.Background(), u.ID, f32(6.0), f32(7.5)); err != nil {
 		t.Fatal(err)

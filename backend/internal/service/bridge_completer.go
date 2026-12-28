@@ -38,7 +38,8 @@ func NewBridgeCompleter(baseURL, token, provider, model string, timeout time.Dur
 
 var _ LLMCompleter = (*BridgeCompleter)(nil)
 
-func (b *BridgeCompleter) Complete(ctx context.Context, system, user string) (string, error) {
+func (b *BridgeCompleter) Complete(ctx context.Context, system, user string) (_ string, err error) {
+	defer func() { err = asUpstream(err) }()
 	body, err := json.Marshal(map[string]any{
 		"provider":  b.provider,
 		"model":     b.model,
@@ -119,7 +120,8 @@ func (c *ChainCompleter) Names() []string { return append([]string(nil), c.names
 
 var _ LLMCompleter = (*ChainCompleter)(nil)
 
-func (c *ChainCompleter) Complete(ctx context.Context, system, user string) (string, error) {
+func (c *ChainCompleter) Complete(ctx context.Context, system, user string) (_ string, err error) {
+	defer func() { err = asUpstream(err) }()
 	if len(c.items) == 0 {
 		return "", errors.New("no LLM provider configured")
 	}

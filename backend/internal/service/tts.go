@@ -71,7 +71,8 @@ func SSML(text, voice string, slow bool) string {
 	return fmt.Sprintf(`<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="%s"><voice name="%s">%s</voice></speak>`, lang, xmlEscape(voice), body)
 }
 
-func (a *AzureTTS) Synthesize(ctx context.Context, text, voice string, slow bool) ([]byte, error) {
+func (a *AzureTTS) Synthesize(ctx context.Context, text, voice string, slow bool) (_ []byte, err error) {
+	defer func() { err = asUpstream(err) }()
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("tts: empty text")
 	}

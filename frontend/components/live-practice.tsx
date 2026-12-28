@@ -16,10 +16,10 @@ import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
 import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
 import { ExaminerSpeaking, ExaminerThinking, GradingLine, HistoryLink, MicStartingButton, bigBtn } from "@/components/examiner-ui";
-import { AnswerStatusText, ResultActions, ResultSummary, noBandSummary } from "@/components/band-result";
+import { AnswerStatusText, LockedUpgrade, ResultActions, ResultSummary, noBandSummary } from "@/components/band-result";
 import { fetchFollowup, type QuestionSet } from "@/lib/ielts-api";
 import { CRITERIA, criterionBands, summarizeBands } from "@/lib/mock-test";
-import { answerStatus, answerUnscoredReason, nextSteps, sharedNoScoreReason, shownBand } from "@/lib/ielts-result";
+import { answerStatus, answerUnscoredReason, lockedAnswers, nextSteps, noBandIcon, sharedNoScoreReason, shownBand } from "@/lib/ielts-result";
 import type { Answer } from "@/lib/ielts-flow/mock-answers";
 import { submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { speakNatural, speakNaturalDone } from "@/lib/text-to-speech";
@@ -225,7 +225,9 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
     const shown = shownBand(summary);
     const bands = Object.fromEntries(CRITERIA.map((id) => [id, summary.criteria[id].band]));
     const grading = items.filter((it) => isBusyAnswer(it.answer, "grading")).length;
-    const noScore = sharedNoScoreReason(items.map((it): Answer => ({ status: "sent", pieces: [{ seconds: 0, ...it.answer }] })));
+    const asAnswers = items.map((it): Answer => ({ status: "sent", pieces: [{ seconds: 0, ...it.answer }] }));
+    const noScore = sharedNoScoreReason(asAnswers);
+    const locked = lockedAnswers(asAnswers) > 0;
     const actions = (
       <ResultActions label={t("practice.result.actions")}>
         <button onClick={onNextSet} className="ds-btn">
@@ -247,16 +249,19 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
           noBand={
             grading > 0
               ? { title: t("mock.report.waiting"), text: t("mock.report.grading", { n: grading }), icon: "loading", spin: true }
-              : { ...noBandSummary(t, { ...noScore, withBands: summary.answers, pronOnly: CRITERIA.every((id) => id === "pronunciation" || summary.criteria[id].band == null) }), icon: "loadFailed" }
+              : { ...noBandSummary(t, { ...noScore, withBands: summary.answers, pronOnly: CRITERIA.every((id) => id === "pronunciation" || summary.criteria[id].band == null) }), icon: noBandIcon(noScore.reason) }
           }
           basis={summary.answers > 0 ? <p className="ds-hint">{t("ielts.result.basis", { n: summary.answers, total: items.length })} {t("mock.report.disclaimer")}</p> : undefined}
           status={
-            grading > 0 && shown.band != null ? (
-              <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
-                <Icon name="loading" spin />
-                {t("mock.report.grading", { n: grading })}
-              </p>
-            ) : undefined
+            <>
+              {grading > 0 && shown.band != null && (
+                <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
+                  <Icon name="loading" spin />
+                  {t("mock.report.grading", { n: grading })}
+                </p>
+              )}
+              {locked && <LockedUpgrade />}
+            </>
           }
           steps={shown.band != null ? nextSteps(gradedItems, bands) : []}
           allGood

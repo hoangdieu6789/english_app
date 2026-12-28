@@ -30,7 +30,7 @@ type authUsers struct {
 	users map[string]*domain.User
 }
 
-func (m *authUsers) Create(_ context.Context, email, hash string) (*domain.User, error) {
+func (m *authUsers) Create(_ context.Context, email, hash, _ string) (*domain.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u := &domain.User{ID: uuid.New(), Email: email, PasswordHash: hash}
@@ -201,7 +201,7 @@ func TestAuthCookies(t *testing.T) {
 			check := func(label string, c *http.Cookie, w wantCookie) { checkCookie(t, label, c, w, tc.secure, tc.domain) }
 
 			// Register signs in, remembered.
-			rec := s.do(http.MethodPost, "/api/auth/register", `{"email":"Me@Example.com","password":"password1"}`)
+			rec := s.do(http.MethodPost, "/api/auth/register", `{"email":"Me@Example.com","password":"password1","acceptTerms":true}`)
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
 			}
@@ -271,7 +271,7 @@ func messageOf(rec *httptest.ResponseRecorder) string {
 
 func TestAuthErrorsSetNoCookies(t *testing.T) {
 	s := newAuthServer(t, config.Config{})
-	s.do(http.MethodPost, "/api/auth/register", `{"email":"a@b.co","password":"password1"}`)
+	s.do(http.MethodPost, "/api/auth/register", `{"email":"a@b.co","password":"password1","acceptTerms":true}`)
 	for _, tc := range []struct {
 		method, path, body string
 		cookie             *http.Cookie
@@ -280,7 +280,7 @@ func TestAuthErrorsSetNoCookies(t *testing.T) {
 	}{
 		{http.MethodPost, "/api/auth/login", `{"email":"a@b.co","password":"wrong-password"}`, nil, 401, "invalid email or password"},
 		{http.MethodPost, "/api/auth/login", `{"email":"nobody@b.co","password":"password1"}`, nil, 401, "invalid email or password"},
-		{http.MethodPost, "/api/auth/register", `{"email":"a@b.co","password":"password1"}`, nil, 409, "email already registered"},
+		{http.MethodPost, "/api/auth/register", `{"email":"a@b.co","password":"password1","acceptTerms":true}`, nil, 409, "email already registered"},
 		{http.MethodPost, "/api/auth/refresh", "", nil, 401, "missing refresh token"},
 		{http.MethodPost, "/api/auth/refresh", "", &http.Cookie{Name: refreshCookieName, Value: "forged"}, 401, "invalid or expired refresh token"},
 		{http.MethodGet, "/api/auth/me", "", nil, 401, "missing access token"},
@@ -303,7 +303,7 @@ func TestAuthErrorsSetNoCookies(t *testing.T) {
 // renews it with the refresh cookie and the new access cookie is accepted.
 func TestExpiredAccessTokenRefreshPath(t *testing.T) {
 	s := newAuthServer(t, config.Config{})
-	rec := s.do(http.MethodPost, "/api/auth/register", `{"email":"a@b.co","password":"password1"}`)
+	rec := s.do(http.MethodPost, "/api/auth/register", `{"email":"a@b.co","password":"password1","acceptTerms":true}`)
 	c := cookiesOf(t, rec)
 	var sub string
 	if rec := s.do(http.MethodGet, "/api/auth/me", "", c[accessCookieName]); rec.Code != http.StatusOK {

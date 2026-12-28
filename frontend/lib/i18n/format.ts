@@ -6,7 +6,8 @@
 //   - "=0 {...}" style exact matches win over the plural category;
 //   - "#" inside a form is the number; other {name} placeholders work inside a form too;
 //   - "other" is required and is the fallback for any missing category.
-// Languages without plural forms (Vietnamese) just write "{n} thẻ" and never need a block.
+// Vietnamese does not inflect: vi messages write "{n} thẻ" and never use a block (a test checks it;
+// CLDR 49 / ICU 79 even reports a "one" category for vi, so a vi block would depend on the engine).
 //
 // A message must never show the raw block. So: missing param -> the "other" form (without the
 // number; a warning in development); a broken block (unknown selector, unclosed, no "other")

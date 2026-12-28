@@ -120,7 +120,8 @@ type errRetryable struct{ error }
 // OpenRouter only falls back to the next model on an HTTP error. When the answer is a 200
 // with an error body or empty text, Complete retries once with the fallback models only
 // (one extra free request, only after a failure).
-func (c *OpenRouterCompleter) Complete(ctx context.Context, system, user string) (string, error) {
+func (c *OpenRouterCompleter) Complete(ctx context.Context, system, user string) (_ string, err error) {
+	defer func() { err = asUpstream(err) }()
 	out, err := c.complete(ctx, c.models, system, user)
 	var re errRetryable
 	if err != nil && len(c.models) > 1 && errors.As(err, &re) {
