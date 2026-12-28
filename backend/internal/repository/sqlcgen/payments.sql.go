@@ -13,12 +13,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const bumpOrderFailRuns = `-- name: BumpOrderFailRuns :one
+UPDATE payment_orders SET provider_fail_runs = provider_fail_runs + 1 WHERE id = $1
+RETURNING provider_fail_runs
+`
+
+// A reconcile run's status check for this order failed (once per run).
+func (q *Queries) BumpOrderFailRuns(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, bumpOrderFailRuns, id)
+	var provider_fail_runs int32
+	err := row.Scan(&provider_fail_runs)
+	return provider_fail_runs, err
+}
+
 const claimLinkCreation = `-- name: ClaimLinkCreation :one
 UPDATE payment_orders SET link_state = 'creating', link_claimed_at = $1::timestamptz,
   provider_order_code = CASE WHEN link_claimed_at IS NULL THEN provider_order_code ELSE $2::bigint END
 WHERE id = $3 AND status = 'pending' AND provider = 'payos' AND checkout_url IS NULL
   AND (link_claimed_at IS NULL OR link_state = 'failed' OR link_claimed_at < $4::timestamptz)
-RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at
+RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs
 `
 
 type ClaimLinkCreationParams struct {
@@ -67,6 +80,7 @@ func (q *Queries) ClaimLinkCreation(ctx context.Context, arg ClaimLinkCreationPa
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }
@@ -75,7 +89,7 @@ const claimProviderCheck = `-- name: ClaimProviderCheck :one
 UPDATE payment_orders SET provider_checked_at = $2::timestamptz, provider_checks = provider_checks + 1
 WHERE id = $1 AND provider = 'payos' AND status = 'pending'
   AND (provider_checked_at IS NULL OR provider_checked_at <= $3::timestamptz)
-RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at
+RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs
 `
 
 type ClaimProviderCheckParams struct {
@@ -116,6 +130,7 @@ func (q *Queries) ClaimProviderCheck(ctx context.Context, arg ClaimProviderCheck
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }
@@ -159,7 +174,7 @@ const closeProviderOrder = `-- name: CloseProviderOrder :one
 UPDATE payment_orders SET status = $2, closed_at = $3::timestamptz,
   provider_status = $4, provider_error = NULL
 WHERE id = $1 AND status = 'pending'
-RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at
+RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs
 `
 
 type CloseProviderOrderParams struct {
@@ -205,6 +220,7 @@ func (q *Queries) CloseProviderOrder(ctx context.Context, arg CloseProviderOrder
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }
@@ -236,7 +252,7 @@ const createProviderOrder = `-- name: CreateProviderOrder :one
 INSERT INTO payment_orders (code, user_id, price_id, plan_code, months, amount_vnd, expires_at, created_at,
   provider, provider_order_code)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at
+RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs
 `
 
 type CreateProviderOrderParams struct {
@@ -295,6 +311,7 @@ func (q *Queries) CreateProviderOrder(ctx context.Context, arg CreateProviderOrd
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }
@@ -359,7 +376,7 @@ func (q *Queries) FinishWebhookEvent(ctx context.Context, arg FinishWebhookEvent
 }
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at FROM payment_orders WHERE id = $1
+SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs FROM payment_orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, error) {
@@ -392,6 +409,7 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, err
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }
@@ -432,7 +450,7 @@ func (q *Queries) GetTransactionByRef(ctx context.Context, arg GetTransactionByR
 }
 
 const getUserOrder = `-- name: GetUserOrder :one
-SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at FROM payment_orders WHERE id = $1 AND user_id = $2
+SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs FROM payment_orders WHERE id = $1 AND user_id = $2
 `
 
 type GetUserOrderParams struct {
@@ -471,6 +489,7 @@ func (q *Queries) GetUserOrder(ctx context.Context, arg GetUserOrderParams) (Pay
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }
@@ -629,8 +648,8 @@ SELECT a.id, a.kind, a.order_id, a.provider_order_code, a.amount_vnd, a.referenc
 LEFT JOIN payment_orders o ON o.id = a.order_id
 LEFT JOIN users u ON u.id = o.user_id
 WHERE a.resolved_at IS NULL
-ORDER BY (a.kind = 'provider_unavailable') DESC, a.created_at DESC, a.id DESC
-LIMIT 200
+ORDER BY (a.kind = 'provider_unavailable') DESC, (a.kind = 'unknown_order') ASC, a.created_at DESC, a.id DESC
+LIMIT 200 + (SELECT count(*) FROM admin_alerts x WHERE x.kind = 'provider_unavailable' AND x.resolved_at IS NULL)
 `
 
 type ListOpenAdminAlertsRow struct {
@@ -650,8 +669,11 @@ type ListOpenAdminAlertsRow struct {
 	Email             pgtype.Text        `json:"email"`
 }
 
-// The open outage alert first (at most one row), then every money alert newest first. The
-// limit is high and the total is counted (CountOpenAdminAlerts) so nothing hides silently.
+// The open outage alert first (at most one row, on top of the 200 other rows), then the alerts
+// about one of OUR orders (mismatch, late payment, possible double payment, duplicate
+// reference, expired unknown, refused answer, failing checks) newest first, then verified money
+// for an unknown orderCode (a burst of those never pushes an order's money out). The limit is
+// high and the total is counted (CountOpenAdminAlerts) so nothing hides silently.
 func (q *Queries) ListOpenAdminAlerts(ctx context.Context) ([]ListOpenAdminAlertsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenAdminAlerts)
 	if err != nil {
@@ -804,7 +826,7 @@ func (q *Queries) ListPaidCodesToWatch(ctx context.Context, arg ListPaidCodesToW
 }
 
 const listPayOSOrdersToCheck = `-- name: ListPayOSOrdersToCheck :many
-SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at FROM payment_orders
+SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs FROM payment_orders
 WHERE status = 'pending' AND provider = 'payos' AND created_at > $1::timestamptz
   AND (provider_checked_at IS NULL OR provider_checked_at <= $2::timestamptz)
 ORDER BY provider_checked_at NULLS FIRST, created_at
@@ -854,6 +876,7 @@ func (q *Queries) ListPayOSOrdersToCheck(ctx context.Context, arg ListPayOSOrder
 			&i.ClosedAt,
 			&i.LinkState,
 			&i.LinkClaimedAt,
+			&i.ProviderFailRuns,
 		); err != nil {
 			return nil, err
 		}
@@ -965,7 +988,7 @@ func (q *Queries) ListReplacedCodesToCheck(ctx context.Context, arg ListReplaced
 }
 
 const listStalePayOSOrders = `-- name: ListStalePayOSOrders :many
-SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at FROM payment_orders
+SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs FROM payment_orders
 WHERE status = 'pending' AND provider = 'payos' AND created_at <= $1::timestamptz
 ORDER BY created_at
 LIMIT 200
@@ -1008,6 +1031,7 @@ func (q *Queries) ListStalePayOSOrders(ctx context.Context, since pgtype.Timesta
 			&i.ClosedAt,
 			&i.LinkState,
 			&i.LinkClaimedAt,
+			&i.ProviderFailRuns,
 		); err != nil {
 			return nil, err
 		}
@@ -1058,7 +1082,7 @@ func (q *Queries) ListWebhookEventsByCode(ctx context.Context, providerOrderCode
 }
 
 const lockOrderByProviderCode = `-- name: LockOrderByProviderCode :one
-SELECT o.id, o.code, o.user_id, o.price_id, o.plan_code, o.months, o.amount_vnd, o.provider, o.status, o.payment_ref, o.paid_at, o.paid_by, o.expires_at, o.created_at, o.provider_order_code, o.provider_ref, o.provider_status, o.checkout_url, o.qr_code, o.pay_to, o.provider_checked_at, o.provider_checks, o.provider_error, o.closed_at, o.link_state, o.link_claimed_at FROM payment_orders o
+SELECT o.id, o.code, o.user_id, o.price_id, o.plan_code, o.months, o.amount_vnd, o.provider, o.status, o.payment_ref, o.paid_at, o.paid_by, o.expires_at, o.created_at, o.provider_order_code, o.provider_ref, o.provider_status, o.checkout_url, o.qr_code, o.pay_to, o.provider_checked_at, o.provider_checks, o.provider_error, o.closed_at, o.link_state, o.link_claimed_at, o.provider_fail_runs FROM payment_orders o
 JOIN order_provider_codes c ON c.order_id = o.id
 WHERE c.provider = $1 AND c.provider_order_code = $2
 FOR UPDATE OF o
@@ -1100,6 +1124,7 @@ func (q *Queries) LockOrderByProviderCode(ctx context.Context, arg LockOrderByPr
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }
@@ -1130,6 +1155,16 @@ func (q *Queries) OrderPaidByHand(ctx context.Context, orderID pgtype.UUID) (boo
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const resetOrderFailRuns = `-- name: ResetOrderFailRuns :exec
+UPDATE payment_orders SET provider_fail_runs = 0 WHERE id = $1 AND provider_fail_runs > 0
+`
+
+// payOS answered for this order.
+func (q *Queries) ResetOrderFailRuns(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetOrderFailRuns, id)
+	return err
 }
 
 const resolveAdminAlert = `-- name: ResolveAdminAlert :one
@@ -1168,8 +1203,16 @@ const resolveProviderOutageAlert = `-- name: ResolveProviderOutageAlert :many
 UPDATE admin_alerts SET resolved_at = $1::timestamptz,
   detail = detail || jsonb_build_object('autoResolved', true)
 WHERE kind = 'provider_unavailable' AND resolved_at IS NULL
+  AND COALESCE(last_seen_at, created_at) < $2::timestamptz
+  AND COALESCE(last_seen_at, created_at) < $3::timestamptz
 RETURNING id, occurrences, created_at
 `
+
+type ResolveProviderOutageAlertParams struct {
+	Now         pgtype.Timestamptz `json:"now"`
+	QuietBefore pgtype.Timestamptz `json:"quiet_before"`
+	AnsweredAt  pgtype.Timestamptz `json:"answered_at"`
+}
 
 type ResolveProviderOutageAlertRow struct {
 	ID          int64              `json:"id"`
@@ -1177,9 +1220,11 @@ type ResolveProviderOutageAlertRow struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
-// A payOS status call worked again: the open outage alert closes by itself (resolved_by NULL).
-func (q *Queries) ResolveProviderOutageAlert(ctx context.Context, now pgtype.Timestamptz) ([]ResolveProviderOutageAlertRow, error) {
-	rows, err := q.db.Query(ctx, resolveProviderOutageAlert, now)
+// End of a reconcile run: the open outage alert closes by itself (resolved_by NULL) only once
+// no status call failed for the quiet period (last failure before quiet_before) AND payOS has
+// answered since that last failure (answered_at). Flapping keeps it open (its count grows).
+func (q *Queries) ResolveProviderOutageAlert(ctx context.Context, arg ResolveProviderOutageAlertParams) ([]ResolveProviderOutageAlertRow, error) {
+	rows, err := q.db.Query(ctx, resolveProviderOutageAlert, arg.Now, arg.QuietBefore, arg.AnsweredAt)
 	if err != nil {
 		return nil, err
 	}
@@ -1235,7 +1280,7 @@ UPDATE payment_orders SET provider_ref = $1, checkout_url = $2,
   qr_code = $3, pay_to = $4, provider_status = $5, provider_error = NULL,
   link_state = 'ready'
 WHERE id = $6 AND provider_order_code = $7 AND checkout_url IS NULL
-RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at
+RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs
 `
 
 type SetOrderLinkParams struct {
@@ -1289,6 +1334,7 @@ func (q *Queries) SetOrderLink(ctx context.Context, arg SetOrderLinkParams) (Pay
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }
@@ -1296,7 +1342,7 @@ func (q *Queries) SetOrderLink(ctx context.Context, arg SetOrderLinkParams) (Pay
 const setOrderMismatch = `-- name: SetOrderMismatch :one
 UPDATE payment_orders SET status = 'mismatch', provider_status = $2
 WHERE id = $1 AND status = 'pending'
-RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at
+RETURNING id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at, provider_fail_runs
 `
 
 type SetOrderMismatchParams struct {
@@ -1335,6 +1381,7 @@ func (q *Queries) SetOrderMismatch(ctx context.Context, arg SetOrderMismatchPara
 		&i.ClosedAt,
 		&i.LinkState,
 		&i.LinkClaimedAt,
+		&i.ProviderFailRuns,
 	)
 	return i, err
 }

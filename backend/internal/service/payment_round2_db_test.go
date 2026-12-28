@@ -156,6 +156,11 @@ type payOSStandIn struct {
 	denyAuth bool
 	links    map[int64]*standInLink
 	srv      *httptest.Server
+	// Round 4: flap answers every other status call (GET) with 401; failCodes answers 500 for
+	// those orderCodes only.
+	flap      bool
+	gets      int
+	failCodes map[int64]bool
 }
 
 type standInLink struct {
@@ -165,7 +170,7 @@ type standInLink struct {
 }
 
 func newPayOSStandIn(t *testing.T, key string) *payOSStandIn {
-	s := &payOSStandIn{key: key, links: map[int64]*standInLink{}}
+	s := &payOSStandIn{key: key, links: map[int64]*standInLink{}, failCodes: map[int64]bool{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -219,6 +224,19 @@ func (s *payOSStandIn) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v2/payment-requests")
+	if r.Method == http.MethodGet {
+		s.gets++
+		if s.flap && s.gets%2 == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":"401","desc":"Unauthorized"}`))
+			return
+		}
+		if c, err := strconv.ParseInt(strings.Trim(path, "/"), 10, 64); err == nil && s.failCodes[c] {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"code":"500","desc":"Internal error"}`))
+			return
+		}
+	}
 	if r.Method == http.MethodPost && path == "" {
 		var req struct {
 			OrderCode   int64  `json:"orderCode"`
@@ -290,7 +308,12 @@ func TestDBPayOSWrongKeyNeverExpiresAPaidOrder(t *testing.T) {
 	if status != "paid" || env.blocks(uid) != 1 || env.paidAudits(oid) != 1 {
 		t.Fatalf("after the key is fixed: %s blocks=%d", status, env.blocks(uid))
 	}
-	// payOS answers again: the outage alert resolved itself.
+	// payOS answers again and nothing failed for the quiet period: the outage alert resolved
+	// itself at the end of the next run.
+	env.set(env.now.Add(OutageQuietPeriod))
+	if _, err := env.bill.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'provider_unavailable' AND resolved_at IS NULL`); n != 0 {
 		t.Fatalf("open outage alerts after the key is fixed = %d", n)
 	}

@@ -29,8 +29,9 @@ func (env *adminEnv) alertCount(q string, args ...any) int {
 // The reviewer's flow: the learner paid at payOS, the API key went wrong (every call fails),
 // the owner marked the order paid with the learner's bank reference, the key was fixed and
 // the reconcile job ran. No late-payment alert; the payOS transaction is recorded. Variants:
-// the owner typed another reference (money up to the amount is the payment), the learner
-// paid twice (the second transfer is late), and the webhook brings the transfer.
+// the owner typed another reference (round 4: the payOS transfer may be a second payment, a
+// possible_double_payment alert; extra money after it is late), the learner paid twice (the
+// second transfer is late), and the webhook brings the transfer.
 func TestDBPayOSMarkPaidDuringOutageNoLateAPI(t *testing.T) {
 	env, fake, bill := newPayOSAPIEnvBill(t, true)
 	ctx := context.Background()
@@ -76,14 +77,16 @@ func TestDBPayOSMarkPaidDuringOutageNoLateAPI(t *testing.T) {
 		t.Fatalf("(a) late alerts %d, recorded %d", late(oa), recorded(oa, "FT-MPO-A"))
 	}
 
-	// (b) the owner typed another reference: the transfer up to the amount is the payment;
+	// (b) the owner typed another reference (a cash receipt): the payOS transfer may be a
+	// second payment, so the owner is asked to check (possible_double_payment, not silent);
 	// a later extra transfer is late (for its amount).
 	ob, codeB := markPaidInOutage("mpob", "FT-MPO-B", "receipt 7781", 1)
 	if _, err := bill.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if late(ob) != 0 || recorded(ob, "FT-MPO-B") != 1 {
-		t.Fatalf("(b) late alerts %d, recorded %d", late(ob), recorded(ob, "FT-MPO-B"))
+	if n := env.alertCount(`SELECT count(*) FROM admin_alerts WHERE order_id = $1 AND kind = 'possible_double_payment' AND reference = 'FT-MPO-B'
+		AND amount_vnd = 149000 AND (detail->>'refMismatch')::bool AND detail->>'manualPaymentRef' = 'receipt 7781'`, ob); n != 1 || late(ob) != 0 || recorded(ob, "FT-MPO-B") != 1 {
+		t.Fatalf("(b) possible double payment %d, late alerts %d, recorded %d", n, late(ob), recorded(ob, "FT-MPO-B"))
 	}
 	fake.Pay(codeB, 50000, "FT-MPO-B-EXTRA")
 	rewatch(ob)

@@ -7,6 +7,7 @@ DROP TABLE IF EXISTS order_provider_codes;
 DROP INDEX IF EXISTS idx_orders_payos_pending;
 ALTER TABLE payment_orders
   DROP CONSTRAINT IF EXISTS payment_orders_payos_code,
+  DROP COLUMN IF EXISTS provider_fail_runs,
   DROP COLUMN IF EXISTS link_claimed_at,
   DROP COLUMN IF EXISTS link_state,
   DROP COLUMN IF EXISTS closed_at,

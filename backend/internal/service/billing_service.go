@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -153,6 +154,9 @@ type BillingService struct {
 	// P3: payOS (nil = off; manual VietQR stays the way to pay when BANK_* is set).
 	provider PaymentProvider
 	pay      PaymentOptions
+	// answeredAt: when payOS last answered a status call in this process (UnixNano, 0 = never);
+	// the end of a reconcile run resolves a quiet outage alert only after such an answer.
+	answeredAt atomic.Int64
 }
 
 // NewBillingService returns the service.

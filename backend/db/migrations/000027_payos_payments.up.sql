@@ -23,6 +23,10 @@ ALTER TABLE payment_orders
   -- older than the call timeout is stale and may be taken over with a NEW orderCode.
   ADD COLUMN link_state          TEXT NULL CHECK (link_state IN ('creating', 'ready', 'failed')),
   ADD COLUMN link_claimed_at     TIMESTAMPTZ NULL,
+  -- Reconcile runs in a row whose status check failed for this order (reset when payOS answers
+  -- for it). An order that keeps failing on its own while payOS answers for others gets its own
+  -- owner alert (order_check_failing) instead of counting on the outage alert.
+  ADD COLUMN provider_fail_runs  INT NOT NULL DEFAULT 0 CHECK (provider_fail_runs >= 0),
   ADD CONSTRAINT payment_orders_payos_code CHECK (provider <> 'payos' OR provider_order_code IS NOT NULL);
 
 -- Every payOS orderCode ever issued for an order (the current one and the ones replaced after
@@ -50,7 +54,8 @@ CREATE INDEX idx_order_provider_codes_replaced ON order_provider_codes(created_a
 CREATE TABLE admin_alerts (
   id                  BIGSERIAL PRIMARY KEY,
   kind                TEXT NOT NULL CHECK (kind IN ('mismatch', 'late_payment', 'unknown_order',
-                        'duplicate_reference', 'provider_unavailable', 'expired_unknown', 'answer_refused')),
+                        'duplicate_reference', 'provider_unavailable', 'expired_unknown', 'answer_refused',
+                        'possible_double_payment', 'order_check_failing')),
   order_id            UUID NULL REFERENCES payment_orders(id) ON DELETE SET NULL,
   provider_order_code BIGINT NULL,
   amount_vnd          BIGINT NULL,
@@ -67,8 +72,9 @@ CREATE TABLE admin_alerts (
 CREATE INDEX idx_admin_alerts_open ON admin_alerts(created_at DESC) WHERE resolved_at IS NULL;
 -- One alert per bank transaction and kind (polls and webhook retries report it again).
 CREATE UNIQUE INDEX uq_admin_alerts_ref ON admin_alerts(kind, reference) WHERE reference IS NOT NULL;
--- At most one open payOS outage alert (failed calls update it; a status call that works again
--- resolves it, and the next outage opens a new one).
+-- At most one open payOS outage alert (failed calls update it; it resolves itself at the end of
+-- a reconcile run once payOS has answered and no call failed for a quiet period, and the next
+-- outage opens a new one).
 CREATE UNIQUE INDEX uq_admin_alerts_outage ON admin_alerts(kind)
   WHERE kind = 'provider_unavailable' AND resolved_at IS NULL;
 

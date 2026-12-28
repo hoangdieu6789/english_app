@@ -96,9 +96,17 @@ func TestDBPayOSOutageIsOneAlert(t *testing.T) {
 			t.Fatalf("money alert %d is not listed (%d items)", id, len(alerts))
 		}
 	}
-	// The key is fixed: the next answered status call resolves the outage alert.
+	// The key is fixed: answered calls alone do not resolve it (round 4: sticky); a reconcile
+	// run after the quiet period (no failure for 2 intervals) does.
 	si.setDeny(false)
 	env.set(env.now.Add(2 * time.Minute))
+	if _, err := env.bill.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'provider_unavailable' AND resolved_at IS NULL`); n != 1 {
+		t.Fatalf("outage alert resolved before the quiet period: open %d", n)
+	}
+	env.set(env.now.Add(OutageQuietPeriod))
 	if _, err := env.bill.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}

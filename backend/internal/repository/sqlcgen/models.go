@@ -253,6 +253,7 @@ type PaymentOrder struct {
 	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
 	LinkState         pgtype.Text        `json:"link_state"`
 	LinkClaimedAt     pgtype.Timestamptz `json:"link_claimed_at"`
+	ProviderFailRuns  int32              `json:"provider_fail_runs"`
 }
 
 type PaymentTransaction struct {

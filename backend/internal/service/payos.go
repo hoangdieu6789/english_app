@@ -710,7 +710,10 @@ func parsePayOSLink(data json.RawMessage) (*ProviderStatus, error) {
 		Transactions []payOSTxn `json:"transactions"`
 	}
 	if err := json.Unmarshal(data, &d); err != nil {
-		return nil, fmt.Errorf("%w: payment link: %v", ErrProviderUnavailable, err)
+		// A signed answer we cannot read (an amount with a fraction such as 149000.5, a wrong
+		// type): payOS answered, the data is refused for this order (an alert for that order,
+		// the order stays pending), not a payOS outage.
+		return nil, fmt.Errorf("%w: payment link: %v", ErrProviderDataRefused, err)
 	}
 	st := &ProviderStatus{PaymentLinkID: d.ID, OrderCode: int64(d.OrderCode), Status: d.Status, Amount: int64(d.Amount), AmountPaid: int64(d.AmountPaid)}
 	for _, t := range d.Transactions {

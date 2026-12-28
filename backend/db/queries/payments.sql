@@ -180,21 +180,37 @@ DO UPDATE SET occurrences = admin_alerts.occurrences + 1, last_seen_at = EXCLUDE
 RETURNING id, occurrences;
 
 -- name: ResolveProviderOutageAlert :many
--- A payOS status call worked again: the open outage alert closes by itself (resolved_by NULL).
+-- End of a reconcile run: the open outage alert closes by itself (resolved_by NULL) only once
+-- no status call failed for the quiet period (last failure before quiet_before) AND payOS has
+-- answered since that last failure (answered_at). Flapping keeps it open (its count grows).
 UPDATE admin_alerts SET resolved_at = sqlc.arg(now)::timestamptz,
   detail = detail || jsonb_build_object('autoResolved', true)
 WHERE kind = 'provider_unavailable' AND resolved_at IS NULL
+  AND COALESCE(last_seen_at, created_at) < sqlc.arg(quiet_before)::timestamptz
+  AND COALESCE(last_seen_at, created_at) < sqlc.arg(answered_at)::timestamptz
 RETURNING id, occurrences, created_at;
 
+-- name: BumpOrderFailRuns :one
+-- A reconcile run's status check for this order failed (once per run).
+UPDATE payment_orders SET provider_fail_runs = provider_fail_runs + 1 WHERE id = $1
+RETURNING provider_fail_runs;
+
+-- name: ResetOrderFailRuns :exec
+-- payOS answered for this order.
+UPDATE payment_orders SET provider_fail_runs = 0 WHERE id = $1 AND provider_fail_runs > 0;
+
 -- name: ListOpenAdminAlerts :many
--- The open outage alert first (at most one row), then every money alert newest first. The
--- limit is high and the total is counted (CountOpenAdminAlerts) so nothing hides silently.
+-- The open outage alert first (at most one row, on top of the 200 other rows), then the alerts
+-- about one of OUR orders (mismatch, late payment, possible double payment, duplicate
+-- reference, expired unknown, refused answer, failing checks) newest first, then verified money
+-- for an unknown orderCode (a burst of those never pushes an order's money out). The limit is
+-- high and the total is counted (CountOpenAdminAlerts) so nothing hides silently.
 SELECT a.*, o.code AS order_code, u.email AS email FROM admin_alerts a
 LEFT JOIN payment_orders o ON o.id = a.order_id
 LEFT JOIN users u ON u.id = o.user_id
 WHERE a.resolved_at IS NULL
-ORDER BY (a.kind = 'provider_unavailable') DESC, a.created_at DESC, a.id DESC
-LIMIT 200;
+ORDER BY (a.kind = 'provider_unavailable') DESC, (a.kind = 'unknown_order') ASC, a.created_at DESC, a.id DESC
+LIMIT 200 + (SELECT count(*) FROM admin_alerts x WHERE x.kind = 'provider_unavailable' AND x.resolved_at IS NULL);
 
 -- name: CountOpenAdminAlerts :one
 SELECT count(*) FROM admin_alerts WHERE resolved_at IS NULL;
