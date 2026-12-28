@@ -362,11 +362,14 @@ func (h *HomeworkHandler) MyGet(c echo.Context) error {
 		out.QuestionSetID = &s
 	}
 	for _, it := range d.Items {
-		li := learnerItemJSON{assignmentItemJSON: toItemJSON(it.AssignmentItem), TriesLeft: service.AssignmentMaxTries}
+		li := learnerItemJSON{assignmentItemJSON: toItemJSON(it.AssignmentItem), TriesLeft: max(0, service.AssignmentMaxTries-it.Tries)}
 		if it.Result != nil {
 			r := toResultJSON(*it.Result, d.DueAt)
 			li.Result = &r
-			li.TriesLeft = max(0, service.AssignmentMaxTries-it.Result.Tries)
+			li.LockReason = lockReason(it.Result.GradedBy)
+		}
+		if d.Closed {
+			li.TriesLeft = 0 // a closed assignment takes no answers
 		}
 		out.Items = append(out.Items, li)
 	}

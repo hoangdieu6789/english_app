@@ -46,13 +46,15 @@ CREATE TABLE class_pool_usage (
   PRIMARY KEY (class_id, metric, period_start)
 );
 
--- Safety cap: pool-graded answers per learner per UTC day, across all classes.
+-- Safety caps: pool units per learner per UTC day, across all classes (class_grading: graded
+-- answers; class_speech: pronunciation scores).
 CREATE TABLE class_pool_daily (
   user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  metric     TEXT NOT NULL CONSTRAINT class_pool_daily_metric_check CHECK (metric IN ('class_grading', 'class_speech')),
   day        DATE NOT NULL,
   used       INT  NOT NULL DEFAULT 0 CONSTRAINT class_pool_daily_used_check CHECK (used >= 0),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, day)
+  PRIMARY KEY (user_id, metric, day)
 );
 
 -- Cost per assignment / seat: provider units of homework answers name their assignment

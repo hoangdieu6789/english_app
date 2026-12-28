@@ -42,6 +42,7 @@ var (
 	ErrClassNameHidden   = errors.New("class name has hidden characters")
 	ErrClassTooMany      = errors.New("too many open classes")
 	ErrClassArchived     = errors.New("the class is archived")
+	ErrClassHasPaidSeats = errors.New("the class has active paid seats")
 	ErrClassMemberAbsent = errors.New("not a current member of the class")
 	ErrClassCodeInvalid  = errors.New("wrong or expired class code")
 	ErrClassJoinLimited  = errors.New("too many class code attempts")
@@ -531,6 +532,18 @@ func (s *ClassService) Delete(ctx context.Context, actor Actor, id uuid.UUID) er
 		if err != nil {
 			return err
 		}
+		// CLS-002: paid seats are not deleted with the class by mistake (the money would be
+		// lost): the owner cancels or moves them first.
+		paid, err := r.ActivePaidSeats(ctx, id, s.now())
+		if err != nil {
+			return err
+		}
+		if paid > 0 {
+			return ErrClassHasPaidSeats
+		}
+		if err := r.UnlinkClassUsage(ctx, id); err != nil {
+			return err
+		}
 		if err := r.Delete(ctx, id, actor.ID); err != nil {
 			return notFoundAs(err, ErrClassNotFound)
 		}
@@ -769,6 +782,11 @@ func (s *ClassService) Join(ctx context.Context, userID uuid.UUID, raw string, c
 		}
 		if n >= ClassMaxMembers {
 			return ErrClassFull
+		}
+		// CLS-002: a re-join starts with no homework results (left over when an old pod
+		// served the leave during a rolling deploy).
+		if _, err := r.DeleteHomeworkResults(ctx, c.ID, userID); err != nil {
+			return err
 		}
 		return r.InsertAudit(ctx, domain.AuditRecord{
 			ActorID: &userID, Action: AuditClassMemberJoin, TargetType: "class", TargetID: c.ID.String(),

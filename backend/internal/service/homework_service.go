@@ -32,7 +32,8 @@ import (
 // to v3, the status, times, tries and the AI band + 4 criteria bands per answer (word score
 // for words). Never transcripts, audio or feedback text: the result rows hold bands only.
 // Members still on an older consent show as "waiting for consent" with nothing else. Leaving
-// or being removed deletes the learner's homework results of that class at once.
+// or being removed deletes the learner's homework results of that class at once (with the
+// attempt links and the usage linkage); only the try counts stay (the 2-tries cap).
 var (
 	ErrAssignmentNotFound     = errors.New("assignment not found")
 	ErrAssignmentClosed       = errors.New("assignment closed")
@@ -44,7 +45,28 @@ var (
 	ErrAssignmentNote         = errors.New("invalid assignment note")
 	ErrAssignmentDue          = errors.New("invalid due date")
 	ErrWordCount              = errors.New("a word list needs 5 to 30 words")
+	// Assignment titles have their own errors (same character rules as class names).
+	ErrAssignmentTitle       = errors.New("an assignment title needs 1 to 80 characters")
+	ErrAssignmentTitleHidden = errors.New("hidden characters in the assignment title")
+	ErrAssignmentTitleBlank  = errors.New("the assignment title has nothing visible")
+	// Reopening: the class is archived / the due date is AssignmentAutoClose in the past.
+	ErrAssignmentClassArchived = errors.New("the class of the assignment is archived")
+	ErrAssignmentReopenDue     = errors.New("set a new due date to reopen the assignment")
 )
+
+// cleanAssignmentTitle is cleanClassName with the assignment title errors.
+func cleanAssignmentTitle(title string) (string, error) {
+	t, err := cleanClassName(title)
+	switch {
+	case errors.Is(err, ErrClassNameHidden):
+		return "", ErrAssignmentTitleHidden
+	case errors.Is(err, ErrClassNameBlank):
+		return "", ErrAssignmentTitleBlank
+	case err != nil:
+		return "", ErrAssignmentTitle
+	}
+	return t, nil
+}
 
 // WordUnknownError: words of a list that are not in the app word list.
 type WordUnknownError struct{ Words []string }
@@ -69,6 +91,9 @@ const (
 	// AssignmentResultRetention: results of closed assignments are deleted this long after the
 	// due date.
 	AssignmentResultRetention = 180 * 24 * time.Hour
+	// AssignmentAutoClose: an assignment still open this long after its due date is closed
+	// (answers stop; the daily clean-up writes closed_at, so the retention applies).
+	AssignmentAutoClose = 30 * 24 * time.Hour
 
 	TaskWord  = "word" // a word item (POST /pronunciation/word)
 	TaskPart1 = "part1"
@@ -78,6 +103,12 @@ const (
 	GradedByPool   = "class_pool"
 	GradedByOwn    = "own_plan"
 	GradedByLocked = "locked"
+	// The learner holds a seat, the class pool is empty (or their daily pool cap is reached)
+	// and their own plan is over too: the class pool is the cause (no Premium upsell).
+	GradedByLockedPool  = "locked_pool"
+	GradedByLockedDaily = "locked_daily"
+	// The AI grading failed and its unit was given back (pronunciation score only).
+	GradedByGradingFailed = "grading_failed"
 
 	// Homework status of a member for the teacher (and the learner).
 	HomeworkNotStarted = "not_started"
@@ -95,6 +126,10 @@ const (
 	AuditAssignmentReopen = "assignment.reopen"
 	AuditAssignmentDelete = "assignment.delete"
 )
+
+// autoClosed reports an assignment past AssignmentAutoClose after its due date (closed even
+// before the daily clean-up writes closed_at).
+func autoClosed(due, now time.Time) bool { return now.After(due.Add(AssignmentAutoClose)) }
 
 // DefaultDueAt is 23:59 Vietnam time, AssignmentDefaultDays days after now.
 func DefaultDueAt(now time.Time) time.Time {
@@ -584,7 +619,7 @@ func (s *HomeworkService) Create(ctx context.Context, actor Actor, classID uuid.
 		if len(items) == 0 || len(items) > AssignmentMaxItems {
 			return ErrAssignmentInvalid
 		}
-		title, err = cleanClassName(title)
+		title, err = cleanAssignmentTitle(title)
 		if err != nil {
 			return err
 		}
@@ -838,7 +873,7 @@ func (s *HomeworkService) Update(ctx context.Context, actor Actor, classID, id u
 		title, note, due, closed := cur.Title, cur.Note, cur.DueAt.Time, repository.TimePtr(cur.ClosedAt)
 		changed := map[string]any{}
 		if in.Title != nil {
-			t, err := cleanClassName(*in.Title)
+			t, err := cleanAssignmentTitle(*in.Title)
 			if err != nil {
 				return err
 			}
@@ -868,6 +903,21 @@ func (s *HomeworkService) Update(ctx context.Context, actor Actor, classID, id u
 				now := s.now()
 				closed, action = &now, AuditAssignmentClose
 			} else {
+				// Reopening needs an open class and a due date that does not close it again
+				// at once (AssignmentAutoClose; change the due date in the same request).
+				cl, err := tx.ClassLockForTeacher(ctx, sqlcgen.ClassLockForTeacherParams{ID: classID, TeacherID: actor.ID})
+				if repository.IsNoRows(err) {
+					return ErrClassNotFound
+				}
+				if err != nil {
+					return err
+				}
+				if cl.ArchivedAt.Valid {
+					return ErrAssignmentClassArchived
+				}
+				if autoClosed(due, s.now()) {
+					return ErrAssignmentReopenDue
+				}
 				open, err := tx.HwCountOpen(ctx, classID)
 				if err != nil {
 					return err
@@ -929,6 +979,9 @@ func (s *HomeworkService) Delete(ctx context.Context, actor Actor, classID, id u
 		if _, err := tx.HwDelete(ctx, sqlcgen.HwDeleteParams{ID: id, ClassID: classID}); err != nil {
 			return err
 		}
+		if _, err := tx.HwUnlinkAssignmentUsage(ctx, pgtype.UUID{Bytes: id, Valid: true}); err != nil {
+			return err
+		}
 		return s.audit(ctx, tx, actor, AuditAssignmentDelete, "assignment", id.String(), map[string]any{"classId": classID.String(), "title": cur.Title, "kind": cur.Kind})
 	})
 }
@@ -960,11 +1013,12 @@ func (s *HomeworkService) MyAssignments(ctx context.Context, userID uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
+	now := s.now()
 	out := make([]LearnerAssignment, 0, len(rows))
 	for _, r := range rows {
 		la := LearnerAssignment{
 			ID: r.ID, ClassID: r.ClassID, ClassName: r.ClassName, Kind: r.Kind, Title: r.Title, DueAt: r.DueAt.Time,
-			Closed: r.ClosedAt.Valid || r.ClassArchivedAt.Valid, ItemCount: int(r.ItemCount), DoneCount: int(r.DoneCount),
+			Closed: r.ClosedAt.Valid || r.ClassArchivedAt.Valid || autoClosed(r.DueAt.Time, now), ItemCount: int(r.ItemCount), DoneCount: int(r.DoneCount),
 			LastAt: repository.TimePtr(r.LastAt), ConsentCurrent: r.ConsentVersion == ClassConsentVersion,
 		}
 		la.Status = homeworkStatus(la.DoneCount, la.ItemCount, la.LastAt, la.DueAt)
@@ -977,6 +1031,7 @@ func (s *HomeworkService) MyAssignments(ctx context.Context, userID uuid.UUID) (
 type LearnerItem struct {
 	AssignmentItem
 	Result *HomeworkResult // nil: no try yet
+	Tries  int             // graded tries claimed (class_assignment_tries; survives a re-join)
 }
 
 // LearnerAssignmentDetail is the learner view of one assignment.
@@ -1010,15 +1065,23 @@ func (s *HomeworkService) MyAssignment(ctx context.Context, userID, id uuid.UUID
 	for _, r := range res {
 		mine[int(r.Position)] = resultFrom(r.Position, r.Tries, r.Band, r.Criteria, r.Score, r.GradedBy, r.LastAt)
 	}
+	tryRows, err := s.db.HwMyTries(ctx, sqlcgen.HwMyTriesParams{AssignmentID: id, UserID: userID})
+	if err != nil {
+		return nil, err
+	}
+	tries := map[int]int{}
+	for _, t := range tryRows {
+		tries[int(t.Position)] = int(t.Tries)
+	}
 	d := &LearnerAssignmentDetail{
 		LearnerAssignment: LearnerAssignment{
 			ID: a.ID, ClassID: a.ClassID, ClassName: a.ClassName, Kind: a.Kind, Title: a.Title, DueAt: a.DueAt.Time,
-			Closed: a.ClosedAt.Valid || a.ClassArchivedAt.Valid, ItemCount: len(itemRows), ConsentCurrent: a.ConsentVersion == ClassConsentVersion,
+			Closed: a.ClosedAt.Valid || a.ClassArchivedAt.Valid || autoClosed(a.DueAt.Time, s.now()), ItemCount: len(itemRows), ConsentCurrent: a.ConsentVersion == ClassConsentVersion,
 		},
 		Note: a.Note, TeacherEmail: a.TeacherEmail, QuestionSetID: repository.UUIDPtr(a.QuestionSetID),
 	}
 	for _, it := range itemsFromRows(itemRows) {
-		li := LearnerItem{AssignmentItem: it}
+		li := LearnerItem{AssignmentItem: it, Tries: tries[it.Position]}
 		if r, ok := mine[it.Position]; ok {
 			rr := r
 			li.Result = &rr
@@ -1102,16 +1165,24 @@ func (s *HomeworkService) Claim(ctx context.Context, userID, assignmentID uuid.U
 	if err != nil {
 		return nil, err
 	}
-	if row.ClosedAt.Valid || row.ClassArchivedAt.Valid {
+	if row.ClosedAt.Valid || row.ClassArchivedAt.Valid || autoClosed(row.DueAt.Time, s.now()) {
 		return nil, ErrAssignmentClosed
 	}
 	if !row.TaskType.Valid || row.TaskType.String != taskType {
 		return nil, ErrAssignmentItemMismatch
 	}
-	tries, err := s.db.HwClaimTry(ctx, sqlcgen.HwClaimTryParams{AssignmentID: assignmentID, Position: int32(position), UserID: userID, MaxTries: AssignmentMaxTries})
-	if repository.IsNoRows(err) {
-		return nil, ErrAssignmentNoTries
-	}
+	var tries int32
+	err = s.db.InTx(ctx, func(tx *repository.Billing) error {
+		n, err := tx.HwClaimTry(ctx, sqlcgen.HwClaimTryParams{AssignmentID: assignmentID, Position: int32(position), UserID: userID, MaxTries: AssignmentMaxTries})
+		if repository.IsNoRows(err) {
+			return ErrAssignmentNoTries
+		}
+		if err != nil {
+			return err
+		}
+		tries = n
+		return tx.HwSyncResultTries(ctx, sqlcgen.HwSyncResultTriesParams{AssignmentID: assignmentID, Position: int32(position), UserID: userID, Tries: n})
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -1126,19 +1197,25 @@ func (s *HomeworkService) Claim(ctx context.Context, userID, assignmentID uuid.U
 	}, nil
 }
 
-// ReleaseTry gives back the try of an answer that failed (nothing was graded).
+// ReleaseTry gives back the try of an answer that was refused before any provider call or
+// refunded (nothing was billed).
 func (s *HomeworkService) ReleaseTry(ctx context.Context, t *HomeworkTicket) {
 	if t == nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
 	p := sqlcgen.HwReleaseTryParams{AssignmentID: t.AssignmentID, Position: int32(t.Position), UserID: t.UserID}
-	if err := s.db.HwReleaseTry(ctx, p); err != nil {
+	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		if err := tx.HwReleaseTry(ctx, p); err != nil {
+			return err
+		}
+		if err := tx.HwReleaseResultTry(ctx, sqlcgen.HwReleaseResultTryParams(p)); err != nil {
+			return err
+		}
+		return tx.HwDropEmptyResult(ctx, sqlcgen.HwDropEmptyResultParams(p))
+	})
+	if err != nil {
 		log.Printf("homework: release try: %v", err)
-		return
-	}
-	if err := s.db.HwDropEmptyResult(ctx, sqlcgen.HwDropEmptyResultParams(p)); err != nil {
-		log.Printf("homework: drop empty result: %v", err)
 	}
 }
 
@@ -1168,8 +1245,10 @@ func (s *HomeworkService) RecordAttempt(ctx context.Context, t *HomeworkTicket, 
 		if n == 0 {
 			return ErrAssignmentNotFound // the learner left in the meantime: the row is gone
 		}
-		_, err = tx.HwRefreshFromAttempt(ctx, attempt.ID)
-		return err
+		if _, err := tx.HwRefreshFromAttempt(ctx, attempt.ID); err != nil {
+			return err
+		}
+		return tx.HwRefreshLinkFromAttempt(ctx, attempt.ID)
 	})
 }
 
@@ -1199,18 +1278,65 @@ func (s *HomeworkService) RecordWord(ctx context.Context, t *HomeworkTicket, sco
 // AttemptGraded copies the bands of an attempt whose background grading finished into the
 // homework result that points at it (no-op for other attempts).
 func (s *HomeworkService) AttemptGraded(ctx context.Context, attemptID uuid.UUID) {
-	if _, err := s.db.HwRefreshFromAttempt(context.WithoutCancel(ctx), attemptID); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	if _, err := s.db.HwRefreshFromAttempt(ctx, attemptID); err != nil {
 		log.Printf("homework: refresh result of %s: %v", attemptID, err)
+	}
+	if err := s.db.HwRefreshLinkFromAttempt(ctx, attemptID); err != nil {
+		log.Printf("homework: refresh link of %s: %v", attemptID, err)
 	}
 }
 
-// Cleanup deletes results of closed assignments past the retention and old pool counters.
+// Cleanup (daily): closes assignments AssignmentAutoClose past their due date; deletes the
+// results, attempt links, try counts and usage linkage of closed assignments past the
+// retention (one transaction); sweeps results and links of users who are no longer current
+// members (a leave served by an old pod during a rolling deploy); drops old pool counters.
 func (s *HomeworkService) Cleanup(ctx context.Context) {
 	now := s.now()
-	if n, err := s.db.HwDeleteOldClosedResults(ctx, repository.TS(now.Add(-AssignmentResultRetention))); err != nil {
-		log.Printf("homework: clean-up results: %v", err)
+	if n, err := s.db.HwAutoClose(ctx, sqlcgen.HwAutoCloseParams{Now: repository.TS(now), Before: repository.TS(now.Add(-AssignmentAutoClose))}); err != nil {
+		log.Printf("homework: auto-close: %v", err)
 	} else if n > 0 {
-		log.Printf("homework: deleted %d old results", n)
+		log.Printf("homework: closed %d assignments past their due date", n)
+	}
+	before := repository.TS(now.Add(-AssignmentResultRetention))
+	var deleted int64
+	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		n, err := tx.HwDeleteOldClosedResults(ctx, before)
+		if err != nil {
+			return err
+		}
+		deleted = n
+		if _, err := tx.HwDeleteOldClosedLinks(ctx, before); err != nil {
+			return err
+		}
+		if _, err := tx.HwDeleteOldClosedTries(ctx, before); err != nil {
+			return err
+		}
+		_, err = tx.HwUnlinkOldClosedUsage(ctx, before)
+		return err
+	})
+	if err != nil {
+		log.Printf("homework: clean-up results: %v", err)
+	} else if deleted > 0 {
+		log.Printf("homework: deleted %d old results", deleted)
+	}
+	var orphans int64
+	err = s.db.InTx(ctx, func(tx *repository.Billing) error {
+		n, err := tx.HwDeleteOrphanResults(ctx)
+		if err != nil {
+			return err
+		}
+		orphans = n
+		if _, err := tx.HwDeleteOrphanLinks(ctx); err != nil {
+			return err
+		}
+		_, err = tx.HwUnlinkOrphanUsage(ctx)
+		return err
+	})
+	if err != nil {
+		log.Printf("homework: orphan sweep: %v", err)
+	} else if orphans > 0 {
+		log.Printf("homework: deleted %d results of former members", orphans)
 	}
 	if _, err := s.db.PoolDeleteOld(ctx, repository.Date(now.AddDate(0, -13, 0))); err != nil {
 		log.Printf("homework: clean-up pool counters: %v", err)

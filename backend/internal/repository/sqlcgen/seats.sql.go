@@ -202,37 +202,44 @@ func (q *Queries) PoolDailyDeleteOld(ctx context.Context, day pgtype.Date) (int6
 }
 
 const poolDailyRelease = `-- name: PoolDailyRelease :exec
-UPDATE class_pool_daily SET used = used - 1, updated_at = now() WHERE user_id = $1 AND day = $2 AND used > 0
+UPDATE class_pool_daily SET used = used - 1, updated_at = now() WHERE user_id = $1 AND metric = $2 AND day = $3 AND used > 0
 `
 
 type PoolDailyReleaseParams struct {
 	UserID uuid.UUID   `json:"user_id"`
+	Metric string      `json:"metric"`
 	Day    pgtype.Date `json:"day"`
 }
 
 func (q *Queries) PoolDailyRelease(ctx context.Context, arg PoolDailyReleaseParams) error {
-	_, err := q.db.Exec(ctx, poolDailyRelease, arg.UserID, arg.Day)
+	_, err := q.db.Exec(ctx, poolDailyRelease, arg.UserID, arg.Metric, arg.Day)
 	return err
 }
 
 const poolDailyReserve = `-- name: PoolDailyReserve :one
-INSERT INTO class_pool_daily AS d (user_id, day, used, updated_at)
-SELECT $1, $2, 1, now()
-WHERE $3::int > 0
-ON CONFLICT (user_id, day)
+INSERT INTO class_pool_daily AS d (user_id, metric, day, used, updated_at)
+SELECT $1, $2, $3, 1, now()
+WHERE $4::int > 0
+ON CONFLICT (user_id, metric, day)
 DO UPDATE SET used = d.used + 1, updated_at = now()
-WHERE d.used < $3::int
+WHERE d.used < $4::int
 RETURNING used
 `
 
 type PoolDailyReserveParams struct {
 	UserID   uuid.UUID   `json:"user_id"`
+	Metric   string      `json:"metric"`
 	Day      pgtype.Date `json:"day"`
 	MaxUnits int32       `json:"max_units"`
 }
 
 func (q *Queries) PoolDailyReserve(ctx context.Context, arg PoolDailyReserveParams) (int32, error) {
-	row := q.db.QueryRow(ctx, poolDailyReserve, arg.UserID, arg.Day, arg.MaxUnits)
+	row := q.db.QueryRow(ctx, poolDailyReserve,
+		arg.UserID,
+		arg.Metric,
+		arg.Day,
+		arg.MaxUnits,
+	)
 	var used int32
 	err := row.Scan(&used)
 	return used, err
@@ -612,12 +619,13 @@ func (q *Queries) SeatTeacherPool(ctx context.Context, arg SeatTeacherPoolParams
 	return items, nil
 }
 
-const seatTeacherPremium = `-- name: SeatTeacherPremium :one
-SELECT COALESCE(sum(g.seats), 0)::int AS seats, min(g.starts_at)::timestamptz AS starts_at, max(g.ends_at)::timestamptz AS ends_at
+const seatTeacherPremium = `-- name: SeatTeacherPremium :many
+SELECT g.seats, g.starts_at, g.ends_at
 FROM class_seat_grants g JOIN users u ON u.id = g.teacher_id
 WHERE g.teacher_id = $1 AND g.class_id IS NOT NULL AND g.canceled_at IS NULL
   AND g.starts_at <= $2::timestamptz AND $2::timestamptz < g.ends_at
   AND u.role IN ('teacher', 'owner') AND u.disabled_at IS NULL
+ORDER BY g.ends_at, g.id
 `
 
 type SeatTeacherPremiumParams struct {
@@ -631,12 +639,26 @@ type SeatTeacherPremiumRow struct {
 	EndsAt   pgtype.Timestamptz `json:"ends_at"`
 }
 
-// Active seats of a teacher (classes that still exist), for "Premium while >= 5 seats".
-func (q *Queries) SeatTeacherPremium(ctx context.Context, arg SeatTeacherPremiumParams) (SeatTeacherPremiumRow, error) {
-	row := q.db.QueryRow(ctx, seatTeacherPremium, arg.TeacherID, arg.Now)
-	var i SeatTeacherPremiumRow
-	err := row.Scan(&i.Seats, &i.StartsAt, &i.EndsAt)
-	return i, err
+// Active seat grants of a teacher (classes that still exist), for "Premium while >= 5
+// seats": the service walks them by end date to find when the total drops below 5.
+func (q *Queries) SeatTeacherPremium(ctx context.Context, arg SeatTeacherPremiumParams) ([]SeatTeacherPremiumRow, error) {
+	rows, err := q.db.Query(ctx, seatTeacherPremium, arg.TeacherID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SeatTeacherPremiumRow
+	for rows.Next() {
+		var i SeatTeacherPremiumRow
+		if err := rows.Scan(&i.Seats, &i.StartsAt, &i.EndsAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const seatTrialUsed = `-- name: SeatTrialUsed :one

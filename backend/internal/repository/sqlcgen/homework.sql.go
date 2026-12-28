@@ -12,6 +12,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const classActivePaidSeats = `-- name: ClassActivePaidSeats :one
+SELECT COALESCE(sum(seats), 0)::int FROM class_seat_grants
+WHERE class_id = $1 AND canceled_at IS NULL AND source IN ('manual_payment', 'founding')
+  AND starts_at <= $2::timestamptz AND $2::timestamptz < ends_at
+`
+
+type ClassActivePaidSeatsParams struct {
+	ClassID pgtype.UUID        `json:"class_id"`
+	Now     pgtype.Timestamptz `json:"now"`
+}
+
+// Paid seats (VietQR transfer, founding price) of a class that are active now.
+func (q *Queries) ClassActivePaidSeats(ctx context.Context, arg ClassActivePaidSeatsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, classActivePaidSeats, arg.ClassID, arg.Now)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hwAdminCounts = `-- name: HwAdminCounts :many
 SELECT class_id, count(*)::int AS assignments FROM class_assignments
 WHERE class_id = ANY($1::uuid[]) GROUP BY class_id
@@ -43,11 +62,31 @@ func (q *Queries) HwAdminCounts(ctx context.Context, classIds []uuid.UUID) ([]Hw
 	return items, nil
 }
 
+const hwAutoClose = `-- name: HwAutoClose :execrows
+UPDATE class_assignments SET closed_at = $1::timestamptz, updated_at = now()
+WHERE closed_at IS NULL AND due_at < $2::timestamptz
+`
+
+type HwAutoCloseParams struct {
+	Now    pgtype.Timestamptz `json:"now"`
+	Before pgtype.Timestamptz `json:"before"`
+}
+
+// Assignments still open N days after their due date are closed (late answers stop being
+// billed to the class pool; retention then applies).
+func (q *Queries) HwAutoClose(ctx context.Context, arg HwAutoCloseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, hwAutoClose, arg.Now, arg.Before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const hwClaimTry = `-- name: HwClaimTry :one
-INSERT INTO class_assignment_results AS r (assignment_id, position, user_id, tries)
+INSERT INTO class_assignment_tries AS t (assignment_id, position, user_id, tries)
 VALUES ($1, $2, $3, 1)
-ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = r.tries + 1
-WHERE r.tries < $4::int
+ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = t.tries + 1, updated_at = now()
+WHERE t.tries < $4::int
 RETURNING tries
 `
 
@@ -59,7 +98,8 @@ type HwClaimTryParams struct {
 }
 
 // One graded try of a learner on an item, claimed atomically before any provider call: of N
-// parallel answers only max_tries get a row back.
+// parallel answers only max_tries get a row back. The count lives in class_assignment_tries
+// (kept when the learner leaves, so a re-join does not reset it).
 func (q *Queries) HwClaimTry(ctx context.Context, arg HwClaimTryParams) (int32, error) {
 	row := q.db.QueryRow(ctx, hwClaimTry,
 		arg.AssignmentID,
@@ -240,6 +280,26 @@ func (q *Queries) HwDelete(ctx context.Context, arg HwDeleteParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const hwDeleteMemberLinks = `-- name: HwDeleteMemberLinks :execrows
+DELETE FROM class_assignment_attempts l USING class_assignments a
+WHERE a.id = l.assignment_id AND a.class_id = $1 AND l.user_id = $2
+`
+
+type HwDeleteMemberLinksParams struct {
+	ClassID uuid.UUID `json:"class_id"`
+	UserID  uuid.UUID `json:"user_id"`
+}
+
+// The attempt → assignment item links of a learner in a class (their attempts stay in their
+// own history).
+func (q *Queries) HwDeleteMemberLinks(ctx context.Context, arg HwDeleteMemberLinksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, hwDeleteMemberLinks, arg.ClassID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const hwDeleteMemberResults = `-- name: HwDeleteMemberResults :execrows
 DELETE FROM class_assignment_results r USING class_assignments a
 WHERE a.id = r.assignment_id AND a.class_id = $1 AND r.user_id = $2
@@ -250,9 +310,24 @@ type HwDeleteMemberResultsParams struct {
 	UserID  uuid.UUID `json:"user_id"`
 }
 
-// A learner left or was removed: their homework results in that class go at once.
+// A learner left or was removed (or joins again after an old pod's leave): their homework
+// results in that class go at once (with HwDeleteMemberLinks and HwUnlinkMemberUsage, in the
+// same transaction). The try counts (class_assignment_tries) stay.
 func (q *Queries) HwDeleteMemberResults(ctx context.Context, arg HwDeleteMemberResultsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, hwDeleteMemberResults, arg.ClassID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwDeleteOldClosedLinks = `-- name: HwDeleteOldClosedLinks :execrows
+DELETE FROM class_assignment_attempts l USING class_assignments a
+WHERE a.id = l.assignment_id AND a.closed_at IS NOT NULL AND a.due_at < $1::timestamptz
+`
+
+func (q *Queries) HwDeleteOldClosedLinks(ctx context.Context, before pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, hwDeleteOldClosedLinks, before)
 	if err != nil {
 		return 0, err
 	}
@@ -264,9 +339,53 @@ DELETE FROM class_assignment_results r USING class_assignments a
 WHERE a.id = r.assignment_id AND a.closed_at IS NOT NULL AND a.due_at < $1::timestamptz
 `
 
-// Retention: results of closed assignments 180 days after the due date.
+// Retention: results of closed assignments 180 days after the due date (with the links, the
+// try counts and the usage linkage below, in one transaction).
 func (q *Queries) HwDeleteOldClosedResults(ctx context.Context, before pgtype.Timestamptz) (int64, error) {
 	result, err := q.db.Exec(ctx, hwDeleteOldClosedResults, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwDeleteOldClosedTries = `-- name: HwDeleteOldClosedTries :execrows
+DELETE FROM class_assignment_tries t USING class_assignments a
+WHERE a.id = t.assignment_id AND a.closed_at IS NOT NULL AND a.due_at < $1::timestamptz
+`
+
+func (q *Queries) HwDeleteOldClosedTries(ctx context.Context, before pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, hwDeleteOldClosedTries, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwDeleteOrphanLinks = `-- name: HwDeleteOrphanLinks :execrows
+DELETE FROM class_assignment_attempts l USING class_assignments a
+WHERE a.id = l.assignment_id AND NOT EXISTS (
+  SELECT 1 FROM class_members m WHERE m.class_id = a.class_id AND m.user_id = l.user_id AND m.left_at IS NULL)
+`
+
+func (q *Queries) HwDeleteOrphanLinks(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, hwDeleteOrphanLinks)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwDeleteOrphanResults = `-- name: HwDeleteOrphanResults :execrows
+DELETE FROM class_assignment_results r USING class_assignments a
+WHERE a.id = r.assignment_id AND NOT EXISTS (
+  SELECT 1 FROM class_members m WHERE m.class_id = a.class_id AND m.user_id = r.user_id AND m.left_at IS NULL)
+`
+
+// Daily sweep: results of users who are not a current member of the class (e.g. a leave
+// served by an old pod during a rolling deploy).
+func (q *Queries) HwDeleteOrphanResults(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, hwDeleteOrphanResults)
 	if err != nil {
 		return 0, err
 	}
@@ -762,6 +881,41 @@ func (q *Queries) HwMyResults(ctx context.Context, arg HwMyResultsParams) ([]HwM
 	return items, nil
 }
 
+const hwMyTries = `-- name: HwMyTries :many
+SELECT position, tries FROM class_assignment_tries WHERE assignment_id = $1 AND user_id = $2
+`
+
+type HwMyTriesParams struct {
+	AssignmentID uuid.UUID `json:"assignment_id"`
+	UserID       uuid.UUID `json:"user_id"`
+}
+
+type HwMyTriesRow struct {
+	Position int32 `json:"position"`
+	Tries    int32 `json:"tries"`
+}
+
+// The learner's claimed tries per item (also after leaving and joining again).
+func (q *Queries) HwMyTries(ctx context.Context, arg HwMyTriesParams) ([]HwMyTriesRow, error) {
+	rows, err := q.db.Query(ctx, hwMyTries, arg.AssignmentID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HwMyTriesRow
+	for rows.Next() {
+		var i HwMyTriesRow
+		if err := rows.Scan(&i.Position, &i.Tries); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const hwQuestionSets = `-- name: HwQuestionSets :many
 SELECT id, kind, topic, prompt, points, questions, source FROM ielts_question_sets
 WHERE kind = $1 AND ($2::text IS NULL OR topic ILIKE '%' || $2::text || '%' ESCAPE '\'
@@ -870,6 +1024,9 @@ func (q *Queries) HwRecordResult(ctx context.Context, arg HwRecordResultParams) 
 
 const hwRefreshFromAttempt = `-- name: HwRefreshFromAttempt :execrows
 UPDATE class_assignment_results r SET
+  graded_by = CASE WHEN r.graded_by IN ('class_pool', 'own_plan') AND (a.grading_status = 'failed' OR (a.grading_status = 'done'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(a.rubric->'not_assessed', '[]'::jsonb)) x WHERE x->>'reason' = 'grader_unavailable')))
+    THEN 'grading_failed' ELSE r.graded_by END,
   band = CASE WHEN a.rubric_score IS NULL THEN NULL ELSE round(a.rubric_score::numeric * 2) / 2 END,
   criteria = jsonb_strip_nulls(jsonb_build_object(
     'fc',  (SELECT (c->>'band')::numeric FROM jsonb_array_elements(COALESCE(a.rubric->'criteria', '[]'::jsonb)) c WHERE c->>'id' = 'fluency_coherence' AND (c->>'band')::numeric > 0 LIMIT 1),
@@ -881,7 +1038,9 @@ WHERE a.id = $1 AND r.attempt_id = a.id
 `
 
 // After the AI graded an attempt (in the background): copy ONLY the bands into the result
-// row(s) that point at it (overall band + the 4 criteria; no text leaves the attempt).
+// row(s) that point at it (overall band + the 4 criteria; no text leaves the attempt). When
+// the AI grading failed (finished with grader_unavailable criteria, or status failed) its unit
+// was given back: graded_by then says grading_failed instead of the payer.
 func (q *Queries) HwRefreshFromAttempt(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, hwRefreshFromAttempt, id)
 	if err != nil {
@@ -890,8 +1049,39 @@ func (q *Queries) HwRefreshFromAttempt(ctx context.Context, id uuid.UUID) (int64
 	return result.RowsAffected(), nil
 }
 
-const hwReleaseTry = `-- name: HwReleaseTry :exec
+const hwRefreshLinkFromAttempt = `-- name: HwRefreshLinkFromAttempt :exec
+UPDATE class_assignment_attempts l SET
+  graded_by = CASE WHEN l.graded_by IN ('class_pool', 'own_plan') AND (a.grading_status = 'failed' OR (a.grading_status = 'done'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(a.rubric->'not_assessed', '[]'::jsonb)) x WHERE x->>'reason' = 'grader_unavailable')))
+    THEN 'grading_failed' ELSE l.graded_by END
+FROM pronunciation_attempts a
+WHERE a.id = $1 AND l.attempt_id = a.id
+`
+
+// The attempt link records what actually paid, like HwRefreshFromAttempt.
+func (q *Queries) HwRefreshLinkFromAttempt(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, hwRefreshLinkFromAttempt, id)
+	return err
+}
+
+const hwReleaseResultTry = `-- name: HwReleaseResultTry :exec
 UPDATE class_assignment_results SET tries = tries - 1
+WHERE assignment_id = $1 AND position = $2 AND user_id = $3 AND tries > 0
+`
+
+type HwReleaseResultTryParams struct {
+	AssignmentID uuid.UUID `json:"assignment_id"`
+	Position     int32     `json:"position"`
+	UserID       uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) HwReleaseResultTry(ctx context.Context, arg HwReleaseResultTryParams) error {
+	_, err := q.db.Exec(ctx, hwReleaseResultTry, arg.AssignmentID, arg.Position, arg.UserID)
+	return err
+}
+
+const hwReleaseTry = `-- name: HwReleaseTry :exec
+UPDATE class_assignment_tries SET tries = tries - 1, updated_at = now()
 WHERE assignment_id = $1 AND position = $2 AND user_id = $3 AND tries > 0
 `
 
@@ -903,6 +1093,30 @@ type HwReleaseTryParams struct {
 
 func (q *Queries) HwReleaseTry(ctx context.Context, arg HwReleaseTryParams) error {
 	_, err := q.db.Exec(ctx, hwReleaseTry, arg.AssignmentID, arg.Position, arg.UserID)
+	return err
+}
+
+const hwSyncResultTries = `-- name: HwSyncResultTries :exec
+INSERT INTO class_assignment_results AS r (assignment_id, position, user_id, tries)
+VALUES ($1, $2, $3, $4::int)
+ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = EXCLUDED.tries
+`
+
+type HwSyncResultTriesParams struct {
+	AssignmentID uuid.UUID `json:"assignment_id"`
+	Position     int32     `json:"position"`
+	UserID       uuid.UUID `json:"user_id"`
+	Tries        int32     `json:"tries"`
+}
+
+// The result row (what the teacher sees) copies the claimed try count.
+func (q *Queries) HwSyncResultTries(ctx context.Context, arg HwSyncResultTriesParams) error {
+	_, err := q.db.Exec(ctx, hwSyncResultTries,
+		arg.AssignmentID,
+		arg.Position,
+		arg.UserID,
+		arg.Tries,
+	)
 	return err
 }
 
@@ -959,6 +1173,79 @@ func (q *Queries) HwTicket(ctx context.Context, arg HwTicketParams) (HwTicketRow
 		&i.VocabWordID,
 	)
 	return i, err
+}
+
+const hwUnlinkAssignmentUsage = `-- name: HwUnlinkAssignmentUsage :execrows
+UPDATE usage_events SET assignment_id = NULL WHERE assignment_id = $1
+`
+
+func (q *Queries) HwUnlinkAssignmentUsage(ctx context.Context, assignmentID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, hwUnlinkAssignmentUsage, assignmentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwUnlinkClassUsage = `-- name: HwUnlinkClassUsage :execrows
+UPDATE usage_events SET assignment_id = NULL
+WHERE assignment_id IN (SELECT id FROM class_assignments WHERE class_id = $1)
+`
+
+// A class is deleted: usage events lose their assignments of it (no FK on usage_events).
+func (q *Queries) HwUnlinkClassUsage(ctx context.Context, classID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, hwUnlinkClassUsage, classID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwUnlinkMemberUsage = `-- name: HwUnlinkMemberUsage :execrows
+UPDATE usage_events SET assignment_id = NULL
+WHERE user_id = $2 AND assignment_id IN (SELECT id FROM class_assignments WHERE class_id = $1)
+`
+
+type HwUnlinkMemberUsageParams struct {
+	ClassID uuid.UUID   `json:"class_id"`
+	UserID  pgtype.UUID `json:"user_id"`
+}
+
+// Usage events of a learner's homework in a class lose the assignment (the cost row stays).
+func (q *Queries) HwUnlinkMemberUsage(ctx context.Context, arg HwUnlinkMemberUsageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, hwUnlinkMemberUsage, arg.ClassID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwUnlinkOldClosedUsage = `-- name: HwUnlinkOldClosedUsage :execrows
+UPDATE usage_events SET assignment_id = NULL
+WHERE assignment_id IN (SELECT id FROM class_assignments WHERE closed_at IS NOT NULL AND due_at < $1::timestamptz)
+`
+
+func (q *Queries) HwUnlinkOldClosedUsage(ctx context.Context, before pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, hwUnlinkOldClosedUsage, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwUnlinkOrphanUsage = `-- name: HwUnlinkOrphanUsage :execrows
+UPDATE usage_events e SET assignment_id = NULL
+FROM class_assignments a
+WHERE e.assignment_id = a.id AND NOT EXISTS (
+  SELECT 1 FROM class_members m WHERE m.class_id = a.class_id AND m.user_id = e.user_id AND m.left_at IS NULL)
+`
+
+func (q *Queries) HwUnlinkOrphanUsage(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, hwUnlinkOrphanUsage)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const hwUpdate = `-- name: HwUpdate :exec

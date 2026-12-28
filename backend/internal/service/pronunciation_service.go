@@ -38,6 +38,9 @@ type PronunciationService struct {
 	graded func(ctx context.Context, attemptID uuid.UUID)
 }
 
+// MaxAudioUploadBytes is the largest audio upload of an answer (10 MB).
+const MaxAudioUploadBytes = 10 << 20
+
 // SetGradedHook sets a function called after an attempt's background grading was stored.
 func (s *PronunciationService) SetGradedHook(f func(ctx context.Context, attemptID uuid.UUID)) {
 	s.graded = f

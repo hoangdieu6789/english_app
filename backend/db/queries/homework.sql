@@ -95,6 +95,10 @@ WHERE a.id = sqlc.arg(id);
 SELECT position, tries, COALESCE(band, 0)::float8 AS band, criteria, score, graded_by, first_at, last_at
 FROM class_assignment_results WHERE assignment_id = $1 AND user_id = $2 ORDER BY position;
 
+-- name: HwMyTries :many
+-- The learner's claimed tries per item (also after leaving and joining again).
+SELECT position, tries FROM class_assignment_tries WHERE assignment_id = $1 AND user_id = $2;
+
 -- name: HwTicket :one
 -- What a homework answer needs to be checked: the assignment, its class, the learner's current
 -- membership and the item (NULL columns when there is no item at that position).
@@ -108,14 +112,25 @@ WHERE a.id = sqlc.arg(id);
 
 -- name: HwClaimTry :one
 -- One graded try of a learner on an item, claimed atomically before any provider call: of N
--- parallel answers only max_tries get a row back.
-INSERT INTO class_assignment_results AS r (assignment_id, position, user_id, tries)
+-- parallel answers only max_tries get a row back. The count lives in class_assignment_tries
+-- (kept when the learner leaves, so a re-join does not reset it).
+INSERT INTO class_assignment_tries AS t (assignment_id, position, user_id, tries)
 VALUES ($1, $2, $3, 1)
-ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = r.tries + 1
-WHERE r.tries < sqlc.arg(max_tries)::int
+ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = t.tries + 1, updated_at = now()
+WHERE t.tries < sqlc.arg(max_tries)::int
 RETURNING tries;
 
+-- name: HwSyncResultTries :exec
+-- The result row (what the teacher sees) copies the claimed try count.
+INSERT INTO class_assignment_results AS r (assignment_id, position, user_id, tries)
+VALUES ($1, $2, $3, sqlc.arg(tries)::int)
+ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = EXCLUDED.tries;
+
 -- name: HwReleaseTry :exec
+UPDATE class_assignment_tries SET tries = tries - 1, updated_at = now()
+WHERE assignment_id = $1 AND position = $2 AND user_id = $3 AND tries > 0;
+
+-- name: HwReleaseResultTry :exec
 UPDATE class_assignment_results SET tries = tries - 1
 WHERE assignment_id = $1 AND position = $2 AND user_id = $3 AND tries > 0;
 
@@ -136,8 +151,13 @@ ON CONFLICT (attempt_id) DO NOTHING;
 
 -- name: HwRefreshFromAttempt :execrows
 -- After the AI graded an attempt (in the background): copy ONLY the bands into the result
--- row(s) that point at it (overall band + the 4 criteria; no text leaves the attempt).
+-- row(s) that point at it (overall band + the 4 criteria; no text leaves the attempt). When
+-- the AI grading failed (finished with grader_unavailable criteria, or status failed) its unit
+-- was given back: graded_by then says grading_failed instead of the payer.
 UPDATE class_assignment_results r SET
+  graded_by = CASE WHEN r.graded_by IN ('class_pool', 'own_plan') AND (a.grading_status = 'failed' OR (a.grading_status = 'done'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(a.rubric->'not_assessed', '[]'::jsonb)) x WHERE x->>'reason' = 'grader_unavailable')))
+    THEN 'grading_failed' ELSE r.graded_by END,
   band = CASE WHEN a.rubric_score IS NULL THEN NULL ELSE round(a.rubric_score::numeric * 2) / 2 END,
   criteria = jsonb_strip_nulls(jsonb_build_object(
     'fc',  (SELECT (c->>'band')::numeric FROM jsonb_array_elements(COALESCE(a.rubric->'criteria', '[]'::jsonb)) c WHERE c->>'id' = 'fluency_coherence' AND (c->>'band')::numeric > 0 LIMIT 1),
@@ -147,15 +167,88 @@ UPDATE class_assignment_results r SET
 FROM pronunciation_attempts a
 WHERE a.id = $1 AND r.attempt_id = a.id;
 
+-- name: HwRefreshLinkFromAttempt :exec
+-- The attempt link records what actually paid, like HwRefreshFromAttempt.
+UPDATE class_assignment_attempts l SET
+  graded_by = CASE WHEN l.graded_by IN ('class_pool', 'own_plan') AND (a.grading_status = 'failed' OR (a.grading_status = 'done'
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(a.rubric->'not_assessed', '[]'::jsonb)) x WHERE x->>'reason' = 'grader_unavailable')))
+    THEN 'grading_failed' ELSE l.graded_by END
+FROM pronunciation_attempts a
+WHERE a.id = $1 AND l.attempt_id = a.id;
+
 -- name: HwDeleteMemberResults :execrows
--- A learner left or was removed: their homework results in that class go at once.
+-- A learner left or was removed (or joins again after an old pod's leave): their homework
+-- results in that class go at once (with HwDeleteMemberLinks and HwUnlinkMemberUsage, in the
+-- same transaction). The try counts (class_assignment_tries) stay.
 DELETE FROM class_assignment_results r USING class_assignments a
 WHERE a.id = r.assignment_id AND a.class_id = $1 AND r.user_id = $2;
 
+-- name: HwDeleteMemberLinks :execrows
+-- The attempt → assignment item links of a learner in a class (their attempts stay in their
+-- own history).
+DELETE FROM class_assignment_attempts l USING class_assignments a
+WHERE a.id = l.assignment_id AND a.class_id = $1 AND l.user_id = $2;
+
+-- name: HwUnlinkMemberUsage :execrows
+-- Usage events of a learner's homework in a class lose the assignment (the cost row stays).
+UPDATE usage_events SET assignment_id = NULL
+WHERE user_id = $2 AND assignment_id IN (SELECT id FROM class_assignments WHERE class_id = $1);
+
+-- name: HwUnlinkClassUsage :execrows
+-- A class is deleted: usage events lose their assignments of it (no FK on usage_events).
+UPDATE usage_events SET assignment_id = NULL
+WHERE assignment_id IN (SELECT id FROM class_assignments WHERE class_id = $1);
+
+-- name: HwUnlinkAssignmentUsage :execrows
+UPDATE usage_events SET assignment_id = NULL WHERE assignment_id = $1;
+
+-- name: HwAutoClose :execrows
+-- Assignments still open N days after their due date are closed (late answers stop being
+-- billed to the class pool; retention then applies).
+UPDATE class_assignments SET closed_at = sqlc.arg(now)::timestamptz, updated_at = now()
+WHERE closed_at IS NULL AND due_at < sqlc.arg(before)::timestamptz;
+
 -- name: HwDeleteOldClosedResults :execrows
--- Retention: results of closed assignments 180 days after the due date.
+-- Retention: results of closed assignments 180 days after the due date (with the links, the
+-- try counts and the usage linkage below, in one transaction).
 DELETE FROM class_assignment_results r USING class_assignments a
 WHERE a.id = r.assignment_id AND a.closed_at IS NOT NULL AND a.due_at < sqlc.arg(before)::timestamptz;
+
+-- name: HwDeleteOldClosedLinks :execrows
+DELETE FROM class_assignment_attempts l USING class_assignments a
+WHERE a.id = l.assignment_id AND a.closed_at IS NOT NULL AND a.due_at < sqlc.arg(before)::timestamptz;
+
+-- name: HwDeleteOldClosedTries :execrows
+DELETE FROM class_assignment_tries t USING class_assignments a
+WHERE a.id = t.assignment_id AND a.closed_at IS NOT NULL AND a.due_at < sqlc.arg(before)::timestamptz;
+
+-- name: HwUnlinkOldClosedUsage :execrows
+UPDATE usage_events SET assignment_id = NULL
+WHERE assignment_id IN (SELECT id FROM class_assignments WHERE closed_at IS NOT NULL AND due_at < sqlc.arg(before)::timestamptz);
+
+-- name: HwDeleteOrphanResults :execrows
+-- Daily sweep: results of users who are not a current member of the class (e.g. a leave
+-- served by an old pod during a rolling deploy).
+DELETE FROM class_assignment_results r USING class_assignments a
+WHERE a.id = r.assignment_id AND NOT EXISTS (
+  SELECT 1 FROM class_members m WHERE m.class_id = a.class_id AND m.user_id = r.user_id AND m.left_at IS NULL);
+
+-- name: HwDeleteOrphanLinks :execrows
+DELETE FROM class_assignment_attempts l USING class_assignments a
+WHERE a.id = l.assignment_id AND NOT EXISTS (
+  SELECT 1 FROM class_members m WHERE m.class_id = a.class_id AND m.user_id = l.user_id AND m.left_at IS NULL);
+
+-- name: HwUnlinkOrphanUsage :execrows
+UPDATE usage_events e SET assignment_id = NULL
+FROM class_assignments a
+WHERE e.assignment_id = a.id AND NOT EXISTS (
+  SELECT 1 FROM class_members m WHERE m.class_id = a.class_id AND m.user_id = e.user_id AND m.left_at IS NULL);
+
+-- name: ClassActivePaidSeats :one
+-- Paid seats (VietQR transfer, founding price) of a class that are active now.
+SELECT COALESCE(sum(seats), 0)::int FROM class_seat_grants
+WHERE class_id = $1 AND canceled_at IS NULL AND source IN ('manual_payment', 'founding')
+  AND starts_at <= sqlc.arg(now)::timestamptz AND sqlc.arg(now)::timestamptz < ends_at;
 
 -- name: HwLockAttempt :one
 SELECT id FROM pronunciation_attempts WHERE id = $1 FOR UPDATE;

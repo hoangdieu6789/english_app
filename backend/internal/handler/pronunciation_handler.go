@@ -20,7 +20,7 @@ import (
 	"englishapp/backend/internal/service"
 )
 
-const maxAudioUploadBytes = 10 << 20 // 10 MB
+const maxAudioUploadBytes = service.MaxAudioUploadBytes
 
 type PronunciationHandler struct {
 	svc       *service.PronunciationService
@@ -73,9 +73,12 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing referenceText")
 	}
 
-	questionSetID, err := h.questionSetID(c, taskType)
-	if err != nil {
-		return err
+	ticket, homework := middleware.HomeworkTicket(c)
+	var questionSetID *uuid.UUID
+	if !homework { // homework: the item's set (below); the form's questionSetId is ignored
+		if questionSetID, err = h.questionSetID(c, taskType); err != nil {
+			return err
+		}
 	}
 
 	fileHeader, err := c.FormFile("audio")
@@ -103,7 +106,6 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 		QuestionSetID: questionSetID,
 		FeedbackLang:  attemptLang(c),
 	}
-	ticket, homework := middleware.HomeworkTicket(c)
 	if homework {
 		// The server's frozen item, not what the page sent.
 		task.Prompt, task.QuestionSetID = ticket.TaskPrompt(), ticket.QuestionSetID
@@ -124,6 +126,7 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	middleware.MarkProviderCall(c) // a homework unit is billed from here unless Azure fails
 	attempt, err := h.svc.SubmitAttempt(c.Request().Context(), uid, audioBytes, referenceText, task)
 	if err != nil {
 		grading.giveBack()
@@ -139,7 +142,7 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 		grading.giveBack() // the LLM step did not start (no LLM, rubric error): nothing to count
 	}
 	if homework {
-		if task.GradingLocked {
+		if task.GradingLocked && gradedBy != service.GradedByLockedPool && gradedBy != service.GradedByLockedDaily {
 			gradedBy = service.GradedByLocked
 		}
 		if err := h.homework.RecordAttempt(c.Request().Context(), ticket, attempt, gradedBy); err != nil {
@@ -156,7 +159,10 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 // reserveHomeworkGrading bills the LLM step of a homework answer: the class pool first
 // (class_grading; the learner holds a seat, the pool has units, under the daily cap), else
 // the learner's own ielts_grading (reserveGrading: over it the answer is locked, plan_limit).
-// gradedBy says who paid (class_pool / own_plan); locked is set by the caller.
+// gradedBy says who paid (class_pool / own_plan); locked is set by the caller. A seat holder
+// whose pool is empty (or daily cap reached) and whose plan is over too is locked with reason
+// class_pool_empty / class_pool_daily (gradedBy locked_pool / locked_daily): the class is the
+// cause, the page shows no Premium upsell.
 func (h *PronunciationHandler) reserveHomeworkGrading(c echo.Context, uid uuid.UUID, task *service.SpeakingTask, t *service.HomeworkTicket) (gradingUnit, string, error) {
 	own := service.GradedByOwn
 	if middleware.HomeworkPooled(c) {
@@ -167,7 +173,7 @@ func (h *PronunciationHandler) reserveHomeworkGrading(c echo.Context, uid uuid.U
 		return g, own, err
 	}
 	ctx := c.Request().Context()
-	pr, err := h.homework.ReservePool(ctx, t, service.MetricClassGrading)
+	pr, miss, err := h.homework.ReservePool(ctx, t, service.MetricClassGrading)
 	if err != nil {
 		var qe *service.QuotaError
 		if errors.As(err, &qe) {
@@ -185,6 +191,16 @@ func (h *PronunciationHandler) reserveHomeworkGrading(c echo.Context, uid uuid.U
 	}
 	if pr == nil {
 		g, err := h.reserveGrading(c, uid, task)
+		if err == nil && task.GradingLocked && task.GradingLockReason == "" {
+			switch miss {
+			case service.PoolEmpty:
+				task.GradingLockReason = middleware.ReasonClassPoolEmpty
+				return g, service.GradedByLockedPool, nil
+			case service.PoolDailyCap:
+				task.GradingLockReason = middleware.ReasonClassPoolDaily
+				return g, service.GradedByLockedDaily, nil
+			}
+		}
 		return g, service.GradedByOwn, err
 	}
 	once := &sync.Once{}
@@ -382,6 +398,7 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 	if secs, _, ok := service.AudioLevel(audio); ok {
 		c.Set(middleware.ContextKeyUsageUnits, service.UsageUnits{Provider: "azure_speech", Unit: "seconds", Units: secs})
 	}
+	middleware.MarkProviderCall(c) // a homework unit is billed from here unless Azure fails
 	res, err := h.svc.ScoreWord(c.Request().Context(), audio, word)
 	if err != nil {
 		var noSpeech *service.NoSpeechError

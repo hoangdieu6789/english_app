@@ -44,13 +44,15 @@ SELECT count(*)::int FROM class_members m, class_members me
 WHERE me.class_id = $1 AND me.user_id = $2 AND me.left_at IS NULL
   AND m.class_id = me.class_id AND m.left_at IS NULL AND (m.joined_at, m.id) <= (me.joined_at, me.id);
 
--- name: SeatTeacherPremium :one
--- Active seats of a teacher (classes that still exist), for "Premium while >= 5 seats".
-SELECT COALESCE(sum(g.seats), 0)::int AS seats, min(g.starts_at)::timestamptz AS starts_at, max(g.ends_at)::timestamptz AS ends_at
+-- name: SeatTeacherPremium :many
+-- Active seat grants of a teacher (classes that still exist), for "Premium while >= 5
+-- seats": the service walks them by end date to find when the total drops below 5.
+SELECT g.seats, g.starts_at, g.ends_at
 FROM class_seat_grants g JOIN users u ON u.id = g.teacher_id
 WHERE g.teacher_id = $1 AND g.class_id IS NOT NULL AND g.canceled_at IS NULL
   AND g.starts_at <= sqlc.arg(now)::timestamptz AND sqlc.arg(now)::timestamptz < g.ends_at
-  AND u.role IN ('teacher', 'owner') AND u.disabled_at IS NULL;
+  AND u.role IN ('teacher', 'owner') AND u.disabled_at IS NULL
+ORDER BY g.ends_at, g.id;
 
 -- name: PoolReserve :one
 -- The atomic check-and-increment of the class pool (as ReserveUsage). No row = empty.
@@ -67,16 +69,16 @@ UPDATE class_pool_usage SET used = used - 1, updated_at = now()
 WHERE class_id = $1 AND metric = $2 AND period_start = $3 AND used > 0;
 
 -- name: PoolDailyReserve :one
-INSERT INTO class_pool_daily AS d (user_id, day, used, updated_at)
-SELECT sqlc.arg(user_id), sqlc.arg(day), 1, now()
+INSERT INTO class_pool_daily AS d (user_id, metric, day, used, updated_at)
+SELECT sqlc.arg(user_id), sqlc.arg(metric), sqlc.arg(day), 1, now()
 WHERE sqlc.arg(max_units)::int > 0
-ON CONFLICT (user_id, day)
+ON CONFLICT (user_id, metric, day)
 DO UPDATE SET used = d.used + 1, updated_at = now()
 WHERE d.used < sqlc.arg(max_units)::int
 RETURNING used;
 
 -- name: PoolDailyRelease :exec
-UPDATE class_pool_daily SET used = used - 1, updated_at = now() WHERE user_id = $1 AND day = $2 AND used > 0;
+UPDATE class_pool_daily SET used = used - 1, updated_at = now() WHERE user_id = $1 AND metric = $2 AND day = $3 AND used > 0;
 
 -- name: PoolUsage :many
 SELECT metric, used FROM class_pool_usage WHERE class_id = $1 AND period_start = $2;

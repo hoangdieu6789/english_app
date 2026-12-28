@@ -43,8 +43,13 @@ CREATE TABLE class_assignment_items (
 );
 CREATE INDEX idx_class_assignment_items_vocab ON class_assignment_items(vocab_word_id) WHERE vocab_word_id IS NOT NULL;
 
--- One row per learner and item. tries = graded tries claimed (at most 2; a failed call gives
--- its try back). The row is "done" once last_at is set (a graded try was stored).
+-- One row per learner and item. tries = graded tries claimed (at most 2; a call refused
+-- before any provider call or refunded gives its try back; a copy of
+-- class_assignment_tries.tries). The row is "done" once last_at is set (a graded try was
+-- stored). graded_by: who paid the AI grading of the latest try (class_pool, own_plan),
+-- locked (over the learner's plan), locked_pool / locked_daily (the learner holds a seat but
+-- the class pool is empty / the learner reached the pool's daily cap, and the own plan is
+-- over too), grading_failed (the AI grading failed and its unit was given back).
 CREATE TABLE class_assignment_results (
   assignment_id UUID NOT NULL,
   position      INT  NOT NULL,
@@ -54,7 +59,7 @@ CREATE TABLE class_assignment_results (
   band          NUMERIC(2,1) NULL CONSTRAINT class_assignment_results_band_check CHECK (band BETWEEN 0 AND 9),
   criteria      JSONB NULL,     -- {"fc","lr","gra","p"}: bands only, never text
   score         REAL NULL CONSTRAINT class_assignment_results_score_check CHECK (score BETWEEN 0 AND 100),
-  graded_by     TEXT NULL CONSTRAINT class_assignment_results_graded_by_check CHECK (graded_by IN ('class_pool', 'own_plan', 'locked')),
+  graded_by     TEXT NULL CONSTRAINT class_assignment_results_graded_by_check CHECK (graded_by IN ('class_pool', 'own_plan', 'locked', 'locked_pool', 'locked_daily', 'grading_failed')),
   first_at      TIMESTAMPTZ NULL,
   last_at       TIMESTAMPTZ NULL,
   PRIMARY KEY (assignment_id, position, user_id),
@@ -63,6 +68,21 @@ CREATE TABLE class_assignment_results (
 CREATE INDEX idx_class_assignment_results_user ON class_assignment_results(user_id);
 CREATE INDEX idx_class_assignment_results_attempt ON class_assignment_results(attempt_id) WHERE attempt_id IS NOT NULL;
 
+-- Graded tries a learner claimed per item: the cap of 2 tries per item. Kept when the learner
+-- leaves or is removed (leaving deletes the results, not this count, so leaving and joining
+-- again does not reset the tries; counts only, never shown to the teacher on their own);
+-- deleted with the assignment, the account or by the retention clean-up.
+CREATE TABLE class_assignment_tries (
+  assignment_id UUID NOT NULL,
+  position      INT  NOT NULL,
+  user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tries         INT  NOT NULL DEFAULT 0 CONSTRAINT class_assignment_tries_tries_check CHECK (tries BETWEEN 0 AND 2),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (assignment_id, position, user_id),
+  FOREIGN KEY (assignment_id, position) REFERENCES class_assignment_items(assignment_id, position) ON DELETE CASCADE
+);
+CREATE INDEX idx_class_assignment_tries_user ON class_assignment_tries(user_id);
+
 -- Every homework attempt and the item it answered (the learner's own history keeps the attempt
 -- when the assignment is deleted: only this link goes).
 CREATE TABLE class_assignment_attempts (
@@ -70,7 +90,7 @@ CREATE TABLE class_assignment_attempts (
   assignment_id UUID NOT NULL REFERENCES class_assignments(id) ON DELETE CASCADE,
   position      INT  NOT NULL,
   user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  graded_by     TEXT NOT NULL CONSTRAINT class_assignment_attempts_graded_by_check CHECK (graded_by IN ('class_pool', 'own_plan', 'locked')),
+  graded_by     TEXT NOT NULL CONSTRAINT class_assignment_attempts_graded_by_check CHECK (graded_by IN ('class_pool', 'own_plan', 'locked', 'locked_pool', 'locked_daily', 'grading_failed')),
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_class_assignment_attempts_assignment ON class_assignment_attempts(assignment_id, position);

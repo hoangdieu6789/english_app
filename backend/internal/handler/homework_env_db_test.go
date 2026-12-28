@@ -28,15 +28,24 @@ import (
 )
 
 // hwScorer is a fake Azure scorer (the sample segment of the rubric examples); fail = a
-// provider failure (refunded).
+// provider failure (refunded); noSpeech = Azure answered but heard no speech (billed, 422);
+// calls counts the provider calls.
 type hwScorer struct {
-	raw  []byte
-	fail *atomic.Bool
+	raw      []byte
+	fail     *atomic.Bool
+	noSpeech *atomic.Bool
+	calls    *atomic.Int32
 }
 
 func (f hwScorer) Score(context.Context, []byte, string) (*service.ScoreResult, error) {
+	if f.calls != nil {
+		f.calls.Add(1)
+	}
 	if f.fail != nil && f.fail.Load() {
 		return nil, fmt.Errorf("azure: %w", service.ErrUpstream)
+	}
+	if f.noSpeech != nil && f.noSpeech.Load() {
+		return nil, &service.NoSpeechError{Status: "InitialSilenceTimeout"}
 	}
 	p := float32(87.8)
 	return &service.ScoreResult{
@@ -75,12 +84,14 @@ func (hwStorage) Save(context.Context, []byte) (string, error) {
 
 type homeworkEnv struct {
 	*adminEnv
-	ent       *service.EntitlementService
-	hw        *service.HomeworkService
-	pron      *service.PronunciationService
-	llmFail   *atomic.Bool
-	scoreFail *atomic.Bool
-	llmCalls  *atomic.Int32
+	ent        *service.EntitlementService
+	hw         *service.HomeworkService
+	pron       *service.PronunciationService
+	llmFail    *atomic.Bool
+	scoreFail  *atomic.Bool
+	noSpeech   *atomic.Bool
+	llmCalls   *atomic.Int32
+	scoreCalls *atomic.Int32
 }
 
 // newHomeworkEnv: dayCap = AI_DAILY_LIMIT_PER_USER (0 = off).
@@ -104,7 +115,7 @@ func newHomeworkEnv(t *testing.T, dayCap int) *homeworkEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	he := &homeworkEnv{adminEnv: env, llmFail: &atomic.Bool{}, scoreFail: &atomic.Bool{}, llmCalls: &atomic.Int32{}}
+	he := &homeworkEnv{adminEnv: env, llmFail: &atomic.Bool{}, scoreFail: &atomic.Bool{}, noSpeech: &atomic.Bool{}, llmCalls: &atomic.Int32{}, scoreCalls: &atomic.Int32{}}
 	users := repository.NewUserRepository(pool)
 	authSvc := service.NewAuthService(users, repository.NewRefreshTokenRepository(pool), env.cfg)
 	authSvc.UseTransactions(repository.NewAuthTxRunner(pool))
@@ -113,7 +124,7 @@ func newHomeworkEnv(t *testing.T, dayCap int) *homeworkEnv {
 	he.ent = service.NewEntitlementService(db, dayCap, 0)
 	he.hw = service.NewHomeworkService(db, he.ent, env.cfg)
 	grader := service.NewSpeakingGrader(cfgR, hwLLM{reply: string(eval), fail: he.llmFail, calls: he.llmCalls}, nil)
-	he.pron = service.NewPronunciationService(hwScorer{raw: arr[0], fail: he.scoreFail}, grader, hwStorage{}, repository.NewPronunciationRepository(pool))
+	he.pron = service.NewPronunciationService(hwScorer{raw: arr[0], fail: he.scoreFail, noSpeech: he.noSpeech, calls: he.scoreCalls}, grader, hwStorage{}, repository.NewPronunciationRepository(pool))
 	he.pron.SetGradedHook(he.hw.AttemptGraded)
 	jwtAuth := middleware.NewJWTAuth(env.cfg)
 	jwtAuth.SetAccessLookup(repository.NewAccessRepository(pool))

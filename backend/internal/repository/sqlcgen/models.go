@@ -110,6 +110,14 @@ type ClassAssignmentResult struct {
 	LastAt       pgtype.Timestamptz `json:"last_at"`
 }
 
+type ClassAssignmentTry struct {
+	AssignmentID uuid.UUID          `json:"assignment_id"`
+	Position     int32              `json:"position"`
+	UserID       uuid.UUID          `json:"user_id"`
+	Tries        int32              `json:"tries"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ClassJoinAttempt struct {
 	UserID      uuid.UUID          `json:"user_id"`
 	WindowStart pgtype.Timestamptz `json:"window_start"`
@@ -129,6 +137,7 @@ type ClassMember struct {
 
 type ClassPoolDaily struct {
 	UserID    uuid.UUID          `json:"user_id"`
+	Metric    string             `json:"metric"`
 	Day       pgtype.Date        `json:"day"`
 	Used      int32              `json:"used"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`

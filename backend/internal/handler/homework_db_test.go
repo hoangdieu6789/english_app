@@ -228,7 +228,9 @@ func TestDBHomeworkLearnerFlow(t *testing.T) {
 		pos  int
 		task string
 	}{"part2 for a part1 item": {1, "part2"}, "position 9": {9, "part1"}, "shadowing": {1, "shadowing"}} {
-		if r := env.answer(learner, a.Assignment.ID, tc.pos, tc.task); r.code != 400 || r.errCode() != "assignment_item_mismatch" {
+		r := env.answer(learner, a.Assignment.ID, tc.pos, tc.task)
+		// shadowing is no homework task type: refused by the meter's form check (400).
+		if r.code != 400 || (tc.task != "shadowing" && r.errCode() != "assignment_item_mismatch") {
 			t.Errorf("%s: %d %s", name, r.code, r.body)
 		}
 	}
@@ -572,7 +574,7 @@ func TestDBHomeworkPoolFirst(t *testing.T) {
 		t.Fatalf("speech after Azure failure: %d", s)
 	}
 	// Daily cap: 20 pool-graded answers a day → the 21st uses the own plan.
-	if _, err := env.pool.Exec(context.Background(), `UPDATE class_pool_daily SET used = 20 WHERE user_id = $1`, seatedID); err != nil {
+	if _, err := env.pool.Exec(context.Background(), `UPDATE class_pool_daily SET used = 20 WHERE user_id = $1 AND metric = 'class_grading'`, seatedID); err != nil {
 		t.Fatal(err)
 	}
 	env.expect(env.answer(seated, b.Assignment.ID, 1, "part1"), 201, "over the daily cap")
@@ -583,7 +585,7 @@ func TestDBHomeworkPoolFirst(t *testing.T) {
 		t.Fatalf("over the cap: graded by %s, own grading %d", lastBy, env.used(seatedID, "ielts_grading"))
 	}
 	// Pool empty: both units fall back to the own plan.
-	if _, err := env.pool.Exec(context.Background(), `UPDATE class_pool_daily SET used = 0 WHERE user_id = $1`, seatedID); err != nil {
+	if _, err := env.pool.Exec(context.Background(), `UPDATE class_pool_daily SET used = 0 WHERE user_id = $1 AND metric = 'class_grading'`, seatedID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.pool.Exec(context.Background(), `UPDATE class_pool_usage SET used = 150 WHERE class_id = $1`, c.ID); err != nil {

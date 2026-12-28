@@ -140,6 +140,14 @@ const (
 	MsgHwInvalid          = "assignment_invalid"
 	MsgHwNote             = "assignment_note"
 	MsgHwDue              = "assignment_due"
+	MsgHwTitle            = "assignment_title_invalid"
+	MsgHwTitleHidden      = "assignment_title_hidden"
+	MsgHwTitleBlank       = "assignment_title_blank"
+	MsgHwClassArchived    = "assignment_class_archived"
+	MsgHwReopenDue        = "assignment_reopen_due"
+	MsgClassHasPaidSeats  = "class_has_paid_seats"
+	MsgHwPoolEmpty        = "homework_pool_empty"
+	MsgHwPoolDaily        = "homework_pool_daily"
 	MsgWordCount          = "word_count"
 	MsgWordUnknown        = "word_unknown"
 	MsgSeatInvalid        = "seat_invalid"
@@ -206,6 +214,14 @@ var backendMessages = map[string]map[string]string{
 		MsgHwInvalid:             "Bài tập chưa hợp lệ. Kiểm tra loại bài, chủ đề và tiêu đề (1–80 ký tự).",
 		MsgHwNote:                "Lời nhắn tối đa 500 ký tự và không được chứa ký tự ẩn.",
 		MsgHwDue:                 "Hạn nộp phải sau thời điểm hiện tại và trong vòng 180 ngày.",
+		MsgHwTitle:               "Tiêu đề bài tập cần từ 1 đến 80 ký tự.",
+		MsgHwTitleHidden:         "Tiêu đề bài tập không được chứa ký tự ẩn (ký tự điều khiển hoặc định dạng).",
+		MsgHwTitleBlank:          "Tiêu đề bài tập cần ít nhất một chữ, số, biểu tượng hoặc emoji nhìn thấy được.",
+		MsgHwClassArchived:       "Lớp đã được lưu trữ nên không mở lại bài tập được. Hãy mở lại lớp trước.",
+		MsgHwReopenDue:           "Hạn nộp đã qua hơn 30 ngày. Hãy đặt hạn nộp mới rồi mở lại bài tập.",
+		MsgHwPoolEmpty:           "Lớp đã dùng hết lượt chấm AI của tháng này; giáo viên có thể thêm lượt.",
+		MsgHwPoolDaily:           "Hôm nay bạn đã dùng hết %d lượt chấm do lớp trả. Hãy thử lại vào ngày mai.",
+		MsgClassHasPaidSeats:     "Lớp còn chỗ đã thanh toán đang dùng nên không xoá được. Hãy lưu trữ lớp, hoặc liên hệ quản trị viên để chuyển hay huỷ chỗ trước.",
 		MsgWordCount:             "Danh sách cần từ %d đến %d từ khác nhau.",
 		MsgWordUnknown:           "Các từ này chưa có trong danh sách từ của ứng dụng: %s.",
 		MsgSeatInvalid:           "Thông tin cấp chỗ chưa hợp lệ. Kiểm tra số chỗ, số tháng, nguồn và mã giao dịch.",
@@ -287,6 +303,14 @@ var backendMessages = map[string]map[string]string{
 		MsgHwInvalid:             "The assignment is not valid. Check the type, the topic and the title (1-80 characters).",
 		MsgHwNote:                "A note can have at most 500 characters and no hidden characters.",
 		MsgHwDue:                 "The due date must be in the future and within 180 days.",
+		MsgHwTitle:               "An assignment title needs 1 to 80 characters.",
+		MsgHwTitleHidden:         "An assignment title can't contain hidden characters (control or formatting marks).",
+		MsgHwTitleBlank:          "An assignment title needs at least one letter, digit, symbol or emoji that you can see.",
+		MsgHwClassArchived:       "The class is archived, so the assignment can't be reopened. Reopen the class first.",
+		MsgHwReopenDue:           "The due date was more than 30 days ago. Set a new due date, then reopen the assignment.",
+		MsgHwPoolEmpty:           "Your class has used this month's AI grading; your teacher can add more.",
+		MsgHwPoolDaily:           "You have used today's %d class-paid answers. Try again tomorrow.",
+		MsgClassHasPaidSeats:     "This class still has paid seats in use, so it can't be deleted. Archive the class, or ask an admin to move or cancel the seats first.",
 		MsgWordCount:             "A word list needs %d to %d different words.",
 		MsgWordUnknown:           "These words are not in the app word list yet: %s.",
 		MsgSeatInvalid:           "The seat grant is not valid. Check the seats, months, source and payment reference.",

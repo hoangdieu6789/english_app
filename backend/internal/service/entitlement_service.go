@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -295,6 +296,46 @@ func runOf(blocks []planBlock, plan string, b planBlock) (time.Time, time.Time) 
 // are not editable in the admin).
 const seatPremiumRank = 2
 
+// seatSpan is one active seat grant (seats, start, end).
+type seatSpan struct {
+	seats      int
+	start, end time.Time
+}
+
+func seatSpans(rows []sqlcgen.SeatTeacherPremiumRow) []seatSpan {
+	out := make([]seatSpan, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, seatSpan{seats: int(r.Seats), start: r.StartsAt.Time, end: r.EndsAt.Time})
+	}
+	return out
+}
+
+// seatPremiumRun is the Premium run of a teacher's ACTIVE seat grants (round-1 review): ok
+// when they hold SeatPremiumMin+ seats now; end is the first moment the total drops below
+// SeatPremiumMin (grants walked in end order), not the end of the longest grant, so the plan's
+// end date and the renewal banner are right (5 seats for 3 days + 1 for 12 months: 3 days).
+func seatPremiumRun(grants []seatSpan) (start, end time.Time, ok bool) {
+	total := 0
+	for _, g := range grants {
+		total += g.seats
+		if start.IsZero() || g.start.Before(start) {
+			start = g.start
+		}
+	}
+	if total < SeatPremiumMin {
+		return time.Time{}, time.Time{}, false
+	}
+	sorted := slices.Clone(grants)
+	slices.SortStableFunc(sorted, func(a, b seatSpan) int { return a.end.Compare(b.end) })
+	for _, g := range sorted {
+		total -= g.seats
+		if total < SeatPremiumMin {
+			return start, g.end, true
+		}
+	}
+	return start, sorted[len(sorted)-1].end, true // not reached: the total ends at 0
+}
+
 // State is the user's effective plan and its limits.
 func (s *EntitlementService) State(ctx context.Context, userID uuid.UUID) (PlanState, []Limit, error) {
 	return s.stateOn(ctx, s.db, userID)
@@ -308,10 +349,10 @@ func (s *EntitlementService) stateOn(ctx context.Context, db *repository.Billing
 	blocks := toBlocks(rows)
 	// CLS-002 A2: a teacher with SeatPremiumMin+ active class seats has Premium meanwhile
 	// (one Premium block over the active seat grants; no grace after them).
-	if seats, err := db.SeatTeacherPremium(ctx, sqlcgen.SeatTeacherPremiumParams{TeacherID: userID, Now: repository.TS(s.now())}); err != nil {
+	if grants, err := db.SeatTeacherPremium(ctx, sqlcgen.SeatTeacherPremiumParams{TeacherID: userID, Now: repository.TS(s.now())}); err != nil {
 		return PlanState{}, nil, fmt.Errorf("teacher seats: %w", err)
-	} else if seats.Seats >= SeatPremiumMin && seats.StartsAt.Valid && seats.EndsAt.Valid {
-		blocks = append(blocks, planBlock{plan: PlanPremium, rank: seatPremiumRank, start: seats.StartsAt.Time, end: seats.EndsAt.Time, source: "class_seats"})
+	} else if start, end, ok := seatPremiumRun(seatSpans(grants)); ok {
+		blocks = append(blocks, planBlock{plan: PlanPremium, rank: seatPremiumRank, start: start, end: end, source: "class_seats"})
 	}
 	st := ResolvePlan(blocks, s.now())
 	lrows, err := db.ListPlanLimitsFor(ctx, st.Code)

@@ -23,9 +23,11 @@ import (
 // active seat adds SeatGradingUnits class_grading + SeatSpeechUnits class_speech per UTC
 // month to the class pool. A homework answer of a learner who holds a seat takes its units
 // from the pool FIRST (atomic per class), then from the learner's own plan, then the answer is
-// locked as today (plan_limit). Safety: at most PoolDailyAnswers pool-graded answers per
+// locked (locked_pool: the class pool is the cause, no Premium upsell). Safety: at most
+// PoolDailyAnswers pool-graded answers and PoolDailySpeech pool pronunciation scores per
 // learner per UTC day, 2 graded tries per item, the AI_DAILY_LIMIT_PER_USER kill switch
-// counts pool answers too, and a provider failure gives the pool unit back.
+// counts pool answers too, and every outcome except a billed provider call gives the pool
+// unit back (a request refused before the provider call, a provider failure).
 const (
 	MetricClassGrading = "class_grading"
 	MetricClassSpeech  = "class_speech"
@@ -33,6 +35,7 @@ const (
 	SeatGradingUnits   = 40  // class_grading per active seat per month
 	SeatSpeechUnits    = 150 // class_speech per active seat per month
 	PoolDailyAnswers   = 20  // pool-graded answers per learner per UTC day
+	PoolDailySpeech    = 80  // pool pronunciation scores per learner per UTC day (a 30-word list twice + some)
 	SeatPremiumMin     = 5   // a teacher with this many active seats has Premium
 	SeatMinPaid        = 5   // paid grants: at least 5 seats
 	SeatMaxSeats       = 200 //
@@ -397,8 +400,26 @@ type PoolReservation struct {
 	Metric  string
 	start   pgtype.Date
 	day     pgtype.Date
-	daily   bool // a class_pool_daily unit (graded answers)
+	daily   bool // a class_pool_daily unit of Metric
 	aiTotal bool // a kill-switch unit
+}
+
+// PoolMiss says why ReservePool took no pool unit.
+type PoolMiss int
+
+const (
+	PoolTaken    PoolMiss = iota // a unit was taken (the reservation is not nil)
+	PoolNoSeat                   // the learner holds no seat (or the class has none): their own plan pays
+	PoolEmpty                    // the learner holds a seat but this month's pool is used up
+	PoolDailyCap                 // the learner holds a seat but reached the pool's daily cap
+)
+
+// poolDailyCap is the per-learner daily cap of a pool metric.
+func poolDailyCap(metric string) int {
+	if metric == MetricClassGrading {
+		return PoolDailyAnswers
+	}
+	return PoolDailySpeech
 }
 
 // poolUnits is the per-seat units of a pool metric.
@@ -410,19 +431,20 @@ func poolUnits(metric string) int {
 }
 
 // ReservePool takes one unit of metric (class_grading or class_speech) from the class pool
-// of the ticket's class, if the learner holds a seat (join order up to the active seats) and
-// the pool has units; class_grading also needs the learner's daily cap (PoolDailyAnswers).
-// nil, nil = no pool unit (no seat, empty pool, cap reached): the caller falls back to the
-// learner's own plan. A disabled account: ErrAccountDisabled. The kill switch counts the
-// unit too (over it: *QuotaError with Cap, no fallback: every plan has the same cap).
-func (s *HomeworkService) ReservePool(ctx context.Context, t *HomeworkTicket, metric string) (*PoolReservation, error) {
+// of the ticket's class, if the learner holds a seat (join order up to the active seats), the
+// pool has units and the learner is under the pool's daily cap of metric (PoolDailyAnswers /
+// PoolDailySpeech). nil + a PoolMiss = no pool unit (no seat, empty pool, cap reached): the
+// caller falls back to the learner's own plan. A disabled account: ErrAccountDisabled. The
+// kill switch counts the unit too (over it: *QuotaError with Cap, no fallback: every plan has
+// the same cap).
+func (s *HomeworkService) ReservePool(ctx context.Context, t *HomeworkTicket, metric string) (*PoolReservation, PoolMiss, error) {
 	if t == nil || (metric != MetricClassGrading && metric != MetricClassSpeech) {
-		return nil, nil
+		return nil, PoolNoSeat, nil
 	}
 	now := s.now()
 	start, _ := s.period()
 	r := &PoolReservation{ClassID: t.ClassID, UserID: t.UserID, Metric: metric, start: start, day: repository.Date(now)}
-	got := false
+	got, miss := false, PoolNoSeat
 	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
 		dis, err := tx.UserDisabledAt(ctx, t.UserID)
 		if repository.IsNoRows(err) || (err == nil && dis.Valid) {
@@ -449,19 +471,19 @@ func (s *HomeworkService) ReservePool(ctx context.Context, t *HomeworkTicket, me
 			ClassID: t.ClassID, Metric: metric, PeriodStart: start, MaxUnits: seats.Seats * int32(poolUnits(metric)),
 		}); err != nil {
 			if repository.IsNoRows(err) {
+				miss = PoolEmpty
 				return nil
 			}
 			return err
 		}
-		if metric == MetricClassGrading {
-			if _, err := tx.PoolDailyReserve(ctx, sqlcgen.PoolDailyReserveParams{UserID: t.UserID, Day: r.day, MaxUnits: PoolDailyAnswers}); err != nil {
-				if repository.IsNoRows(err) {
-					return errPoolSkip // roll back the pool unit, fall back to the own plan
-				}
-				return err
+		if _, err := tx.PoolDailyReserve(ctx, sqlcgen.PoolDailyReserveParams{UserID: t.UserID, Metric: metric, Day: r.day, MaxUnits: int32(poolDailyCap(metric))}); err != nil {
+			if repository.IsNoRows(err) {
+				miss = PoolDailyCap
+				return errPoolSkip // roll back the pool unit, fall back to the own plan
 			}
-			r.daily = true
+			return err
 		}
+		r.daily = true
 		if s.ent != nil && s.ent.dayCap > 0 {
 			if _, err := tx.ReserveUsage(ctx, sqlcgen.ReserveUsageParams{
 				UserID: t.UserID, Metric: MetricAITotal, Period: PeriodDay, PeriodStart: r.day, MaxUnits: int32(s.ent.dayCap),
@@ -477,15 +499,15 @@ func (s *HomeworkService) ReservePool(ctx context.Context, t *HomeworkTicket, me
 		return nil
 	})
 	if errors.Is(err, errPoolSkip) {
-		return nil, nil
+		return nil, miss, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, PoolNoSeat, err
 	}
 	if !got {
-		return nil, nil
+		return nil, miss, nil
 	}
-	return r, nil
+	return r, PoolTaken, nil
 }
 
 var errPoolSkip = errors.New("pool skipped")
@@ -498,7 +520,7 @@ func metricOfPool(m string) string {
 	return MetricSpeech
 }
 
-// ReleasePool gives back a pool unit whose call failed (and its daily and kill-switch units).
+// ReleasePool gives back a pool unit that was not billed (and its daily and kill-switch units).
 func (s *HomeworkService) ReleasePool(ctx context.Context, r *PoolReservation) {
 	if r == nil {
 		return
@@ -508,7 +530,7 @@ func (s *HomeworkService) ReleasePool(ctx context.Context, r *PoolReservation) {
 		log.Printf("homework: release pool unit: %v", err)
 	}
 	if r.daily {
-		if err := s.db.PoolDailyRelease(ctx, sqlcgen.PoolDailyReleaseParams{UserID: r.UserID, Day: r.day}); err != nil {
+		if err := s.db.PoolDailyRelease(ctx, sqlcgen.PoolDailyReleaseParams{UserID: r.UserID, Metric: r.Metric, Day: r.day}); err != nil {
 			log.Printf("homework: release pool day: %v", err)
 		}
 	}

@@ -57,7 +57,7 @@ type assignmentJSON struct {
 func (h *HomeworkHandler) toAssignmentJSON(a service.Assignment) assignmentJSON {
 	out := assignmentJSON{
 		ID: a.ID.String(), ClassID: a.ClassID.String(), Kind: a.Kind, Title: a.Title, Note: a.Note, DueAt: a.DueAt.UTC(),
-		Closed: a.ClosedAt != nil, ClosedAt: utcPtr(a.ClosedAt), CreatedAt: a.CreatedAt.UTC(), ItemCount: a.ItemCount,
+		Closed: a.ClosedAt != nil || time.Now().After(a.DueAt.Add(service.AssignmentAutoClose)), ClosedAt: utcPtr(a.ClosedAt), CreatedAt: a.CreatedAt.UTC(), ItemCount: a.ItemCount,
 		Link: h.svc.AssignmentLink(a.ID),
 	}
 	if a.QuestionSetID != nil {
@@ -126,10 +126,32 @@ func toResultJSON(r service.HomeworkResult, due time.Time) homeworkResultJSON {
 		return nil
 	}
 	return homeworkResultJSON{
-		Position: r.Position, Tries: r.Tries, Band: r.Band, Score: r.Score, Locked: r.GradedBy == service.GradedByLocked,
+		Position: r.Position, Tries: r.Tries, Band: r.Band, Score: r.Score, Locked: lockedBy(r.GradedBy),
 		Criteria: homeworkCriteriaJSON{FC: crit("fc"), LR: crit("lr"), GRA: crit("gra"), P: crit("p")},
 		LastAt:   utcPtr(r.LastAt), Late: r.LastAt != nil && r.LastAt.After(due),
 	}
+}
+
+// lockedBy: full grading was not available for the latest try (over the learner's plan, or
+// the class pool was the cause).
+func lockedBy(gradedBy string) bool {
+	return gradedBy == service.GradedByLocked || gradedBy == service.GradedByLockedPool || gradedBy == service.GradedByLockedDaily
+}
+
+// lockReason is why the learner's latest try has no full AI grading (learner view only):
+// plan_limit, class_pool_empty, class_pool_daily, grading_failed; "" = graded.
+func lockReason(gradedBy string) string {
+	switch gradedBy {
+	case service.GradedByLocked:
+		return service.ReasonPlanLimit
+	case service.GradedByLockedPool:
+		return "class_pool_empty"
+	case service.GradedByLockedDaily:
+		return "class_pool_daily"
+	case service.GradedByGradingFailed:
+		return "grading_failed"
+	}
+	return ""
 }
 
 // memberHomeworkJSON is one member's homework as the teacher sees it. A member without
@@ -214,7 +236,9 @@ type learnerAssignmentListJSON struct {
 type learnerItemJSON struct {
 	assignmentItemJSON
 	Result    *homeworkResultJSON `json:"result"`
-	TriesLeft int                 `json:"triesLeft"`
+	TriesLeft int                 `json:"triesLeft"` // 0 when the assignment is closed
+	// LockReason (learner only): why the latest try has no full AI grading (lockReason).
+	LockReason string `json:"lockReason,omitempty"`
 }
 
 type learnerAssignmentDetailJSON struct {
