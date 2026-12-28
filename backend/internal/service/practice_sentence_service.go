@@ -66,7 +66,20 @@ type PracticeSentenceService struct {
 	fillLocks sync.Map // userID -> *sync.Mutex: one LLM batch per user at a time
 	refilling sync.Map // userID -> struct{}: at most one background refill goroutine per user
 	wg        sync.WaitGroup
+	// budget (optional) counts each LLM batch under the per-user daily AI kill switch
+	// (ai_total, AI_DAILY_LIMIT_PER_USER), not under a plan metric: over it the learner gets
+	// built-in sentences instead of another paid call.
+	budget AIBudget
 }
+
+// AIBudget takes one unit of the per-user daily AI kill switch for a server-side LLM call;
+// release gives it back when the call failed. EntitlementService implements it.
+type AIBudget interface {
+	ReserveKillSwitch(ctx context.Context, userID uuid.UUID) (release func(), err error)
+}
+
+// UseAIBudget counts the LLM batches under b (nil = not counted).
+func (s *PracticeSentenceService) UseAIBudget(b AIBudget) { s.budget = b }
 
 func NewPracticeSentenceService(generator SentenceGenerator, repo repository.PracticeSentenceRepository, minWords int) *PracticeSentenceService {
 	return &PracticeSentenceService{generator: generator, repo: repo, minWords: minWords, starters: loadStarterSentences(minWords)}
@@ -163,8 +176,19 @@ func (s *PracticeSentenceService) fillBelow(ctx context.Context, userID uuid.UUI
 		}
 		return nil
 	}
+	release := func() {}
+	if s.budget != nil {
+		r, err := s.budget.ReserveKillSwitch(ctx, userID)
+		if err != nil {
+			// Over the daily AI kill switch (or the counter failed): no paid call; the caller
+			// falls back to a built-in sentence.
+			return fmt.Errorf("%w: %w", errGenerateSentences, err)
+		}
+		release = r
+	}
 	batch, err := s.generator.GenerateBatch(ctx, recent, sentenceBatchSize, s.minWords, lang)
 	if err != nil {
+		release()
 		return fmt.Errorf("%w: %w", errGenerateSentences, err)
 	}
 	for _, g := range batch {

@@ -242,6 +242,8 @@ func main() {
 	practiceSentenceRepo := repository.NewPracticeSentenceRepository(pool)
 	// Generated sentences have at least as many words as the Pronunciation criterion needs.
 	practiceSentenceService := service.NewPracticeSentenceService(sentenceGenerator, practiceSentenceRepo, rubricCfg.Pronunciation.Thresholds.MinWords)
+	// Each LLM batch counts under the per-user daily AI kill switch (ai_total), not a plan metric.
+	practiceSentenceService.UseAIBudget(entitlements)
 	practiceHandler := handler.NewPracticeHandler(practiceSentenceService)
 
 	// Spaced-repetition review of the words said wrongly in attempts.

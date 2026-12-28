@@ -449,6 +449,47 @@ func (s *EntitlementService) Release(ctx context.Context, r *Reservation) {
 	}
 }
 
+// ReserveKillSwitch takes one unit of the per-user daily AI kill switch only (ai_total, no
+// plan metric) for a server-side LLM call the learner did not ask for directly (practice
+// sentence refills). Over the cap: *QuotaError with Cap. Off (no cap) or a disabled account:
+// nothing is counted / ErrAccountDisabled. release gives the unit back after a failed call.
+func (s *EntitlementService) ReserveKillSwitch(ctx context.Context, userID uuid.UUID) (func(), error) {
+	now := s.now()
+	start := periodStart(PeriodDay, now, PlanState{})
+	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
+		dis, err := tx.UserDisabledAt(ctx, userID)
+		if repository.IsNoRows(err) || (err == nil && dis.Valid) {
+			return ErrAccountDisabled
+		}
+		if err != nil {
+			return fmt.Errorf("read account: %w", err)
+		}
+		if s.dayCap <= 0 {
+			return nil
+		}
+		_, err = tx.ReserveUsage(ctx, sqlcgen.ReserveUsageParams{
+			UserID: userID, Metric: MetricAITotal, Period: PeriodDay, PeriodStart: repository.Date(start), MaxUnits: int32(s.dayCap),
+		})
+		if repository.IsNoRows(err) {
+			return &QuotaError{Metric: MetricAITotal, Period: PeriodDay, Limit: s.dayCap, ResetsAt: resetsAt(PeriodDay, now), Cap: true}
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.dayCap <= 0 {
+		return func() {}, nil
+	}
+	return func() {
+		if err := s.db.ReleaseUsage(context.WithoutCancel(ctx), sqlcgen.ReleaseUsageParams{
+			UserID: userID, Metric: MetricAITotal, Period: PeriodDay, PeriodStart: repository.Date(start),
+		}); err != nil {
+			log.Printf("entitlements: release ai_total: %v", err)
+		}
+	}, nil
+}
+
 // StartMock starts a mock test: the caller reserved one mock_tests unit; the session lets
 // the test's answers and follow-ups through without other units.
 func (s *EntitlementService) StartMock(ctx context.Context, userID uuid.UUID) (uuid.UUID, time.Time, error) {
