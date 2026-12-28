@@ -99,7 +99,7 @@ function OrderDetails({ id }: { id: string }) {
 
 /** The payOS line of an order card (provider orders only). */
 export function OrderProviderInfo({ order, canWrite, when, onChanged }: { order: AdminOrder; canWrite: boolean; when: (iso: string) => string; onChanged: () => void }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const check = useMutation({
@@ -113,7 +113,9 @@ export function OrderProviderInfo({ order, canWrite, when, onChanged }: { order:
             ? t("admin.orders.throttled")
             : r.outcome === "paid"
               ? t("admin.orders.checkedPaid")
-              : t("admin.orders.checked", { status: r.providerStatus || "—" }),
+              : order.status === "mismatch"
+                ? t("admin.orders.checkedMismatch", { status: r.providerStatus || "—", amount: formatVnd(r.amountPaid ?? 0, locale) })
+                : t("admin.orders.checked", { status: r.providerStatus || "—" }),
       });
       onChanged();
     },
@@ -158,7 +160,7 @@ export function OrderProviderInfo({ order, canWrite, when, onChanged }: { order:
       </div>
       {order.providerError && order.status === "pending" && <span style={{ color: "var(--ds-danger)" }}>{t("admin.orders.providerError", { error: order.providerError })}</span>}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {canWrite && order.status === "pending" && (
+        {canWrite && (order.status === "pending" || order.status === "mismatch") && (
           <button type="button" className="ds-btn ds-btn-outline ds-btn-sm" disabled={check.isPending} onClick={() => check.mutate()}>
             <Icon name="refresh" />
             <span>{t("admin.orders.checkNow")}</span>

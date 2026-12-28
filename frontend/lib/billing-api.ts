@@ -128,7 +128,7 @@ export type AdminOrderDetail = { order: AdminOrder; transactions: PaymentTxn[]; 
  * order, verified money for an unknown orderCode). */
 export type AdminAlert = {
   id: number;
-  kind: "mismatch" | "late_payment" | "unknown_order";
+  kind: "mismatch" | "late_payment" | "unknown_order" | "duplicate_reference" | "provider_unavailable" | "expired_unknown";
   orderId: string | null;
   orderCode: string | null;
   email: string | null;
@@ -137,7 +137,7 @@ export type AdminAlert = {
   reference: string | null;
   createdAt: string;
 };
-export type CheckNowResult = { order: AdminOrder; checked: boolean; throttled: boolean; providerStatus: string; outcome: string; error: string };
+export type CheckNowResult = { order: AdminOrder; checked: boolean; throttled: boolean; providerStatus: string; outcome: string; error: string; amountPaid?: number };
 
 export type Subscription = {
   id: string;
