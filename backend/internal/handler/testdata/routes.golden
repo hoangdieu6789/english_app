@@ -1,52 +1,101 @@
-DELETE /api/lessons/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-DELETE /api/review/words/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/auth/me auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/games auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/games/deck auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/games/level auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/goals auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/ielts/next auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/ielts/sets auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/lessons auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/lessons/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/notebook auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/notebook/:id/sentences auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/practice/sentence auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/progress/summary auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/progress/week auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/pronunciation/attempts auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/pronunciation/attempts/:id auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/review auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /api/tts auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /readyz auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
-GET /uploads/* auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-POST /api/auth/forgot-password auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
-POST /api/auth/login auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
-POST /api/auth/logout auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
-POST /api/auth/refresh auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
-POST /api/auth/register auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
-POST /api/auth/reset-password auth=false aiQuota=false authRateLimit=true bodyLimit32M=false
-POST /api/client-errors auth=false aiQuota=false authRateLimit=false bodyLimit32M=false
-POST /api/coach/sample auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/games/results auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-POST /api/ielts/followup auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/lessons auth=true aiQuota=false authRateLimit=false bodyLimit32M=true
-POST /api/lessons/:id/dictation auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-POST /api/lessons/:id/progress auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-POST /api/lessons/generate auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/notebook auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/notebook/:id/sentences auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/notebook/sentences/:id/speak auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/pronunciation/attempts auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/pronunciation/attempts/:id/improve auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/pronunciation/word auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/review/vocab auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/review/words/:id/attempt auth=true aiQuota=true authRateLimit=false bodyLimit32M=false
-POST /api/review/words/:id/grade auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-PUT /api/goals auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-PUT /api/settings/daily-goal auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-PUT /api/settings/lang auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
-PUT /api/settings/sample-voice auth=true aiQuota=false authRateLimit=false bodyLimit32M=false
+DELETE /api/admin/invites/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.invites.write
+DELETE /api/lessons/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+DELETE /api/review/words/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+DELETE /api/teacher/classes/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+DELETE /api/teacher/classes/:id/code auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+DELETE /api/teacher/classes/:id/members/:userId auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+GET /api/admin/audit auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.audit.read
+GET /api/admin/classes auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.classes.read
+GET /api/admin/invites auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.invites.write
+GET /api/admin/orders auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.read
+GET /api/admin/orders/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.read
+GET /api/admin/overview auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.read
+GET /api/admin/plans auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
+GET /api/admin/stats auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
+GET /api/admin/usage auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.read
+GET /api/admin/users auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
+GET /api/admin/users/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
+GET /api/admin/users/:id/billing auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.read
+GET /api/auth/me auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/billing/orders auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/billing/orders/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/billing/plans auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/classes auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/games auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/games/deck auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/games/level auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/goals auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/ielts/next auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/ielts/sets auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/lessons auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/lessons/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/me/entitlements auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/notebook auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/notebook/:id/sentences auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/practice/sentence auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/progress/summary auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/progress/week auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/pronunciation/attempts auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/pronunciation/attempts/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/review auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/teacher/classes auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+GET /api/teacher/classes/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+GET /api/teacher/classes/:id/members auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+GET /api/teacher/classes/:id/progress auth=true meter=- authRateLimit=false bodyLimit32M=false perm=class.progress.read
+GET /api/tts auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /readyz auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /uploads/* auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+PATCH /api/teacher/classes/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+POST /api/admin/invites auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.invites.write
+POST /api/admin/orders/:id/cancel auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
+POST /api/admin/orders/:id/check auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
+POST /api/admin/orders/:id/mark-paid auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
+POST /api/admin/users/:id/disable auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
+POST /api/admin/users/:id/enable auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
+POST /api/admin/users/:id/grant auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.grant
+POST /api/admin/users/:id/revoke-sessions auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
+POST /api/admin/users/:id/subscriptions/:sid/revoke auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.billing.write
+POST /api/admin/users/:id/usage/reset auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.users.write
+POST /api/auth/forgot-password auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
+POST /api/auth/invite/check auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
+POST /api/auth/login auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
+POST /api/auth/logout auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/auth/refresh auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/auth/register auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
+POST /api/auth/reset-password auth=false meter=- authRateLimit=true bodyLimit32M=false perm=-
+POST /api/billing/orders auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/billing/payos/webhook auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/classes/:id/leave auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/classes/join auth=true meter=- authRateLimit=true bodyLimit32M=false perm=-
+POST /api/classes/preview auth=true meter=- authRateLimit=true bodyLimit32M=false perm=-
+POST /api/client-errors auth=false meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/coach/sample auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
+POST /api/events auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/games/results auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/ielts/followup auth=true meter=ai_feedback+mock authRateLimit=false bodyLimit32M=false perm=-
+POST /api/ielts/mock-tests auth=true meter=mock_tests authRateLimit=false bodyLimit32M=false perm=-
+POST /api/lessons auth=true meter=- authRateLimit=false bodyLimit32M=true perm=-
+POST /api/lessons/:id/dictation auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/lessons/:id/progress auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/lessons/generate auth=true meter=ai_lessons authRateLimit=false bodyLimit32M=false perm=-
+POST /api/me/accept-terms auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/notebook auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
+POST /api/notebook/:id/sentences auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
+POST /api/notebook/sentences/:id/speak auth=true meter=speech_scoring authRateLimit=false bodyLimit32M=false perm=-
+POST /api/pronunciation/attempts auth=true meter=speech_scoring+mock authRateLimit=false bodyLimit32M=false perm=-
+POST /api/pronunciation/attempts/:id/improve auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
+POST /api/pronunciation/word auth=true meter=speech_scoring authRateLimit=false bodyLimit32M=false perm=-
+POST /api/review/vocab auth=true meter=ai_feedback authRateLimit=false bodyLimit32M=false perm=-
+POST /api/review/words/:id/attempt auth=true meter=speech_scoring authRateLimit=false bodyLimit32M=false perm=-
+POST /api/review/words/:id/grade auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+POST /api/teacher/classes auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+POST /api/teacher/classes/:id/code auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
+PUT /api/admin/plans auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.plans.write
+PUT /api/admin/users/:id/role auth=true meter=- authRateLimit=false bodyLimit32M=false perm=admin.roles.write
+PUT /api/goals auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+PUT /api/settings/daily-goal auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+PUT /api/settings/lang auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+PUT /api/settings/sample-voice auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 echo_route_not_found /api/games
 echo_route_not_found /api/games/*
 echo_route_not_found /api/lessons

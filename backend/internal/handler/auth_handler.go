@@ -1,10 +1,13 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	"englishapp/backend/internal/i18n"
@@ -33,11 +36,17 @@ func passwordTooLong(c echo.Context, password string) error {
 type AuthHandler struct {
 	svc *service.AuthService
 	cfg *config.Config
+	// onSignup runs after a successful sign-up (SUB-001 P2: the reverse trial); nil = none.
+	onSignup func(ctx context.Context, userID uuid.UUID)
 }
 
 func NewAuthHandler(svc *service.AuthService, cfg *config.Config) *AuthHandler {
 	return &AuthHandler{svc: svc, cfg: cfg}
 }
+
+// SetSignupHook sets what runs after each new account (both sign-up paths). It must not
+// fail the sign-up: it logs its own errors.
+func (h *AuthHandler) SetSignupHook(f func(ctx context.Context, userID uuid.UUID)) { h.onSignup = f }
 
 // Routes adds the auth routes. The routes that take a password or an e-mail have the auth
 // rate limit (password guessing, sign-up and reset spam).
@@ -50,12 +59,20 @@ func (h *AuthHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	auth.POST("/logout", h.Logout)
 	auth.POST("/forgot-password", h.ForgotPassword, guard...)
 	auth.POST("/reset-password", h.ResetPassword, guard...)
+	// The token goes in the body, never in the URL: URLs end up in access, error and ingress logs.
+	auth.POST("/invite/check", h.CheckInvite, guard...)
 	auth.GET("/me", h.Me, mw.RequireAuth)
 }
 
 type registerRequest struct {
 	Email    string `json:"email" validate:"required,email"`
 	Password string `json:"password" validate:"required,min=8"`
+	// InviteToken (optional, from an invite link): a valid invite skips the sign-up
+	// allowlist. A "role" in the body is never read: the role comes from the invite only.
+	InviteToken string `json:"inviteToken" validate:"max=128"`
+	// AcceptTerms: the consent box (terms + privacy, 16+ or a parent's/guardian's consent).
+	// Required; stored as users.terms_accepted_at + terms_version.
+	AcceptTerms bool `json:"acceptTerms"`
 }
 
 func (h *AuthHandler) Register(c echo.Context) error {
@@ -70,20 +87,72 @@ func (h *AuthHandler) Register(c echo.Context) error {
 	if err := validate.Struct(req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
+	if !req.AcceptTerms {
+		return middleware.CodedError(http.StatusBadRequest, codeTermsRequired, i18n.T(middleware.RequestLang(c), i18n.MsgTermsRequired))
+	}
 
-	user, tokens, err := h.svc.Register(c.Request().Context(), req.Email, req.Password)
+	user, tokens, err := h.svc.Signup(c.Request().Context(), service.SignupInput{
+		Email: req.Email, Password: req.Password, InviteToken: req.InviteToken, AcceptedTerms: req.AcceptTerms, IP: c.RealIP(),
+	})
 	if err != nil {
+		if errors.Is(err, service.ErrTermsRequired) {
+			return middleware.CodedError(http.StatusBadRequest, codeTermsRequired, i18n.T(middleware.RequestLang(c), i18n.MsgTermsRequired))
+		}
 		if errors.Is(err, service.ErrEmailTaken) {
 			return echo.NewHTTPError(http.StatusConflict, "email already registered")
 		}
 		if errors.Is(err, service.ErrSignupClosed) {
 			return echo.NewHTTPError(http.StatusForbidden, i18n.T(middleware.RequestLang(c), i18n.MsgSignupClosed))
 		}
+		if errors.Is(err, service.ErrInviteInvalid) {
+			return middleware.CodedError(http.StatusForbidden, codeInviteInvalid, i18n.T(middleware.RequestLang(c), i18n.MsgInviteInvalid))
+		}
+		if errors.Is(err, service.ErrInviteEmailMismatch) {
+			return middleware.CodedError(http.StatusForbidden, codeInviteEmail, i18n.T(middleware.RequestLang(c), i18n.MsgInviteEmail))
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to register").SetInternal(err)
+	}
+	if h.onSignup != nil {
+		h.onSignup(c.Request().Context(), user.ID)
 	}
 
 	h.setAuthCookies(c, tokens) // signed in right away
 	return c.JSON(http.StatusCreated, toUserJSON(user))
+}
+
+// Invite error codes (bodies of POST /auth/register and POST /auth/invite/check).
+const (
+	codeInviteInvalid = "invite_invalid"
+	codeInviteEmail   = "invite_email_mismatch"
+	codeTermsRequired = "terms_required"
+)
+
+type inviteCheckRequest struct {
+	Token string `json:"token"`
+}
+
+// CheckInvite: POST /auth/invite/check {"token"} (public, auth rate limit). 200 with who the
+// invite is for (masked e-mail) when it can be used now; 404 invite_invalid otherwise
+// (unknown, revoked, expired and used up all look the same).
+func (h *AuthHandler) CheckInvite(c echo.Context) error {
+	var req inviteCheckRequest
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
+	}
+	token := strings.TrimSpace(req.Token)
+	if len(token) > 128 {
+		token = ""
+	}
+	inv, err := h.svc.CheckInvite(c.Request().Context(), token)
+	if errors.Is(err, service.ErrInviteInvalid) {
+		return middleware.CodedError(http.StatusNotFound, codeInviteInvalid, i18n.T(middleware.RequestLang(c), i18n.MsgInviteInvalid))
+	}
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to check invite").SetInternal(err)
+	}
+	return c.JSON(http.StatusOK, inviteCheckJSON{
+		EmailBound: inv.Email != "", EmailHint: service.MaskEmail(inv.Email), Role: inv.Role, ExpiresAt: inv.ExpiresAt,
+	})
 }
 
 type loginRequest struct {
@@ -108,6 +177,9 @@ func (h *AuthHandler) Login(c echo.Context) error {
 		if errors.Is(err, service.ErrInvalidCredentials) {
 			return echo.NewHTTPError(http.StatusUnauthorized, "invalid email or password")
 		}
+		if errors.Is(err, service.ErrAccountDisabled) {
+			return middleware.CodedError(http.StatusForbidden, middleware.CodeAccountDisabled, i18n.T(middleware.RequestLang(c), i18n.MsgAccountDisabled))
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to login").SetInternal(err)
 	}
 
@@ -125,6 +197,10 @@ func (h *AuthHandler) Refresh(c echo.Context) error {
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidRefreshToken) {
 			return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired refresh token")
+		}
+		if errors.Is(err, service.ErrAccountDisabled) {
+			h.clearAuthCookies(c)
+			return middleware.CodedError(http.StatusUnauthorized, middleware.CodeAccountDisabled, i18n.T(middleware.RequestLang(c), i18n.MsgAccountDisabled))
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to refresh").SetInternal(err)
 	}

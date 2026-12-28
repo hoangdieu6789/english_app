@@ -209,7 +209,7 @@ func (f *fakeEnricher) prefetchedCalls() (n int, prefetched int) {
 
 func TestVocabGoalsAndNewWords(t *testing.T) {
 	users := &memUsers{}
-	u, _ := users.Create(context.Background(), "a@example.com", "x")
+	u, _ := users.Create(context.Background(), "a@example.com", "x", TermsVersion)
 	repo := newMemVocab()
 	enricher := &fakeEnricher{}
 	svc := NewVocabService(repo, users, enricher)
@@ -277,7 +277,7 @@ func TestVocabGoalsAndNewWords(t *testing.T) {
 // the shared example; the vi meanings stay.
 func TestVocabLanguageChange(t *testing.T) {
 	users := &memUsers{}
-	u, _ := users.Create(context.Background(), "l@example.com", "x")
+	u, _ := users.Create(context.Background(), "l@example.com", "x", TermsVersion)
 	repo, enricher := newMemVocab(), &fakeEnricher{}
 	svc := NewVocabService(repo, users, enricher)
 	ctx := context.Background()

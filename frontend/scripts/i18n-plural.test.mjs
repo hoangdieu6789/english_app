@@ -28,6 +28,12 @@ test("Vietnamese has only 'other', so a block always takes it", () => {
   assert.equal(formatMessage("{n} thẻ cần ôn", { n: 1 }, "vi-VN"), "1 thẻ cần ôn");
 });
 
+test("no Vietnamese message uses a plural block (vi does not inflect; CLDR changes can't touch it)", async () => {
+  const vi = await load("vi");
+  const withBlocks = Object.keys(vi).filter((k) => /\{\s*\w+\s*,\s*plural\s*,/.test(vi[k]));
+  assert.deepEqual(withBlocks, []);
+});
+
 test("text around the block, other placeholders inside and outside a form", () => {
   const s = "Added {n, plural, one {# word for {who}} other {# words for {who}}}: {words}.";
   assert.equal(formatMessage(s, { n: 1, who: "you", words: "cat" }, "en-US"), "Added 1 word for you: cat.");

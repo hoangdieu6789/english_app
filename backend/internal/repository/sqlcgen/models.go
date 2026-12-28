@@ -5,9 +5,63 @@
 package sqlcgen
 
 import (
+	"net/netip"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type AppEvent struct {
+	ID        int64              `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	Name      string             `json:"name"`
+	Props     []byte             `json:"props"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type AuditLog struct {
+	ID         int64              `json:"id"`
+	ActorID    pgtype.UUID        `json:"actor_id"`
+	Action     string             `json:"action"`
+	TargetType string             `json:"target_type"`
+	TargetID   string             `json:"target_id"`
+	Detail     []byte             `json:"detail"`
+	Ip         *netip.Addr        `json:"ip"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type BillingSetting struct {
+	Key       string             `json:"key"`
+	Value     string             `json:"value"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Class struct {
+	ID                uuid.UUID          `json:"id"`
+	TeacherID         uuid.UUID          `json:"teacher_id"`
+	Name              string             `json:"name"`
+	JoinCode          pgtype.Text        `json:"join_code"`
+	JoinCodeExpiresAt pgtype.Timestamptz `json:"join_code_expires_at"`
+	ArchivedAt        pgtype.Timestamptz `json:"archived_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ClassJoinAttempt struct {
+	UserID      uuid.UUID          `json:"user_id"`
+	WindowStart pgtype.Timestamptz `json:"window_start"`
+	Attempts    int32              `json:"attempts"`
+}
+
+type ClassMember struct {
+	ID             int64              `json:"id"`
+	ClassID        uuid.UUID          `json:"class_id"`
+	UserID         uuid.UUID          `json:"user_id"`
+	JoinedAt       pgtype.Timestamptz `json:"joined_at"`
+	ConsentVersion string             `json:"consent_version"`
+	LeftAt         pgtype.Timestamptz `json:"left_at"`
+	LeftReason     pgtype.Text        `json:"left_reason"`
+}
 
 type DictationAttempt struct {
 	ID        uuid.UUID          `json:"id"`
@@ -52,6 +106,21 @@ type IeltsQuestionSet struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type Invite struct {
+	ID        uuid.UUID          `json:"id"`
+	TokenHash string             `json:"token_hash"`
+	Email     pgtype.Text        `json:"email"`
+	Role      string             `json:"role"`
+	MaxUses   int32              `json:"max_uses"`
+	Uses      int32              `json:"uses"`
+	Note      string             `json:"note"`
+	Label     pgtype.Text        `json:"label"`
+	CreatedBy pgtype.UUID        `json:"created_by"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type Lesson struct {
 	ID          uuid.UUID          `json:"id"`
 	OwnerID     pgtype.UUID        `json:"owner_id"`
@@ -83,6 +152,15 @@ type LessonProgress struct {
 	DictationBest pgtype.Float4      `json:"dictation_best"`
 	LinesDone     int32              `json:"lines_done"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type MockTestSession struct {
+	ID        uuid.UUID          `json:"id"`
+	UserID    uuid.UUID          `json:"user_id"`
+	Uses      int32              `json:"uses"`
+	MaxUses   int32              `json:"max_uses"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type NotebookEntry struct {
@@ -118,6 +196,90 @@ type PasswordResetToken struct {
 	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
 	UsedAt    pgtype.Timestamptz `json:"used_at"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type PaymentOrder struct {
+	ID                uuid.UUID          `json:"id"`
+	Code              string             `json:"code"`
+	UserID            uuid.UUID          `json:"user_id"`
+	PriceID           string             `json:"price_id"`
+	PlanCode          string             `json:"plan_code"`
+	Months            int32              `json:"months"`
+	AmountVnd         int64              `json:"amount_vnd"`
+	Provider          string             `json:"provider"`
+	Status            string             `json:"status"`
+	PaymentRef        pgtype.Text        `json:"payment_ref"`
+	PaidAt            pgtype.Timestamptz `json:"paid_at"`
+	PaidBy            pgtype.UUID        `json:"paid_by"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ProviderOrderCode pgtype.Int8        `json:"provider_order_code"`
+	ProviderRef       pgtype.Text        `json:"provider_ref"`
+	ProviderStatus    pgtype.Text        `json:"provider_status"`
+	CheckoutUrl       pgtype.Text        `json:"checkout_url"`
+	QrCode            pgtype.Text        `json:"qr_code"`
+	PayTo             []byte             `json:"pay_to"`
+	ProviderCheckedAt pgtype.Timestamptz `json:"provider_checked_at"`
+	ProviderChecks    int32              `json:"provider_checks"`
+	ProviderError     pgtype.Text        `json:"provider_error"`
+	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
+}
+
+type PaymentTransaction struct {
+	ID                  int64              `json:"id"`
+	Provider            string             `json:"provider"`
+	Reference           string             `json:"reference"`
+	OrderID             pgtype.UUID        `json:"order_id"`
+	ProviderOrderCode   pgtype.Int8        `json:"provider_order_code"`
+	AmountVnd           int64              `json:"amount_vnd"`
+	TransactionAt       pgtype.Text        `json:"transaction_at"`
+	CounterAccountName  pgtype.Text        `json:"counter_account_name"`
+	CounterAccountLast4 pgtype.Text        `json:"counter_account_last4"`
+	CounterBank         pgtype.Text        `json:"counter_bank"`
+	Source              string             `json:"source"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+type PaymentWebhookEvent struct {
+	ID                int64              `json:"id"`
+	Provider          string             `json:"provider"`
+	ProviderOrderCode pgtype.Int8        `json:"provider_order_code"`
+	Reference         pgtype.Text        `json:"reference"`
+	AmountVnd         pgtype.Int8        `json:"amount_vnd"`
+	Payload           []byte             `json:"payload"`
+	SignatureOk       bool               `json:"signature_ok"`
+	Outcome           pgtype.Text        `json:"outcome"`
+	Error             pgtype.Text        `json:"error"`
+	RemoteIp          *netip.Addr        `json:"remote_ip"`
+	ReceivedAt        pgtype.Timestamptz `json:"received_at"`
+	ProcessedAt       pgtype.Timestamptz `json:"processed_at"`
+}
+
+type Plan struct {
+	Code      string `json:"code"`
+	NameVi    string `json:"name_vi"`
+	NameEn    string `json:"name_en"`
+	Rank      int32  `json:"rank"`
+	Sold      bool   `json:"sold"`
+	GraceDays int32  `json:"grace_days"`
+	Active    bool   `json:"active"`
+}
+
+type PlanLimit struct {
+	PlanCode string `json:"plan_code"`
+	Metric   string `json:"metric"`
+	Period   string `json:"period"`
+	MaxUnits int32  `json:"max_units"`
+}
+
+type PlanPrice struct {
+	ID       string `json:"id"`
+	PlanCode string `json:"plan_code"`
+	Months   int32  `json:"months"`
+	PriceVnd int64  `json:"price_vnd"`
+	Founding bool   `json:"founding"`
+	Sort     int32  `json:"sort"`
+	Active   bool   `json:"active"`
 }
 
 type PracticeSentence struct {
@@ -172,6 +334,18 @@ type RefreshToken struct {
 	Rotated   bool               `json:"rotated"`
 }
 
+type RenewalReminder struct {
+	SubscriptionID uuid.UUID          `json:"subscription_id"`
+	Kind           string             `json:"kind"`
+	UserID         uuid.UUID          `json:"user_id"`
+	EndsAt         pgtype.Timestamptz `json:"ends_at"`
+	Status         string             `json:"status"`
+	Attempts       int32              `json:"attempts"`
+	Error          pgtype.Text        `json:"error"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	SentAt         pgtype.Timestamptz `json:"sent_at"`
+}
+
 type ReviewWord struct {
 	ID             uuid.UUID          `json:"id"`
 	UserID         uuid.UUID          `json:"user_id"`
@@ -201,19 +375,63 @@ type SampleAnswer struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type Subscription struct {
+	ID         uuid.UUID          `json:"id"`
+	UserID     uuid.UUID          `json:"user_id"`
+	PlanCode   string             `json:"plan_code"`
+	Source     string             `json:"source"`
+	Campaign   pgtype.Text        `json:"campaign"`
+	StartsAt   pgtype.Timestamptz `json:"starts_at"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
+	OrderID    pgtype.UUID        `json:"order_id"`
+	AmountVnd  pgtype.Int8        `json:"amount_vnd"`
+	PaymentRef pgtype.Text        `json:"payment_ref"`
+	Reason     pgtype.Text        `json:"reason"`
+	CreatedBy  pgtype.UUID        `json:"created_by"`
+	CanceledAt pgtype.Timestamptz `json:"canceled_at"`
+	CanceledBy pgtype.UUID        `json:"canceled_by"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type UsageCounter struct {
+	UserID      uuid.UUID          `json:"user_id"`
+	Metric      string             `json:"metric"`
+	Period      string             `json:"period"`
+	PeriodStart pgtype.Date        `json:"period_start"`
+	Used        int32              `json:"used"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type UsageEvent struct {
+	ID        int64              `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	Metric    string             `json:"metric"`
+	Provider  string             `json:"provider"`
+	Unit      string             `json:"unit"`
+	Units     pgtype.Numeric     `json:"units"`
+	CoveredBy pgtype.Text        `json:"covered_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type User struct {
-	ID           uuid.UUID          `json:"id"`
-	Email        string             `json:"email"`
-	PasswordHash string             `json:"password_hash"`
-	Level        pgtype.Text        `json:"level"`
-	TargetGoal   pgtype.Text        `json:"target_goal"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	SelfBand     pgtype.Float4      `json:"self_band"`
-	TargetBand   pgtype.Float4      `json:"target_band"`
-	Lang         string             `json:"lang"`
-	VocabLevel   pgtype.Int2        `json:"vocab_level"`
-	DailyGoal    int32              `json:"daily_goal"`
-	SampleVoice  pgtype.Text        `json:"sample_voice"`
+	ID              uuid.UUID          `json:"id"`
+	Email           string             `json:"email"`
+	PasswordHash    string             `json:"password_hash"`
+	Level           pgtype.Text        `json:"level"`
+	TargetGoal      pgtype.Text        `json:"target_goal"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	SelfBand        pgtype.Float4      `json:"self_band"`
+	TargetBand      pgtype.Float4      `json:"target_band"`
+	Lang            string             `json:"lang"`
+	VocabLevel      pgtype.Int2        `json:"vocab_level"`
+	DailyGoal       int32              `json:"daily_goal"`
+	SampleVoice     pgtype.Text        `json:"sample_voice"`
+	Role            string             `json:"role"`
+	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
+	LastSeenAt      pgtype.Timestamptz `json:"last_seen_at"`
+	SignupSource    pgtype.Text        `json:"signup_source"`
+	TermsAcceptedAt pgtype.Timestamptz `json:"terms_accepted_at"`
+	TermsVersion    pgtype.Text        `json:"terms_version"`
 }
 
 type VocabTranslation struct {

@@ -1,0 +1,565 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"englishapp/backend/internal/domain"
+	"englishapp/backend/internal/rbac"
+	"englishapp/backend/internal/repository"
+	"englishapp/backend/pkg/config"
+)
+
+// Teachers and classes (SUB-001 P4).
+//
+// Row-level rule: every teacher read and write passes the signed-in teacher's id to SQL,
+// which filters by teacher_id; a class of another teacher is "not found" (404, the same as a
+// class that does not exist, so ids cannot be probed). The route middleware checked the
+// permission (classes.manage / class.progress.read, role read from the DB); writes re-read
+// the actor's row inside the transaction (an actor demoted or disabled mid-request is refused).
+//
+// Privacy: a learner joins only with the class code AND an explicit consent (the consent text
+// says the teacher sees a summary of their practice). The teacher then sees, per current
+// member and only from the moment they joined: streak, scored answers in the last 7/30 days,
+// average pronunciation and fluency scores, the AI IELTS band estimate and the last active
+// time. Never audio, transcripts, single attempts or anything from before joining. Leaving or
+// being removed ends the access at once (only memberships with left_at IS NULL count).
+var (
+	ErrClassNotFound     = errors.New("class not found")
+	ErrClassInvalid      = errors.New("invalid class")
+	ErrClassTooMany      = errors.New("too many open classes")
+	ErrClassArchived     = errors.New("the class is archived")
+	ErrClassMemberAbsent = errors.New("not a current member of the class")
+	ErrClassCodeInvalid  = errors.New("wrong or expired class code")
+	ErrClassJoinLimited  = errors.New("too many class code attempts")
+	ErrClassConsent      = errors.New("consent required")
+	ErrClassFull         = errors.New("the class is full")
+	ErrClassOwn          = errors.New("cannot join your own class")
+	ErrClassForbidden    = errors.New("not allowed")
+)
+
+// Class limits.
+const (
+	ClassMaxName             = 80
+	ClassMaxActivePerTeacher = 50
+	ClassMaxMembers          = 200
+	ClassCodeDefaultDays     = 14
+	ClassCodeMaxDays         = 90
+	// ClassJoinAttempts wrong class codes per learner per ClassJoinWindow (preview + join);
+	// the window is in the SQL (class_join_attempts, 15 minutes).
+	ClassJoinAttempts = 10
+	ClassJoinWindow   = 15 * time.Minute
+	// ClassConsentVersion names the consent text shown before joining (frontend
+	// lib/classes.ts CLASS_CONSENT_VERSION); bump both when the text changes.
+	ClassConsentVersion = "2026-12-class-v1"
+)
+
+// Audit actions of classes.
+const (
+	AuditClassCreate         = "class.create"
+	AuditClassUpdate         = "class.update"
+	AuditClassArchive        = "class.archive"
+	AuditClassUnarchive      = "class.unarchive"
+	AuditClassDelete         = "class.delete"
+	AuditClassCodeRegenerate = "class.code.regenerate"
+	AuditClassCodeDisable    = "class.code.disable"
+	AuditClassMemberJoin     = "class.member.join"
+	AuditClassMemberLeave    = "class.member.leave"
+	AuditClassMemberRemove   = "class.member.remove"
+)
+
+// classCodeAlphabet: 32 letters and digits without the look-alikes I, O, 0, 1 (the DB CHECK
+// is ^[A-HJ-NP-Z2-9]{8}$). 32^8 ≈ 1.1e12 codes; with 10 tries per 15 minutes per learner a
+// guess is hopeless.
+const classCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+var classCodeRE = regexp.MustCompile(`^[A-HJ-NP-Z2-9]{8}$`)
+
+// NormalizeClassCode upper-cases a typed code and drops spaces and dashes ("abcd-2345" →
+// "ABCD2345"); ok=false when it cannot be a class code.
+func NormalizeClassCode(s string) (string, bool) {
+	s = strings.ToUpper(strings.NewReplacer(" ", "", "-", "", "\t", "").Replace(strings.TrimSpace(s)))
+	return s, classCodeRE.MatchString(s)
+}
+
+func newClassCode() (string, error) {
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	for i, b := range buf {
+		buf[i] = classCodeAlphabet[int(b)%len(classCodeAlphabet)] // 256 % 32 == 0: uniform
+	}
+	return string(buf), nil
+}
+
+type ClassService struct {
+	repo repository.ClassRepository
+	tx   repository.ClassTxRunner
+	cfg  *config.Config
+	now  func() time.Time
+}
+
+// actorLocker re-reads the acting teacher inside a transaction (the real ClassRepository has
+// it; see repository.classRepository.LockActor).
+type actorLocker interface {
+	LockActor(ctx context.Context, id uuid.UUID) (*domain.User, error)
+}
+
+func NewClassService(repo repository.ClassRepository, tx repository.ClassTxRunner, cfg *config.Config) *ClassService {
+	return &ClassService{repo: repo, tx: tx, cfg: cfg, now: time.Now}
+}
+
+// JoinLink is the page a learner opens to join with code.
+func (s *ClassService) JoinLink(code string) string {
+	if code == "" {
+		return ""
+	}
+	origin := ""
+	if s.cfg != nil {
+		origin = strings.TrimRight(s.cfg.FrontendOrigin, "/")
+	}
+	return origin + "/join/" + code
+}
+
+// lockClassActor re-reads the actor's row in the transaction and checks p with that role.
+func lockClassActor(ctx context.Context, r repository.ClassRepository, actor Actor, p rbac.Permission) (Actor, error) {
+	l, ok := r.(actorLocker)
+	if !ok {
+		return actor, nil // test fakes without users
+	}
+	row, err := l.LockActor(ctx, actor.ID)
+	if errors.Is(err, repository.ErrNotFound) {
+		return Actor{}, ErrClassForbidden
+	}
+	if err != nil {
+		return Actor{}, err
+	}
+	if row.Disabled() || !rbac.Can(rbac.Role(row.Role), p) {
+		return Actor{}, ErrClassForbidden
+	}
+	actor.Role = rbac.Role(row.Role)
+	return actor, nil
+}
+
+func cleanClassName(name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if n := utf8.RuneCountInString(name); n < 1 || n > ClassMaxName {
+		return "", ErrClassInvalid
+	}
+	return name, nil
+}
+
+func notFoundAs(err, as error) error {
+	if errors.Is(err, repository.ErrNotFound) {
+		return as
+	}
+	return err
+}
+
+func (s *ClassService) audit(ctx context.Context, r repository.ClassRepository, actor Actor, action string, classID uuid.UUID, detail map[string]any) error {
+	return r.InsertAudit(ctx, domain.AuditRecord{
+		ActorID: &actor.ID, Action: action, TargetType: "class", TargetID: classID.String(), Detail: detail, IP: actor.IP,
+	})
+}
+
+// --- teacher ---
+
+func (s *ClassService) List(ctx context.Context, actor Actor) ([]domain.Class, error) {
+	return s.repo.ListByTeacher(ctx, actor.ID)
+}
+
+func (s *ClassService) Get(ctx context.Context, actor Actor, id uuid.UUID) (*domain.Class, error) {
+	c, err := s.repo.GetForTeacher(ctx, id, actor.ID)
+	return c, notFoundAs(err, ErrClassNotFound)
+}
+
+// Create makes a class with a fresh join code valid for ClassCodeDefaultDays.
+func (s *ClassService) Create(ctx context.Context, actor Actor, name string) (*domain.Class, error) {
+	name, err := cleanClassName(name)
+	if err != nil {
+		return nil, err
+	}
+	var out *domain.Class
+	err = s.withCode(func(code string) error {
+		return s.tx.InTx(ctx, func(r repository.ClassRepository) error {
+			actor, err := lockClassActor(ctx, r, actor, rbac.ClassesManage)
+			if err != nil {
+				return err
+			}
+			n, err := r.CountActiveByTeacher(ctx, actor.ID)
+			if err != nil {
+				return err
+			}
+			if n >= ClassMaxActivePerTeacher {
+				return ErrClassTooMany
+			}
+			exp := s.now().Add(ClassCodeDefaultDays * 24 * time.Hour)
+			c, err := r.Create(ctx, actor.ID, name, code, &exp)
+			if err != nil {
+				return err
+			}
+			out = c
+			return s.audit(ctx, r, actor, AuditClassCreate, c.ID, map[string]any{"name": name})
+		})
+	})
+	return out, err
+}
+
+// withCode runs fn with a new random code, again with another code when the code is already
+// taken (unique index; practically never).
+func (s *ClassService) withCode(fn func(code string) error) error {
+	for i := 0; ; i++ {
+		code, err := newClassCode()
+		if err != nil {
+			return fmt.Errorf("class code: %w", err)
+		}
+		err = fn(code)
+		if err == nil || !repository.IsUniqueViolation(err) || i >= 4 {
+			return err
+		}
+	}
+}
+
+// ClassUpdate is a change of a class: a new name and/or archive (true) / reopen (false).
+type ClassUpdate struct {
+	Name     *string
+	Archived *bool
+}
+
+// Update renames, archives or reopens a class. Archiving turns the join code off (members
+// stay; the teacher still sees their summary); reopening keeps the code off until the
+// teacher makes a new one.
+func (s *ClassService) Update(ctx context.Context, actor Actor, id uuid.UUID, in ClassUpdate) (*domain.Class, error) {
+	var name string
+	if in.Name != nil {
+		n, err := cleanClassName(*in.Name)
+		if err != nil {
+			return nil, err
+		}
+		name = n
+	}
+	err := s.tx.InTx(ctx, func(r repository.ClassRepository) error {
+		actor, err := lockClassActor(ctx, r, actor, rbac.ClassesManage)
+		if err != nil {
+			return err
+		}
+		cur, err := r.LockForTeacher(ctx, id, actor.ID)
+		if err != nil {
+			return notFoundAs(err, ErrClassNotFound)
+		}
+		newName, archivedAt := cur.Name, cur.ArchivedAt
+		if in.Name != nil {
+			newName = name
+		}
+		action := ""
+		if in.Archived != nil && *in.Archived != (cur.ArchivedAt != nil) {
+			if *in.Archived {
+				now := s.now()
+				archivedAt, action = &now, AuditClassArchive
+			} else {
+				n, err := r.CountActiveByTeacher(ctx, actor.ID)
+				if err != nil {
+					return err
+				}
+				if n >= ClassMaxActivePerTeacher {
+					return ErrClassTooMany
+				}
+				archivedAt, action = nil, AuditClassUnarchive
+			}
+		}
+		if newName == cur.Name && action == "" {
+			return nil
+		}
+		if err := r.Update(ctx, id, actor.ID, newName, archivedAt); err != nil {
+			return notFoundAs(err, ErrClassNotFound)
+		}
+		if action == AuditClassArchive && cur.JoinCode != "" {
+			if err := r.SetCode(ctx, id, actor.ID, "", nil); err != nil {
+				return err
+			}
+		}
+		if newName != cur.Name {
+			if err := s.audit(ctx, r, actor, AuditClassUpdate, id, map[string]any{"from": cur.Name, "to": newName}); err != nil {
+				return err
+			}
+		}
+		if action != "" {
+			return s.audit(ctx, r, actor, action, id, nil)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, actor, id)
+}
+
+// Delete removes a class and all its memberships (the audit log keeps the class.delete row
+// with the member count; join/leave rows stay too).
+func (s *ClassService) Delete(ctx context.Context, actor Actor, id uuid.UUID) error {
+	return s.tx.InTx(ctx, func(r repository.ClassRepository) error {
+		actor, err := lockClassActor(ctx, r, actor, rbac.ClassesManage)
+		if err != nil {
+			return err
+		}
+		cur, err := r.LockForTeacher(ctx, id, actor.ID)
+		if err != nil {
+			return notFoundAs(err, ErrClassNotFound)
+		}
+		members, err := r.CountCurrentMembers(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := r.Delete(ctx, id, actor.ID); err != nil {
+			return notFoundAs(err, ErrClassNotFound)
+		}
+		return s.audit(ctx, r, actor, AuditClassDelete, id, map[string]any{"name": cur.Name, "members": members})
+	})
+}
+
+// RegenerateCode makes a new join code valid for days (0 = ClassCodeDefaultDays, at most
+// ClassCodeMaxDays); the old code stops working at once. The code is not written to the
+// audit log.
+func (s *ClassService) RegenerateCode(ctx context.Context, actor Actor, id uuid.UUID, days int) (*domain.Class, error) {
+	if days == 0 {
+		days = ClassCodeDefaultDays
+	}
+	if days < 1 || days > ClassCodeMaxDays {
+		return nil, ErrClassInvalid
+	}
+	err := s.withCode(func(code string) error {
+		return s.tx.InTx(ctx, func(r repository.ClassRepository) error {
+			actor, err := lockClassActor(ctx, r, actor, rbac.ClassesManage)
+			if err != nil {
+				return err
+			}
+			cur, err := r.LockForTeacher(ctx, id, actor.ID)
+			if err != nil {
+				return notFoundAs(err, ErrClassNotFound)
+			}
+			if cur.ArchivedAt != nil {
+				return ErrClassArchived
+			}
+			exp := s.now().Add(time.Duration(days) * 24 * time.Hour)
+			if err := r.SetCode(ctx, id, actor.ID, code, &exp); err != nil {
+				return err
+			}
+			return s.audit(ctx, r, actor, AuditClassCodeRegenerate, id, map[string]any{
+				"days": days, "expiresAt": exp.UTC().Format(time.RFC3339),
+			})
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, actor, id)
+}
+
+// DisableCode turns joining off (nobody can join until a new code is made).
+func (s *ClassService) DisableCode(ctx context.Context, actor Actor, id uuid.UUID) (*domain.Class, error) {
+	err := s.tx.InTx(ctx, func(r repository.ClassRepository) error {
+		actor, err := lockClassActor(ctx, r, actor, rbac.ClassesManage)
+		if err != nil {
+			return err
+		}
+		cur, err := r.LockForTeacher(ctx, id, actor.ID)
+		if err != nil {
+			return notFoundAs(err, ErrClassNotFound)
+		}
+		if cur.JoinCode == "" {
+			return nil
+		}
+		if err := r.SetCode(ctx, id, actor.ID, "", nil); err != nil {
+			return err
+		}
+		return s.audit(ctx, r, actor, AuditClassCodeDisable, id, nil)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, actor, id)
+}
+
+// Members lists the current members of an own class.
+func (s *ClassService) Members(ctx context.Context, actor Actor, id uuid.UUID) ([]domain.ClassMember, error) {
+	if _, err := s.Get(ctx, actor, id); err != nil {
+		return nil, err
+	}
+	return s.repo.Members(ctx, id, actor.ID)
+}
+
+// RemoveMember ends a learner's membership (left_reason 'removed'); the teacher loses access
+// to their summary at once. The learner can join again with a valid code.
+func (s *ClassService) RemoveMember(ctx context.Context, actor Actor, id, userID uuid.UUID) error {
+	return s.tx.InTx(ctx, func(r repository.ClassRepository) error {
+		actor, err := lockClassActor(ctx, r, actor, rbac.ClassesManage)
+		if err != nil {
+			return err
+		}
+		if _, err := r.LockForTeacher(ctx, id, actor.ID); err != nil {
+			return notFoundAs(err, ErrClassNotFound)
+		}
+		if err := r.RemoveMember(ctx, id, actor.ID, userID); err != nil {
+			return notFoundAs(err, ErrClassMemberAbsent)
+		}
+		return s.audit(ctx, r, actor, AuditClassMemberRemove, id, map[string]any{"userId": userID.String()})
+	})
+}
+
+// Progress is the summary progress of the current members of an own class (see the package
+// comment for what it holds and what it never holds). loc is the time zone of the streak days.
+func (s *ClassService) Progress(ctx context.Context, actor Actor, id uuid.UUID, loc *time.Location) (*domain.Class, []domain.ClassMemberSummary, error) {
+	c, err := s.Get(ctx, actor, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := s.repo.ProgressSummary(ctx, id, actor.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("class progress: %w", err)
+	}
+	days, err := s.repo.MemberActiveDays(ctx, id, actor.ID, loc.String())
+	if err != nil {
+		return nil, nil, fmt.Errorf("class active days: %w", err)
+	}
+	today := dateIn(s.now(), loc)
+	for i := range rows {
+		rows[i].Streak = Streak(days[rows[i].UserID], today)
+	}
+	return c, rows, nil
+}
+
+// --- learner ---
+
+// claimAttempt counts one code attempt of the learner; ErrClassJoinLimited over the limit.
+func (s *ClassService) claimAttempt(ctx context.Context, userID uuid.UUID) error {
+	n, err := s.repo.ClaimJoinAttempt(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("claim join attempt: %w", err)
+	}
+	if n > ClassJoinAttempts {
+		return ErrClassJoinLimited
+	}
+	return nil
+}
+
+// joinable reports whether a class found by code can be joined by userID: its teacher must
+// still be an active teacher (a demoted or disabled teacher's codes stop working).
+func joinable(c *domain.JoinableClass, userID uuid.UUID) error {
+	if c.TeacherDisabled || !rbac.Can(rbac.Role(c.TeacherRole), rbac.ClassesManage) {
+		return ErrClassCodeInvalid
+	}
+	if c.TeacherID == userID {
+		return ErrClassOwn
+	}
+	return nil
+}
+
+// Preview shows the class of a code before joining (name, teacher e-mail: who will see the
+// learner's summary). Counts as one code attempt; a right code gives it back.
+func (s *ClassService) Preview(ctx context.Context, userID uuid.UUID, raw string) (*domain.JoinableClass, error) {
+	code, ok := NormalizeClassCode(raw)
+	if err := s.claimAttempt(ctx, userID); err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrClassCodeInvalid
+	}
+	c, err := s.repo.FindByCode(ctx, code)
+	if err != nil {
+		return nil, notFoundAs(err, ErrClassCodeInvalid)
+	}
+	if err := joinable(c, userID); err != nil {
+		return nil, err
+	}
+	if err := s.repo.RefundJoinAttempt(ctx, userID); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// Join adds the learner to the class of code. consent must be true (the learner ticked the
+// consent text, version ClassConsentVersion, stored on the membership). Joining a class they
+// are already in changes nothing. Audited as class.member.join.
+func (s *ClassService) Join(ctx context.Context, userID uuid.UUID, raw string, consent bool, ip string) (*domain.LearnerClass, error) {
+	if !consent {
+		return nil, ErrClassConsent
+	}
+	code, ok := NormalizeClassCode(raw)
+	if err := s.claimAttempt(ctx, userID); err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrClassCodeInvalid
+	}
+	var out *domain.LearnerClass
+	err := s.tx.InTx(ctx, func(r repository.ClassRepository) error {
+		c, err := r.LockByCode(ctx, code)
+		if err != nil {
+			return notFoundAs(err, ErrClassCodeInvalid)
+		}
+		if err := joinable(c, userID); err != nil {
+			return err
+		}
+		n, err := r.CountCurrentMembers(ctx, c.ID)
+		if err != nil {
+			return err
+		}
+		joinedAt, created, err := r.AddMember(ctx, c.ID, userID, ClassConsentVersion)
+		if err != nil {
+			return err
+		}
+		out = &domain.LearnerClass{ID: c.ID, Name: c.Name, TeacherEmail: c.TeacherEmail, JoinedAt: joinedAt}
+		if !created {
+			return nil
+		}
+		if n >= ClassMaxMembers {
+			return ErrClassFull
+		}
+		return r.InsertAudit(ctx, domain.AuditRecord{
+			ActorID: &userID, Action: AuditClassMemberJoin, TargetType: "class", TargetID: c.ID.String(),
+			Detail: map[string]any{"userId": userID.String(), "consentVersion": ClassConsentVersion}, IP: ip,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.RefundJoinAttempt(ctx, userID); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// MyClasses lists the classes the learner is a current member of.
+func (s *ClassService) MyClasses(ctx context.Context, userID uuid.UUID) ([]domain.LearnerClass, error) {
+	return s.repo.ListForLearner(ctx, userID)
+}
+
+// Leave ends the learner's membership (left_reason 'left'); the teacher loses access to their
+// summary at once. Audited as class.member.leave.
+func (s *ClassService) Leave(ctx context.Context, userID, classID uuid.UUID, ip string) error {
+	return s.tx.InTx(ctx, func(r repository.ClassRepository) error {
+		if err := r.Leave(ctx, classID, userID); err != nil {
+			return notFoundAs(err, ErrClassNotFound)
+		}
+		return r.InsertAudit(ctx, domain.AuditRecord{
+			ActorID: &userID, Action: AuditClassMemberLeave, TargetType: "class", TargetID: classID.String(),
+			Detail: map[string]any{"userId": userID.String()}, IP: ip,
+		})
+	})
+}
+
+// --- admin ---
+
+// AdminList is the admin list of all classes (no codes, no member data).
+func (s *ClassService) AdminList(ctx context.Context, f domain.ClassFilter) ([]domain.AdminClass, int64, error) {
+	return s.repo.AdminList(ctx, f)
+}

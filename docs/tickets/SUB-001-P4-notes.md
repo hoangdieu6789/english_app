@@ -1,0 +1,196 @@
+# SUB-001 P4 build notes: teachers, classes, join codes, summary-only class progress
+
+Branch `feat/sub-p4-classes` (from `feat/sub-p3-payos` 7204e75; P3 had not moved at the end, so
+no merge was needed). Plan: `SUB-001-subscription-rbac-plan.md` §9 (Teachers, organisations,
+classes), [BR] default answer 9 (only teachers the owner marks; aggregates only, **no
+recordings**), §1–3 RBAC patterns. Nothing pushed, merged or deployed.
+
+## Commits
+
+| Commit | What |
+|---|---|
+| 9d9adad | Migration 000028 + `db/queries/classes.sql` (sqlc v1.31.1) + class repository |
+| 7840a2d | Teacher role, permissions, class service / handler / DTOs, routes, wiring, tests, route golden |
+| f7d7200 | Frontend: /teacher, /teacher/classes/[id], /join/[code], Settings → Classes, admin Classes tab, owner can set teacher, vi/en, tests |
+| 2fa388f | Fixes from the browser check |
+| (this) | These notes, plan status line |
+
+## Decisions
+
+- **Who makes a teacher:** the owner only. `PUT /api/admin/users/:id/role` needs
+  `admin.roles.write` (owner-only since P1), and teacher is now in `rbac.Assignable`
+  (learner / teacher / admin). An admin cannot (403); the change is audited as `user.role.set`
+  and signs the user out everywhere (P1 behaviour). Teachers are **not** given by invite
+  (`rbac.InviteRole` stays admin / learner, matching the `invites` CHECK): plan answer 9 says the
+  owner marks existing accounts.
+- **Owner is also a teacher** (has `classes.manage` + `class.progress.read`, own classes only).
+  **Admins are not teachers**: they get `admin.classes.read` (the list: name, teacher, member
+  count, joining on/off, status; no join codes, no learner data).
+- **Row-level authorization in SQL, not RLS** (plan §9): every teacher query takes the class id
+  **and** `teacher_id = actor` (`classes.sql`), so another teacher's class is 404, the same as a
+  class that does not exist. Member data comes only from memberships with `left_at IS NULL`.
+- **Summary counted from the join on**: practice before joining stays private. Per current
+  member: streak (local days, `?tz=`, default Asia/Ho_Chi_Minh), scored answers 7 / 30 days and
+  since joining, average pronunciation (overall) and fluency score (30 days), average AI IELTS
+  band estimate (rubric v2, 30 days, rounded to 0.5) with the count of banded answers, last
+  active. No audio URL, reference / recognized text, word or phoneme data, or attempt rows ever
+  leave the DB (aggregates in one `LATERAL` per member). "Last active" = last scored answer
+  (`pronunciation_attempts`), not other activity.
+- **Consent**: joining needs `"consent": true`; the join page shows the class, the teacher's
+  e-mail and exactly what is shared / never shared (the API's `shares` list). The membership
+  stores `joined_at` and `consent_version` (`2026-12-class-v1`, backend
+  `service.ClassConsentVersion` = frontend `lib/classes.ts`; a test keeps them equal). Leaving or
+  being removed ends access at once; rows are kept with `left_at` + `left_reason` (left / removed)
+  for the audit trail; rejoining creates a new row.
+- **Join codes**: 8 characters from `A-Z 2-9` without I, O, 0, 1 (32^8 ≈ 1.1e12), random,
+  stored in clear (the teacher copies it again; it is a shareable class code, not a credential),
+  unique while set, expiry default 14 days (1–90 on rotation). New code = old one stops at once;
+  "joining off" clears it; archive clears it too. Codes of a demoted or disabled teacher stop
+  working. The code reaches the API only in POST bodies (`/classes/preview`, `/classes/join`);
+  the `/join/<code>` page URL does contain it (the task asked for that path) — low risk for a
+  shareable, expiring code, but it is visible to the Next.js server log / ingress.
+- **Brute force**: per learner, at most 10 code attempts (preview + join) per fixed 15-minute
+  window, **in Postgres** (`class_join_attempts`, one atomic upsert claimed before the lookup, so
+  parallel guesses cannot pass the limit; survives restarts and is shared by replicas). A right
+  code refunds its attempt (only wrong codes use the budget); while locked even the right code
+  waits. Plus a per-IP limit of 30/min on the two routes (in memory, like the auth limit).
+- **Limits**: 50 open classes per teacher, 200 current members per class, class name 1–80
+  (whitespace collapsed).
+- **Demoted teacher**: classes stay in the DB but every teacher route is 403 and their codes stop;
+  learners still see the class under Settings and can leave. Re-promotion restores access.
+- Delete removes the class and its memberships (FK cascade); the audit log keeps
+  `class.delete` with the member count and the earlier join/leave rows.
+
+## Schema (000028_classes; up → down 1 → up gives the same `pg_dump -s`)
+
+- `classes`: `teacher_id` (FK users, cascade), `name` (CHECK 1–80), `join_code` (CHECK
+  `^[A-HJ-NP-Z2-9]{8}$`, partial UNIQUE where not null), `join_code_expires_at` (CHECK both or
+  neither), `archived_at`, `created_at`, `updated_at`; indexes on (teacher, created) and created.
+- `class_members`: BIGSERIAL id, `class_id` / `user_id` (cascade), `joined_at`,
+  `consent_version`, `left_at`, `left_reason` (left | removed; CHECK both or neither, left ≥
+  joined); partial UNIQUE (class, user) WHERE `left_at IS NULL`; index (user) for current rows.
+- `class_join_attempts`: `user_id` PK (cascade), `window_start`, `attempts`.
+- Down drops the three tables; users keep a `teacher` role (allowed by the 000024 CHECK).
+
+## Permission matrix additions (backend/internal/rbac)
+
+| permission | owner | admin | teacher | learner |
+|---|:-:|:-:|:-:|:-:|
+| classes.manage (own classes, codes, members) | yes | - | yes | - |
+| class.progress.read (summary of current members of own classes) | yes | - | yes | - |
+| admin.classes.read (all classes, list only) | yes | yes | - | - |
+
+Role assignment: owner sets learner / teacher / admin (`admin.roles.write`); invites give
+learner / admin only.
+
+## Routes (routes.golden: 15 new; route table now also fails a `/api/teacher` route without auth + perm)
+
+| Route | Guard |
+|---|---|
+| GET/POST `/api/teacher/classes` | auth + classes.manage |
+| GET/PATCH/DELETE `/api/teacher/classes/:id` (`{name?, archived?}`) | auth + classes.manage, own class |
+| POST/DELETE `/api/teacher/classes/:id/code` (`{days?}` new code / joining off) | auth + classes.manage, own class |
+| GET `/api/teacher/classes/:id/members` | auth + classes.manage, own class |
+| DELETE `/api/teacher/classes/:id/members/:userId` | auth + classes.manage, own class, current member |
+| GET `/api/teacher/classes/:id/progress?tz=` | auth + class.progress.read, own class |
+| GET `/api/classes` (my classes) | auth |
+| POST `/api/classes/preview` `{code}` | auth + per-IP 30/min (`authRateLimit=true`) + per-learner DB limit |
+| POST `/api/classes/join` `{code, consent}` | same |
+| POST `/api/classes/:id/leave` | auth, own membership |
+| GET `/api/admin/classes?q=&page=` | auth + admin.classes.read |
+
+Errors carry `{code, message}` (vi/en): `class_not_found`, `member_not_found`, `class_invalid`,
+`class_too_many`, `class_archived`, `class_code_invalid` (404), `class_join_limited` (429),
+`consent_required` (400), `class_full`, `class_own` (409), `forbidden`.
+
+Audit actions (target `class`): `class.create`, `class.update`, `class.archive`,
+`class.unarchive`, `class.delete`, `class.code.regenerate` (days + expiry, never the code),
+`class.code.disable`, `class.member.join` (actor = learner, consent version),
+`class.member.leave`, `class.member.remove` (actor = teacher). Role → teacher: `user.role.set`.
+
+## Tests
+
+Backend (`internal/handler/class_db_test.go`, real Postgres, real router + permission middleware):
+- `TestDBClassTeacherFlow`: learner 403 → owner sets teacher (audit) → same token works; name
+  validation; create (code format, link, ~14-day expiry, audit); rename; new code stops the old
+  one, audit detail has no code; joining off; expired code refused and shown as off; archive
+  clears the code, new code on archived = 409, reopen; delete + audit; 50-class cap → 409.
+- `TestDBClassIDOR`: teacher B on all 9 teacher routes of A's class → 404 and nothing changed;
+  B's list excludes A's class; bad ids 400; learner and admin → 403 on every teacher route;
+  no token 401; non-member not in progress, remove non-member 404; B's own class never shows A's
+  learner; leave a class you are not in 404; teacher cannot join own class (409); admin list
+  without codes / learner ids, learner + teacher 403 on it; demoted teacher 403 + codes stop;
+  disabled teacher 403 `account_disabled` + codes stop.
+- `TestDBClassJoinLeaveAndPrivacy`: preview (lower case + dash accepted, teacher e-mail,
+  shares list); join without consent 400; no token 401; join twice = one row + one audit;
+  consent version + joined_at stored; my classes; progress body has no secret / audio / transcript
+  text (seeded attempts carry them); counts, averages, band, streak only after joining (moving
+  the join back brings older practice in); bad tz 400; remove → gone at once + audit, rejoin =
+  new row (2 rows kept); leave → gone at once + audit, leave twice 404; member count; vi message.
+- `TestDBClassJoinBruteForce`: right codes never use the budget; **50 parallel wrong codes from
+  50 IPs → exactly 10×404, 40×429 `class_join_limited`**; right code refused while locked;
+  after the window it works and the counter is 0; per-IP: 35 accounts from one IP → 4–5 refused.
+- `TestDTOClassProgressHasNoPrivateFields`: pins the exact JSON key set of the progress answer,
+  rejects audio/url/transcript/text/word/phoneme-like keys, pins the domain struct fields,
+  rounding and nulls.
+- Updated: `TestDBAdminPrivilegeEscalation` (admin cannot make a teacher; owner can, audited;
+  demote back), `TestAdminRoutesRealGuard` (25 admin routes), `TestPermissionMatrix`,
+  `TestAssignableAndRank`; unit `TestNormalizeClassCode`, `TestNewClassCode`,
+  `TestCleanClassName`.
+
+Frontend: `scripts/classes.test.mjs` (code rule, consent version and shared fields equal to the
+backend, vi/en keys, helpers, sorting, no private field in the type), `scripts/roles.test.mjs`
+(teacher assignable, `canTeach`).
+
+## Frontend
+
+- Account menu "Teaching / Giảng dạy" for teachers and the owner → `/teacher` (create class,
+  list with member count and code chip). Other roles get a "for teachers only" state.
+- `/teacher/classes/[id]`: join code card (big code, expiry, link, copy code / copy link, new
+  code, joining off), learners table (streak, answers 7/30, avg score, band AI estimate, last
+  active + "inactive 7+ days" chip, joined date, remove with inline confirm), class settings
+  (rename, archive/reopen, delete with confirm). Phone: the table turns into cards.
+- `/join/<code>`: class, teacher e-mail, what the teacher sees / never sees, consent checkbox
+  (message + focus when unticked), states for wrong/expired code, rate limited, own class, joined.
+- Settings → Classes (`#classes`): enter a code → `/join/<code>`; my classes with Leave (confirm).
+- Admin → Classes tab (list only); class audit actions labelled; owner can pick "Teacher" in the
+  user role radio.
+
+## Browser check (mock, http://localhost:3261)
+
+Mock `~/.hermes/cache/scratch/sub4-ui/classes-mock.js` (on top of the P1 and P3 mocks; codes
+ABCD2345 valid, ZZZZ9999 limited, MMMM7777 own). 390 and 1280, vi and en: teacher list, create,
+class detail (code card, table, remove confirm with focus on Cancel, new code), non-teacher state
+and no menu link, account menu link for a teacher, Settings → Classes (bad code error with
+`aria-invalid`, list, leave), join page (consent error + focus, join → done, my classes updated;
+404 / 429 / 409 states), admin Classes tab. One visible h1, no text under 14 px, no horizontal
+page overflow at 390 / 1280.
+Found and fixed: the learners table overflowed the page at 1280 (sr-only text in scrolled cells
+escaped the scroll box; too many columns) → `position: relative` on the scroll box, answers
+7/30 merged, joined date under the e-mail; consent list had no bullets; duplicate class row on
+the join page; "Actions" label on phone cards.
+
+## Checks (2026-12-28, final commit)
+
+- Backend: `gofmt -l` clean; `go vet ./...` OK; `sqlc diff` (v1.31.1) clean;
+  `CI_REQUIRE_DB=1 go test -race -count=1 ./...` 14/14 packages ok; `govulncheck@latest`:
+  no vulnerabilities.
+- Migrations: up → down 1 → up, `pg_dump -s` identical (apart from pg_dump's random
+  `\restrict` token); the 27 dump has no class objects.
+- Frontend: `tsc --noEmit` clean, `npm run lint` clean, `npm run check-ui` OK, `npm test`
+  425/425, `next build` OK (`/teacher`, `/teacher/classes/[id]`, `/join/[code]`).
+- Container left running: `speakup-sub4-pg` (postgres:16-alpine, 127.0.0.1:55441,
+  throwaway). Remove with `colima ssh -- docker rm -f speakup-sub4-pg`.
+
+## Not built / left
+
+- Organisations and seats (plan §9: org-paid Premium for members), class assignments,
+  leaderboards, weak sounds/words per learner (plan §9 lists them; left out to keep the summary
+  minimal), teacher hearing recordings (answer 9: never without a later opt-in).
+- Teacher-side CSV export; per-class notifications.
+- The per-IP join limit is in memory (per replica), like the auth limit; the per-learner limit is
+  in Postgres.
+- Streak test uses "today" in Vietnam time: a run exactly around local midnight could flake.
+- Existing learners have no terms re-consent yet (P1-b); the class consent is separate.
+- Business gate from the review still applies: P4 only after ≥1 tutor with ≥10 students asks and
+  ≥20 paying learners.

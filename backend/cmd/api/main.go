@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
@@ -26,6 +27,13 @@ import (
 )
 
 func main() {
+	// One-off commands (api set-owner <email>) run and exit without starting the server.
+	if handled, err := runCommand(os.Args[1:], os.Stdout); handled {
+		if err != nil {
+			log.Fatalf("%v", err)
+		}
+		return
+	}
 	// The k8s pod memory limit is 512Mi. A soft Go memory limit below it makes the GC work
 	// harder before the kernel kills the pod. The GOMEMLIMIT env, when set, wins.
 	if os.Getenv("GOMEMLIMIT") == "" {
@@ -68,11 +76,49 @@ func main() {
 		log.Printf("mail: SMTP_HOST not set; password reset links are written to this log")
 	}
 	authService.EnablePasswordReset(repository.NewPasswordResetRepository(pool), mailer)
+	// SUB-001 P1: roles, invites and the admin console.
+	adminRepo := repository.NewAdminRepository(pool)
+	adminTx := repository.NewAdminTxRunner(pool)
+	authService.EnableInvites(adminRepo, adminTx)
+	adminHandler := handler.NewAdminHandler(service.NewAdminService(adminRepo, adminTx, cfg))
 	authHandler := handler.NewAuthHandler(authService, cfg)
 	jwtAuth := middleware.NewJWTAuth(cfg)
+	jwtAuth.SetAccessLookup(repository.NewAccessRepository(pool))
+	// SUB-001 P2: plans, limits and usage counters in Postgres (replace the in-memory AI quota
+	// and TTS limit: CODE-29). AI_DAILY_LIMIT_PER_USER / TTS_DAILY_MISS_LIMIT stay as
+	// emergency caps on every per-day plan limit (0 = none).
+	billingDB := repository.NewBilling(pool)
+	entitlements := service.NewEntitlementService(billingDB, cfg.AIDailyLimitPerUser, cfg.TTSDailyMissLimit)
+	billingService := service.NewBillingService(billingDB, entitlements, bankConfig(cfg), costConfig(cfg))
+	jwtAuth.SetMetering(entitlements)
+	authHandler.SetSignupHook(func(ctx context.Context, id uuid.UUID) {
+		if err := entitlements.StartTrial(ctx, id); err != nil {
+			log.Printf("reverse trial: %v", err)
+		}
+	})
 	if cfg.AIDailyLimitPerUser > 0 {
-		jwtAuth.SetAIQuota(middleware.NewDailyQuota(cfg.AIDailyLimitPerUser))
-		log.Printf("ai quota: %d requests per learner per day", cfg.AIDailyLimitPerUser)
+		log.Printf("ai quota: kill switch of %d AI calls per learner per day (all metrics together) on top of the plans", cfg.AIDailyLimitPerUser)
+	}
+	if bank := bankConfig(cfg); bank.Enabled() {
+		log.Printf("payments: manual VietQR transfer on (bank %s)", cfg.BankBIN)
+	} else {
+		log.Printf("payments: manual VietQR off (%v)", bank.Validate())
+	}
+	// SUB-001 P3: payOS, polling-first (outbound calls only); the webhook works once the API
+	// is public. Off = manual VietQR (or "not available yet" when BANK_* is empty too).
+	provider, perr := paymentProvider(cfg)
+	switch {
+	case perr != nil:
+		log.Printf("payments: payOS off: %v", perr)
+	case provider == nil:
+		log.Printf("payments: payOS off (PAYOS_CLIENT_ID / PAYOS_API_KEY / PAYOS_CHECKSUM_KEY not set)")
+	default:
+		billingService.UsePayments(provider, paymentOptions(cfg))
+		if _, fake := provider.(*service.FakeProvider); fake {
+			log.Printf("payments: WARNING payOS FAKE provider (PAYOS_FAKE=1): links are marked paid after 20 s; local development only")
+		} else {
+			log.Printf("payments: payOS on (polling-first; webhook POST /api/billing/payos/webhook)")
+		}
 	}
 	if cfg.SignupAllowedEmails != "" {
 		log.Printf("sign-up: limited by SIGNUP_ALLOWED_EMAILS")
@@ -249,10 +295,32 @@ func main() {
 	}
 	notebookService := service.NewNotebookService(repository.NewNotebookRepository(pool), notebookLLM, pronunciationScorer)
 	listeningHandler := handler.NewListeningHandler(lessonService, notebookService, ttsCache, cfg.AudioPublicURLPrefix)
-	if cfg.TTSDailyMissLimit > 0 {
-		listeningHandler.LimitTTSMisses(middleware.NewDailyQuota(cfg.TTSDailyMissLimit))
-		log.Printf("tts: %d new Azure clips per learner per day", cfg.TTSDailyMissLimit)
+	listeningHandler.LimitTTSMisses(entitlements) // tts_clips per plan (cache misses only)
+	pronunciationHandler.UseEntitlements(entitlements)
+	ieltsHandler.UseMockSessions(entitlements)
+	// Usage counters older than 90 days and usage events older than 180 days: once a day.
+	safego.Go(nil, "usage clean-up", func() { entitlements.RunCleanup(bgCtx, time.Hour) })
+	// payOS: reconcile pending orders every 10 minutes (lost webhooks, closed tabs); bad
+	// webhook calls are deleted after 30 days.
+	if billingService.Provider() != nil {
+		safego.Go(nil, "payos reconcile", func() { billingService.RunReconcile(bgCtx, service.ReconcileEvery) })
+		safego.Go(nil, "payos webhook clean-up", func() {
+			t := time.NewTicker(24 * time.Hour)
+			defer t.Stop()
+			for {
+				billingService.CleanupWebhookEvents(bgCtx)
+				select {
+				case <-bgCtx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		})
 	}
+	// Renewal reminder e-mails (T-7, T-3, T-1, last day, last day of grace), hourly; log only
+	// without SMTP.
+	reminders := service.NewReminderService(billingDB, mailer, cfg.SMTPHost != "", cfg.FrontendOrigin)
+	safego.Go(nil, "renewal reminders", func() { reminders.Run(bgCtx, service.ReminderEvery) })
 	// Model answers and improved answers at the learner's target band.
 	coachHandler := handler.NewCoachHandler(service.NewCoachService(graderLLM, repository.NewCoachRepository(pool), pronunciationRepo, vocabService))
 
@@ -263,7 +331,8 @@ func main() {
 	// Every 5xx is logged with its cause and the request id; the JSON body is unchanged.
 	e.HTTPErrorHandler = middleware.ErrorHandler(e, nil)
 	e.Use(echomw.RequestID())
-	e.Use(echomw.Logger())
+	// Access log with tokens redacted from the URI (middleware.Redact).
+	e.Use(middleware.AccessLog(nil))
 	e.Use(echomw.Recover())
 	e.Use(requestBodyLimit())
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
@@ -292,6 +361,10 @@ func main() {
 		Games:        gameHandler,
 		Listening:    listeningHandler,
 		ClientErrors: handler.NewClientErrorHandler(nil),
+		Admin:        adminHandler,
+		Billing:      handler.NewBillingHandler(entitlements, billingService),
+		// SUB-001 P4: teachers, classes, join codes, summary-only class progress.
+		Classes: handler.NewClassHandler(service.NewClassService(repository.NewClassRepository(pool), repository.NewClassTxRunner(pool), cfg)),
 	})
 
 	// Liveness: no DB (a DB outage must not restart the pod). Readiness with a DB ping is

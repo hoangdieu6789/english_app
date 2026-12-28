@@ -17,6 +17,9 @@ import { Icon } from "@/components/icon";
 import { Loading, Skeleton } from "@/components/skeleton";
 import { isLang, useI18n } from "@/lib/i18n";
 import { NAV_GROUPS, NAV_ITEMS, OTHER_PAGES, PHONE_MORE, PHONE_QUERY, PHONE_TABS } from "@/lib/nav";
+import { canTeach, isStaff } from "@/lib/roles";
+import { RenewalBanner } from "@/components/billing/renewal-banner";
+import { UpgradeDialog } from "@/components/billing/upgrade-dialog";
 
 function initials(email: string) {
   return email.split("@")[0].slice(0, 2).toUpperCase();
@@ -107,13 +110,31 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
 }
 
 // A plain disclosure like the More menu (button with aria-expanded + a list), not role="menu":
-// Tab moves through the two items, Tab past the last one or Escape closes it (Escape puts the
+// Tab moves through the items, Tab past the last one or Escape closes it (Escape puts the
 // focus back on the account button).
-function AccountMenu({ placement, onClose }: { placement: "up" | "down"; onClose: () => void }) {
+function AccountMenu({ placement, onClose, staff, teacher }: { placement: "up" | "down"; onClose: () => void; staff: boolean; teacher: boolean }) {
   const { t } = useI18n();
   const logout = useLogout();
   return (
     <ul id={`account-menu-${placement}`} className={`app-menu app-menu-${placement}`} aria-label={t("nav.account")}>
+      {/* Teachers and the owner only (SUB-001 P4; the API checks classes.manage per request). */}
+      {teacher && (
+        <li>
+          <Link href="/teacher" className="navitem" onClick={onClose}>
+            <Icon name="users" size="md" />
+            <span>{t("nav.teacher")}</span>
+          </Link>
+        </li>
+      )}
+      {/* Owners and admins only (the API checks the role on every admin request anyway). */}
+      {staff && (
+        <li>
+          <Link href="/admin" className="navitem" onClick={onClose}>
+            <Icon name="admin" size="md" />
+            <span>{t("nav.admin")}</span>
+          </Link>
+        </li>
+      )}
       <li>
         <Link href="/settings" className="navitem" onClick={onClose}>
           <Icon name="settings" size="md" />
@@ -269,6 +290,8 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   // One name per page: the title is the nav label (nav.<page>).
   const [pageTitle, pageSubtitle] = page ? [t(`nav.${page}`), t(`nav.sub.${page}`)] : ["", ""];
   const email = user?.email ?? "";
+  const staff = isStaff(data?.role);
+  const teacher = canTeach(data?.role);
   const streakLabel =
     streakState === "value" ? t("nav.streak", { n: streak }) : streakState === "failed" ? t("nav.streakUnknown") : t("nav.noStreak");
   const bandLabel =
@@ -374,7 +397,7 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
             <Icon name={menu === "up" ? "chevronDown" : "chevronUp"} style={{ color: "var(--ds-text-muted)" }} />
           </button>
           {/* After the button in the DOM (Tab goes from the button into the list); CSS shows it above. */}
-          {menu === "up" && <AccountMenu placement="up" onClose={closeMenu} />}
+          {menu === "up" && <AccountMenu placement="up" onClose={closeMenu} staff={staff} teacher={teacher} />}
         </div>
       </aside>
 
@@ -401,7 +424,7 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
               >
                 <Icon name={menu === "down" ? "close" : "user"} size="md" />
               </button>
-              {menu === "down" && <AccountMenu placement="down" onClose={closeMenu} />}
+              {menu === "down" && <AccountMenu placement="down" onClose={closeMenu} staff={staff} teacher={teacher} />}
             </div>
           </div>
         </header>
@@ -419,10 +442,12 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
                   <p>{pageSubtitle}</p>
                 </div>
               )}
+              {data && page !== "upgrade" && <RenewalBanner />}
               {children}
             </div>
           </div>
         </main>
+        {data && <UpgradeDialog />}
       </div>
 
       <div ref={moreRef}>

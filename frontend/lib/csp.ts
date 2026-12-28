@@ -29,6 +29,8 @@ export type CspOptions = {
  * - style-src 'unsafe-inline': React `style={...}` attributes are everywhere and a nonce cannot
  *   cover style attributes (and a nonce next to 'unsafe-inline' would switch it off).
  * - img/media blob: + data:: recordings and fetched lesson audio play from object URLs.
+ * - img-src https://img.vietqr.io: the VietQR Quick Link image of the bank-transfer page
+ *   (/upgrade, SUB-001 P2); images only, no other directive allows it.
  * - frame-src: YouTube lessons (youtube-nocookie embed).
  * - no upgrade-insecure-requests: the cluster on the Mac serves plain http.
  */
@@ -39,7 +41,7 @@ export function buildCsp({ nonce, apiBaseUrl, dev = false }: CspOptions): string
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src ${withApi("'self'", "blob:", "data:")}`,
+    `img-src ${withApi("'self'", "blob:", "data:")} https://img.vietqr.io`,
     // Imported listening lessons may play audio straight from the source site (VOA etc.);
     // media can't run code, so any http(s) host is allowed here.
     `media-src ${withApi("'self'", "blob:", "data:")} https: http:`,

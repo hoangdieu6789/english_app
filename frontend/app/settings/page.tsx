@@ -14,6 +14,8 @@ import { goalsQuery } from "@/lib/review-api";
 import { useSessionStore } from "@/lib/session-store";
 import { useLogout } from "@/lib/use-logout";
 import { Icon } from "@/components/icon";
+import { UsageMeter } from "@/components/billing/usage-meter";
+import { MyClasses } from "@/components/classes/my-classes";
 
 const WIDTH = 760;
 
@@ -78,6 +80,17 @@ export default function SettingsPage() {
             </Loading>
           )}
         </Section>
+
+        <Section title={t("billing.meter.title")}>
+          <UsageMeter />
+        </Section>
+
+        <section id="classes" className="ds-card ds-section" aria-labelledby="settings-classes-title">
+          <h2 id="settings-classes-title" className="ds-section-title">
+            {t("myClasses.title")}
+          </h2>
+          <MyClasses />
+        </section>
 
         <Section title={t("settings.account.title")}>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>

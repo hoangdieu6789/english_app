@@ -25,4 +25,29 @@ export const queryKeys = {
   mockTestPlan: <T>(round: T) => ["mock-test-plan", round] as const,
   mockAttempt: <T>(id: T) => ["mock-attempt", id] as const,
   liveAttempt: <T>(id: T) => ["live-attempt", id] as const,
+  /** Prefix of every admin console query (invalidated after each admin change). */
+  admin: () => ["admin"] as const,
+  adminStats: () => ["admin", "stats"] as const,
+  adminUsers: <T>(filter: T) => ["admin", "users", filter] as const,
+  adminUser: <T>(id: T) => ["admin", "user", id] as const,
+  adminAudit: <T>(filter: T) => ["admin", "audit", filter] as const,
+  adminInvites: () => ["admin", "invites"] as const,
+  /** SUB-001 P2: the learner's plan and usage; the price list and orders. */
+  entitlements: () => ["entitlements"] as const,
+  billingPlans: () => ["billing-plans"] as const,
+  /** SUB-001 P3: one order (the order page polls it); the admin order detail. */
+  billingOrder: <T>(id: T) => ["billing-order", id] as const,
+  adminOrder: <T>(id: T) => ["admin", "order", id] as const,
+  adminOverview: () => ["admin", "overview"] as const,
+  adminPlans: () => ["admin", "plans"] as const,
+  adminUsage: <T>(days: T) => ["admin", "usage", days] as const,
+  adminOrders: <T>(filter: T) => ["admin", "orders", filter] as const,
+  adminUserBilling: <T>(id: T) => ["admin", "user", id, "billing"] as const,
+  /** SUB-001 P4: a teacher's classes (prefix of the class and its progress), the learner's
+   * classes, the admin class list. */
+  teacherClasses: () => ["teacher-classes"] as const,
+  teacherClass: <T>(id: T) => ["teacher-classes", id] as const,
+  teacherClassProgress: <T>(id: T) => ["teacher-classes", id, "progress"] as const,
+  myClasses: () => ["my-classes"] as const,
+  adminClasses: <T>(filter: T) => ["admin", "classes", filter] as const,
 };

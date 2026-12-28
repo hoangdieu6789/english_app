@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
 import { fetchFollowup } from "@/lib/ielts-api";
+import { ApiError, postJSON, setMockTestId } from "@/lib/http";
 import { useLiveTurn } from "@/lib/use-live-turn";
 import { type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { prefetchTts } from "@/lib/listening-api";
@@ -108,6 +109,13 @@ export function useMockTest() {
   const sending = answers.some((a) => isBusy(a, "sending"));
   useLeaveGuard(stage === "test" || sending, t("mock.leaveConfirm"));
 
+  // The mock-test id stops covering calls once the report shows and the last answer is in,
+  // and when the learner leaves the page (SUB-001 P2 review b).
+  useEffect(() => {
+    if (stage === "report" && !sending) setMockTestId(null);
+  }, [stage, sending]);
+  useEffect(() => () => setMockTestId(null), []);
+
   function goTo(i: number) {
     const token = ++tokenRef.current;
     clearPrep();
@@ -174,6 +182,7 @@ export function useMockTest() {
 
   function start() {
     runRef.current++;
+    const run = runRef.current;
     setAnswers([]);
     stepsRef.current = [...(plan ?? [])];
     setSteps(stepsRef.current);
@@ -182,6 +191,28 @@ export function useMockTest() {
     // the test (also the automatic ones, started by a timer) uses it.
     voice.newAudioContext();
     goTo(0); // also unlocks audio for iOS before the first question is spoken
+    // SUB-001 P2: the test takes one mock_tests unit; its answers and follow-ups then carry the
+    // session id (lib/http.ts) and use no other limit. Over the plan's limit the paywall opens
+    // (lib/http.ts fires the quota event) and the test goes back to the intro.
+    setMockTestId(null);
+    postJSON<{ id: string }>("/ielts/mock-tests")
+      .then((s) => {
+        if (runRef.current === run) setMockTestId(s.id);
+      })
+      .catch((err) => {
+        if (runRef.current !== run || !(err instanceof ApiError) || err.code !== "quota_exceeded") return;
+        runRef.current++;
+        tokenRef.current++;
+        answerRec.cancel();
+        talkRec.cancel();
+        liveRec.cancel();
+        setStatus("");
+        clearPrep();
+        stopVoice();
+        closeAudio();
+        setAnswers([]);
+        setStage("intro");
+      });
   }
 
   /** Part 2 preparation: a countdown of `seconds`; at the end the talk starts by itself when
@@ -329,6 +360,7 @@ export function useMockTest() {
 
   function newTest() {
     runRef.current++; // uploads of the old test that end now are dropped
+    setMockTestId(null);
     setAnswers([]);
     stepsRef.current = [];
     setSteps([]);

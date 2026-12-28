@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { hasMessage, useI18n, type MessageKey } from "@/lib/i18n";
+import { sendEvent } from "@/lib/billing-api";
 import { fluencyChips, type FluencyChip, type FluencyStats, type RateLabel, type Tone } from "@/lib/fluency";
 import type { PronunciationAttempt, RubricResult } from "@/lib/pronunciation-api";
 import { bandColor, formatBand } from "@/lib/band";
@@ -21,6 +23,43 @@ const CRITERION_COLORS: Record<string, string> = {
   grammatical_range_accuracy: "var(--ds-crit-gra)",
   pronunciation: "var(--ds-crit-pron)",
 };
+
+/** SUB-001 P2: the LLM criteria of an answer graded after the plan's ielts_grading limit are
+ * locked (not_assessed reason plan_limit): the answer keeps its Pronunciation band and fluency;
+ * this card names the locked criteria and links to /upgrade. One paywall_shown event per
+ * browser session (a mock-test report shows several locked answers). */
+const LOCKED_EVENT_KEY = "speakup.paywall.report";
+
+function LockedCriteria({ ids, name }: { ids: string[]; name: (id: string) => string }) {
+  const { t } = useI18n();
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(LOCKED_EVENT_KEY)) return;
+      sessionStorage.setItem(LOCKED_EVENT_KEY, "1");
+    } catch {
+      // storage blocked: send it (at worst a few extra events)
+    }
+    sendEvent("paywall_shown", { metric: "ielts_grading", place: "report" });
+  }, []);
+  return (
+    <div className="pay-locked">
+      <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
+        <Icon name="lock" />
+        <span>{t("rubric.locked.title")}</span>
+      </div>
+      <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>
+        {ids.map((id) => (
+          <li key={id}>{name(id)}</li>
+        ))}
+      </ul>
+      <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", lineHeight: 1.5 }}>{t("rubric.locked.body")}</p>
+      <Link href="/upgrade" className="ds-btn ds-btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => sendEvent("upgrade_clicked", { from: "report" })}>
+        <Icon name="premium" />
+        <span>{t("rubric.locked.cta")}</span>
+      </Link>
+    </div>
+  );
+}
 
 function CriterionLabel({ name }: { name: string }) {
   return <span style={{ width: 190, flex: "none", fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text)", lineHeight: 1.3 }}>{name}</span>;
@@ -147,7 +186,8 @@ export function RubricPanel({
     ...(pending ? LLM_CRITERIA.filter((id) => !rubric.criteria.some((c) => c.id === id)).map((id) => ({ id, band: null })) : []),
     ...(pron?.assessed && pron.band ? [{ id: pron.id, band: pron.band }] : []),
   ];
-  const notAssessed = pending ? rubric.not_assessed.filter((n) => !LLM_CRITERIA.includes(n.id)) : rubric.not_assessed;
+  const lockedIds = rubric.not_assessed.filter((n) => n.reason === "plan_limit").map((n) => n.id);
+  const notAssessed = (pending ? rubric.not_assessed.filter((n) => !LLM_CRITERIA.includes(n.id)) : rubric.not_assessed).filter((n) => n.reason !== "plan_limit");
   const mispronounced = pron?.mispronounced_words ?? [];
   const unlinked = pron?.unlinked_pairs ?? [];
   const linkingMeasured = (pron?.items ?? []).some((it) => it.code === "P-05" && it.measured);
@@ -239,6 +279,8 @@ export function RubricPanel({
       )}
 
       <FluencyRow fluency={fluency} />
+
+      {lockedIds.length > 0 && <LockedCriteria ids={lockedIds} name={criterion} />}
 
       {pron && (
         <div style={{ borderTop: "1px solid var(--ds-border-subtle)", paddingTop: 14 }}>
