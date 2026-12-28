@@ -13,7 +13,7 @@ import { Icon, type IconName } from "@/components/icon";
 import { StoredAudio } from "@/components/stored-audio";
 import { bandColor, formatBand } from "@/lib/band";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import { answerBand, bandLevelKeys, criterionSentenceKey, goalProgress, type AnswerStatus, type Example, type NextStep, type ShownBand } from "@/lib/ielts-result";
+import { answerBand, answerUnscoredReason, bandLevelKeys, criterionSentenceKey, goalProgress, type AnswerStatus, type Example, type NextStep, type NoScoreReason, type ShownBand, type UnscoredReason } from "@/lib/ielts-result";
 import { answerBands, type Answer } from "@/lib/ielts-flow/mock-answers";
 import type { CriterionId } from "@/lib/mock-test";
 import { useSessionStore } from "@/lib/session-store";
@@ -24,11 +24,28 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+// The last input was a key (not a pointer): only then does the focused summary heading show a
+// focus ring (data-ring, globals.css .br-summary). Browsers decide :focus-visible for script focus
+// on their own (a fresh page load counts as keyboard), so a tap could end on a ringed heading.
+let keyboardLast = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", (e) => {
+    if (!e.metaKey && !e.ctrlKey && !e.altKey) keyboardLast = true;
+  }, true);
+  window.addEventListener("pointerdown", () => {
+    keyboardLast = false;
+  }, true);
+}
+
 /** On arrival: focus the summary heading (keyboard and screen-reader users land on it; the button
  * they pressed is gone) and bring the summary into view after the fade-in. Once per mount. */
 export function useArrivalFocus(headingRef: RefObject<HTMLElement | null>, sectionRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
-    headingRef.current?.focus({ preventScroll: true });
+    const h = headingRef.current;
+    if (h) {
+      h.dataset.ring = keyboardLast ? "on" : "off";
+      h.focus({ preventScroll: true });
+    }
     const reduced = prefersReducedMotion();
     const timer = setTimeout(() => {
       const el = sectionRef.current;
@@ -52,6 +69,27 @@ export function criterionName(t: ReturnType<typeof useI18n>["t"], id: string): s
 
 /** What the summary says when there is no band (yet): a title, a sentence and an icon. */
 export type NoBand = { title: string; text: string; icon: IconName; spin?: boolean };
+
+type T = ReturnType<typeof useI18n>["t"];
+
+/** The no-band title and sentence of a summary (mock test, live practice): nothing answered; none
+ * of the answers scored; or Pronunciation only / too few scores. Each with the reason all answers
+ * share, or "each answer below says why". */
+export function noBandSummary(t: T, { answered, withBands, pronOnly, reason }: { answered: number; withBands: number; pronOnly: boolean; reason: NoScoreReason | null }): { title: string; text: string } {
+  if (answered === 0) return { title: t("mock.report.noBand"), text: t("ielts.result.noAnswers") };
+  const why = reason ? t(`ielts.result.why.${reason}`) : t("ielts.result.mixedNote");
+  if (withBands === 0) return { title: t("ielts.result.noneScored"), text: why };
+  return { title: t("ielts.result.noBandTitle"), text: `${pronOnly ? t("ielts.result.pronOnlyNote") : t("ielts.result.fewNote")} ${why}` };
+}
+
+/** Why one answer has no AI scores, in a sentence (an answer row that folds out). `pronOnly`: it
+ * still has a Pronunciation band. */
+export function unscoredText(t: T, reason: UnscoredReason, pronOnly: boolean): string {
+  if (reason === "short") return t("ielts.result.tooShort.text");
+  if (reason === "offTopic") return t("ielts.result.offTopic.text");
+  if (reason === "memorised") return t("ielts.result.memorised.text");
+  return pronOnly ? t("mock.noAiScore") : t("ielts.result.why.unavailable");
+}
 
 function BandTile({ band }: { band: number }) {
   const { t } = useI18n();
@@ -153,6 +191,7 @@ export function ResultSummary({
   status,
   steps,
   allGood,
+  allGoodText,
   actions,
   bare = false,
 }: {
@@ -164,6 +203,7 @@ export function ResultSummary({
   status?: ReactNode;
   steps: NextStep[];
   allGood?: boolean;
+  allGoodText?: string; // the "all strong" line for this screen (a provisional band has its own)
   actions: ReactNode;
 }) {
   const { t } = useI18n();
@@ -231,7 +271,7 @@ export function ResultSummary({
         band != null && (
           <p className="br-next" style={{ margin: 0, color: "var(--ds-text)" }}>
             <Icon name="best" style={{ marginRight: 8, color: "var(--ds-success)" }} />
-            {t("ielts.result.next.allGood")}
+            {shown.provisional ? t("ielts.result.next.allGoodSoFar") : (allGoodText ?? t("ielts.result.next.allGood"))}
           </p>
         )
       )}
@@ -250,7 +290,7 @@ export function ResultActions({ children, label }: { children: ReactNode; label:
   );
 }
 
-export type CriterionRow = { id: CriterionId; band: number | null; pending?: boolean; details?: ReactNode };
+export type CriterionRow = { id: CriterionId; band: number | null; pending?: boolean; noScore?: string; details?: ReactNode }; // noScore: why there is no band
 
 /** The four criteria: name, band and one plain sentence each; the details fold out. The criterion
  * to work on first is marked with text (not only colour). */
@@ -287,7 +327,7 @@ function CriterionLine({ row, focus }: { row: CriterionRow; focus: boolean }) {
           {focus && <span className="br-chip">{t("ielts.result.next.focusLabel")}</span>}
         </span>
         <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>
-          {band != null ? t(criterionSentenceKey(id, band)) : pending ? t("ielts.result.crit.scoring") : t("ielts.result.crit.noScore")}
+          {band != null ? t(criterionSentenceKey(id, band)) : pending ? t("ielts.result.crit.scoring") : (row.noScore ?? t("ielts.result.crit.noScore"))}
         </span>
       </span>
       <span style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end" }}>
@@ -439,6 +479,16 @@ export function AnswerStatusText({ status, answer }: { status: AnswerStatus; ans
           {t("ielts.result.q.empty")}
         </span>
       );
+    case "unscored": {
+      // Sent and graded, but not scored: say why (too short, off topic, memorised, AI down).
+      const reason = answerUnscoredReason(answer) ?? "unavailable";
+      return (
+        <span style={muted}>
+          <Icon name={reason === "unavailable" ? "loadFailed" : "tip"} />
+          {t(`ielts.result.q.unscored.${reason}`)}
+        </span>
+      );
+    }
     case "quota":
     case "failed":
       return (

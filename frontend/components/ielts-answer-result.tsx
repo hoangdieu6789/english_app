@@ -14,11 +14,9 @@ import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
 import { WordTips } from "@/components/word-tips";
 import { useI18n } from "@/lib/i18n";
-import { bestExample, nextSteps, practiceBand, weakestCriterion } from "@/lib/ielts-result";
-import { CRITERIA, criterionBands } from "@/lib/mock-test";
+import { bestExample, nextSteps, practiceBand, criterionUnscoredReason, practiceState, pronunciationAssessed, weakestCriterion } from "@/lib/ielts-result";
+import { CRITERIA, criterionBands, type CriterionId } from "@/lib/mock-test";
 import { resolveAudioUrl, type PronunciationAttempt } from "@/lib/pronunciation-api";
-
-const LLM_CRITERIA = ["fluency_coherence", "lexical_resource", "grammatical_range_accuracy"];
 
 function SpeechScores({ a }: { a: PronunciationAttempt }) {
   const { t } = useI18n();
@@ -100,23 +98,36 @@ export function IeltsAnswerResult({
   const bands = criterionBands(a.rubric);
   const pending = a.gradingStatus === "pending";
   const empty = !(a.recognizedText ?? "").trim();
-  const llmScored = LLM_CRITERIA.some((id) => bands[id as keyof typeof bands] != null);
-  const graded = [{ rubric: a.rubric, question: null }];
-  const steps = empty || pending ? [] : nextSteps(graded, bands);
-  const focus = empty || pending ? null : weakestCriterion(bands, (id) => bestExample(graded, id) != null);
+  const pron = pronunciationAssessed(a.rubric);
+  const graded = [{ rubric: a.rubric, question: null, text: a.recognizedText }];
+  // Like the mock report and live summary: next steps and "work on this first" only with a band
+  // (one criterion alone, e.g. Pronunciation, is not "the lowest").
+  const steps = shown.band == null ? [] : nextSteps(graded, bands);
+  const focus = shown.band == null ? null : weakestCriterion(bands, (id) => bestExample(graded, id) != null);
 
-  const noBand: NoBand = empty
-    ? { title: t("ielts.result.empty.title"), text: t("ielts.result.empty.text"), icon: "record" }
-    : pending
-      ? { title: t("ielts.result.pending.title"), text: t("ielts.result.pending.text", { secs: pendingSecs ?? 0 }), icon: "loading", spin: true }
-      : !llmScored
-        ? { title: t("ielts.result.failed.title"), text: t("ielts.result.failed.text"), icon: "loadFailed" }
-        : { title: t("ielts.result.short.title"), text: t("ielts.result.short.text"), icon: "timer" };
+  // Why there is no band: the grader's own reason (rubric.not_assessed), not only "no AI band".
+  const state = practiceState(a);
+  const withPron = (text: string) => (pron ? `${text} ${t("ielts.result.pronBelow")}` : text);
+  const noBand: NoBand =
+    state === "empty"
+      ? { title: t("ielts.result.empty.title"), text: t("ielts.result.empty.text"), icon: "record" }
+      : state === "pending"
+        ? { title: t("ielts.result.pending.title"), text: t(pron ? "ielts.result.pending.text" : "ielts.result.pending.textNoPron", { secs: pendingSecs ?? 0 }), icon: "loading", spin: true }
+        : state === "short"
+          ? { title: t("ielts.result.tooShort.title"), text: withPron(t("ielts.result.tooShort.text")), icon: "timer" }
+          : state === "offTopic"
+            ? { title: t("ielts.result.offTopic.title"), text: withPron(t("ielts.result.offTopic.text")), icon: "accuracy" }
+            : state === "memorised"
+              ? { title: t("ielts.result.memorised.title"), text: withPron(t("ielts.result.memorised.text")), icon: "speakTime" }
+              : state === "unavailable"
+                ? { title: t(pron ? "ielts.result.failed.title" : "ielts.result.failed.titleNone"), text: withPron(t("ielts.result.failed.text")), icon: "loadFailed" }
+                : { title: t("ielts.result.short.title"), text: t("ielts.result.short.text"), icon: "timer" };
 
-  // Nothing heard, or a low band: answering again comes first.
-  const retryFirst = empty || (shown.band != null && shown.band < 5);
-  const actions = (
-    <ResultActions label={t("practice.result.actions")}>
+  // Nothing heard, an answer the AI declined (too short, off topic, memorised), or a low band:
+  // answering again comes first.
+  const retryFirst = state === "empty" || state === "short" || state === "offTopic" || state === "memorised" || (shown.band != null && shown.band < 5);
+  const actions = (label: string) => (
+    <ResultActions label={label}>
       <button type="button" onClick={onAgain} disabled={disabled} className={retryFirst ? "ds-btn" : "ds-btn ds-btn-outline"}>
         <Icon name="refresh" />
         <span>{t("ielts.answerAgain")}</span>
@@ -129,11 +140,20 @@ export function IeltsAnswerResult({
   );
 
   const crit = (id: string) => a.rubric?.criteria.find((c) => c.id === id);
+  // A criterion with no band says why (not "No score yet" when nothing more is coming): its own
+  // not_assessed reason, else the answer's.
+  const declined = state === "short" || state === "offTopic" || state === "memorised" || state === "unavailable" ? state : null;
+  const llmNoScore = (id: CriterionId) => {
+    const r = declined && (criterionUnscoredReason(a.rubric, id) ?? declined);
+    return r ? t(`ielts.result.q.unscored.${r}`) : undefined;
+  };
+  const pronShort = a.rubric?.pronunciation?.reason === "insufficient_speech" || (a.rubric?.not_assessed ?? []).some((n) => n.id === "pronunciation" && n.reason === "insufficient_speech");
+  const pronNoScore = !pending && pronShort ? t("ielts.result.q.unscored.short") : undefined;
   const words = a.rubric?.pronunciation?.mispronounced_words ?? [];
 
   return (
     <div className="fade" style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)", minWidth: 0 }}>
-      <ResultSummary kicker={t("ielts.result.kicker.practice")} shown={shown} noBand={noBand} steps={steps} allGood={!pending} actions={actions} />
+      <ResultSummary kicker={t("ielts.result.kicker.practice")} shown={shown} noBand={noBand} steps={steps} allGood={!pending} actions={actions(t("practice.result.actions"))} />
 
       {!empty && a.rubric && (
         <CriteriaBreakdown
@@ -148,7 +168,7 @@ export function IeltsAnswerResult({
                 : c && (c.rationale || c.issues?.length || c.strengths?.length || c.next_step)
                   ? <CriterionFeedback rationale={c.rationale} strengths={c.strengths} issues={c.issues} advice={c.next_step} />
                   : undefined;
-            return { id, band: bands[id] ?? null, pending: pending && id !== "pronunciation", details };
+            return { id, band: bands[id] ?? null, pending: pending && id !== "pronunciation", noScore: id === "pronunciation" ? pronNoScore : llmNoScore(id), details };
           })}
         />
       )}
@@ -170,7 +190,7 @@ export function IeltsAnswerResult({
       {followup}
 
       <div style={{ display: "flex", justifyContent: "center" }}>
-        <div style={{ width: "100%", maxWidth: 480 }}>{actions}</div>
+        <div style={{ width: "100%", maxWidth: 480 }}>{actions(t("ielts.result.actionsEnd"))}</div>
       </div>
     </div>
   );

@@ -75,8 +75,9 @@ export function weakestCriterion(bands: Partial<Record<CriterionId, number | nul
 
 export type Example = { quote: string; correction: string; explanation: string; question: string | null };
 
-// The answers a result is built from: the rubric of each graded answer and its question.
-export type GradedAnswer = { rubric: RubricResult | null | undefined; question?: string | null };
+// The answers a result is built from: the rubric of each graded answer, its question and what the
+// learner said (recognizedText; when given, a "You said" quote must appear in it).
+export type GradedAnswer = { rubric: RubricResult | null | undefined; question?: string | null; text?: string | null };
 
 function usable(is: RubricIssue): boolean {
   const q = is.quote?.trim() ?? "";
@@ -84,17 +85,36 @@ function usable(is: RubricIssue): boolean {
   return q.length > 0 && c.length > 0 && q.toLowerCase() !== c.toLowerCase();
 }
 
+/** Text for comparing a quote with a transcript: lower case, letters, digits and apostrophes only,
+ * single spaces ("I like... my major" = "i like my major"). */
+export function normaliseSpeech(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u02bc]/g, "'")
+    .replace(/[^\p{L}\p{N}']+/gu, " ")
+    .trim();
+}
+
+/** Whether the grader's quote is really in what the learner said (the AI sometimes paraphrases).
+ * Without a transcript there is nothing to check against: true. */
+export function quoteInText(quote: string, text: string | null | undefined): boolean {
+  if (text == null || !text.trim()) return true;
+  const q = normaliseSpeech(quote);
+  return q.length > 0 && ` ${normaliseSpeech(text)} `.includes(` ${q} `);
+}
+
 /**
  * The best example of a criterion's mistake from the learner's answers: a quote with its
  * correction, high-confidence first, then the ones that hurt understanding (impact "global"),
- * then the shortest quote (easiest to read). Null when no answer has one.
+ * then the shortest quote (easiest to read). A quote that is not in that answer's transcript is
+ * skipped. Null when no answer has one.
  */
 export function bestExample(answers: GradedAnswer[], id: CriterionId): Example | null {
   if (id === "pronunciation") return null;
   const all = answers.flatMap((a) =>
     (a.rubric?.criteria ?? [])
       .filter((c) => c.id === id)
-      .flatMap((c) => (c.issues ?? []).filter(usable).map((is) => ({ is, question: a.question ?? null }))),
+      .flatMap((c) => (c.issues ?? []).filter((is) => usable(is) && quoteInText(is.quote, a.text)).map((is) => ({ is, question: a.question ?? null }))),
   );
   if (all.length === 0) return null;
   const rank = (x: (typeof all)[number]) => (x.is.confidence === "high" ? 0 : 2) + (x.is.impact === "global" ? 0 : 1);
@@ -193,6 +213,65 @@ export function practiceBand(rubric: RubricResult | null | undefined): ShownBand
   return { band: roundBand(band), provisional: missing.length > 0, missing, criteria };
 }
 
+// The AI-scored criteria (FC, LR, GRA). Pronunciation is scored from the audio by rules.
+export const LLM_CRITERIA = ["fluency_coherence", "lexical_resource", "grammatical_range_accuracy"] as const;
+
+/**
+ * Why the AI gave no band to some of fluency, vocabulary and grammar (rubric.not_assessed, see
+ * backend/internal/rubric/schema/evaluation.schema.json): the grader declined them because the
+ * answer was too short ("short"), did not answer the question ("offTopic") or sounded learned by
+ * heart ("memorised"); or the AI itself failed ("unavailable": grader_unavailable, a bad or
+ * missing band, a busy or used-up free model).
+ */
+export type UnscoredReason = "short" | "offTopic" | "memorised" | "unavailable";
+
+// With mixed reasons, the one the learner can act on first: say more, then answer the question,
+// then use their own words; an AI failure says nothing about the answer, so it comes last.
+const REASON_ORDER: UnscoredReason[] = ["short", "offTopic", "memorised", "unavailable"];
+const REASON_OF: Record<string, UnscoredReason> = { insufficient_speech: "short", off_topic: "offTopic", memorised_response: "memorised" };
+
+/** The first reason of a list in REASON_ORDER; null for an empty list. */
+export function firstReason(reasons: (UnscoredReason | null | undefined)[]): UnscoredReason | null {
+  return REASON_ORDER.find((r) => reasons.includes(r)) ?? null;
+}
+
+/**
+ * Why one graded rubric has no band for some AI-scored criteria. Null when FC, LR and GRA all have
+ * a band, or when only some are missing without a reason. With all three missing and no reason
+ * (no rubric, an old result) the AI failed: "unavailable".
+ */
+export function unscoredReason(rubric: RubricResult | null | undefined): UnscoredReason | null {
+  const bands = criterionBands(rubric ?? null);
+  const missing: string[] = LLM_CRITERIA.filter((id) => bands[id] == null);
+  if (missing.length === 0) return null;
+  const reasons = (rubric?.not_assessed ?? []).filter((n) => missing.includes(n.id)).map((n) => REASON_OF[n.reason] ?? "unavailable");
+  if (reasons.length === 0) return missing.length === LLM_CRITERIA.length ? "unavailable" : null;
+  return firstReason(reasons);
+}
+
+/** The not_assessed reason of one AI-scored criterion (null when it has a band or no reason). */
+export function criterionUnscoredReason(rubric: RubricResult | null | undefined, id: CriterionId): UnscoredReason | null {
+  if (id === "pronunciation" || criterionBands(rubric ?? null)[id] != null) return null;
+  const n = (rubric?.not_assessed ?? []).find((x) => x.id === id);
+  return n ? (REASON_OF[n.reason] ?? "unavailable") : null;
+}
+
+/** Whether Pronunciation was scored (the rule needs enough words: fewer than 10 is not assessed). */
+export function pronunciationAssessed(rubric: RubricResult | null | undefined): boolean {
+  return criterionBands(rubric ?? null).pronunciation != null;
+}
+
+/** What the summary of one practice answer leads with: its band, nothing heard, still scoring, the
+ * reason the AI gave no band (UnscoredReason), or "few" (some AI scores, too few for a band). */
+export type PracticeState = "band" | "empty" | "pending" | UnscoredReason | "few";
+
+export function practiceState(a: { recognizedText: string | null; gradingStatus?: string | null; rubric?: RubricResult | null }): PracticeState {
+  if (!(a.recognizedText ?? "").trim()) return "empty";
+  if (a.gradingStatus === "pending") return "pending";
+  if (practiceBand(a.rubric).band != null) return "band";
+  return unscoredReason(a.rubric) ?? "few";
+}
+
 export type AnswerStatus =
   | "notAnswered" // the test ended before this question
   | "skipped"
@@ -200,10 +279,16 @@ export type AnswerStatus =
   | "grading" // the AI is still scoring (polled)
   | "stale" // still not scored after the poll limit: see History later
   | "quota" // not scored: the daily AI limit is used up
-  | "failed" // not sent or not scored
+  | "failed" // not sent: no piece reached the server
   | "empty" // sent, but nothing was heard
+  | "unscored" // sent and graded, but no criterion has a band (answerUnscoredReason says why)
   | "partial" // scored, but from fewer than MIN_CRITERIA_FOR_BAND criteria (no AI scores)
   | "graded";
+
+function gradedPieces(a: Answer | undefined) {
+  if (a?.status !== "sent") return [];
+  return a.pieces.flatMap((p) => (p.state === "done" && p.attempt.gradingStatus !== "pending" ? [p.attempt] : []));
+}
 
 /** What a mock-test answer row says about its answer (in this order of importance). */
 export function answerStatus(a: Answer | undefined): AnswerStatus {
@@ -212,19 +297,55 @@ export function answerStatus(a: Answer | undefined): AnswerStatus {
   if (a.pieces.some((p) => p.state === "sending")) return "sending";
   if (isBusy(a, "grading")) return "grading";
   const done = a.pieces.flatMap((p) => (p.state === "done" ? [p] : []));
-  if (done.length === 0) return a.pieces.some((p) => p.state === "failed" && p.quota) ? "quota" : "failed";
-  const graded = done.filter((p) => p.attempt.gradingStatus !== "pending");
+  const quota = a.pieces.some((p) => p.state === "failed" && p.quota);
+  if (done.length === 0) return quota ? "quota" : "failed";
+  const graded = gradedPieces(a);
   if (graded.length === 0) return "stale";
   if (done.every((p) => !(p.attempt.recognizedText ?? "").trim())) return "empty";
-  const bands = graded.map((p) => criterionBands(p.attempt.rubric));
+  const bands = graded.map((p) => criterionBands(p.rubric));
   const criteria = CRITERIA.filter((id) => bands.some((b) => b[id] != null)).length;
-  if (criteria === 0) return a.pieces.some((p) => p.state === "failed" && p.quota) ? "quota" : "failed";
+  if (criteria === 0) return quota ? "quota" : "unscored";
   return criteria < MIN_CRITERIA_FOR_BAND ? "partial" : "graded";
 }
 
-/** The rubrics of the graded pieces of a set of answers, with their questions (for nextSteps). */
+/** Why a sent and graded answer ("unscored" or "partial") has no band for the AI-scored criteria;
+ * over the pieces of a Part 2 talk, the first reason in REASON_ORDER. Pieces without words are
+ * left out. Null when the AI scored them. */
+export function answerUnscoredReason(a: Answer | undefined): UnscoredReason | null {
+  const graded = gradedPieces(a);
+  const heard = graded.filter((p) => (p.recognizedText ?? "").trim());
+  return firstReason((heard.length > 0 ? heard : graded).map((p) => unscoredReason(p.rubric)));
+}
+
+/** Why an answer that was given has no band: an unscored reason, nothing heard, not sent, or the
+ * daily AI limit. Null for a band (or a band still to come). */
+export type NoScoreReason = UnscoredReason | "empty" | "quota" | "failed";
+
+export function noScoreReason(a: Answer | undefined): NoScoreReason | null {
+  const s = answerStatus(a);
+  if (s === "empty" || s === "quota" || s === "failed") return s;
+  if (s === "unscored" || s === "partial") return answerUnscoredReason(a) ?? (s === "unscored" ? "unavailable" : null);
+  return null;
+}
+
+/**
+ * For a summary with no band: how many questions were answered (sent, not skipped) and the reason
+ * they share when every one of them has the same reason (null when the reasons differ, or one is
+ * still being scored or has a band).
+ */
+export function sharedNoScoreReason(answers: (Answer | undefined)[]): { answered: number; reason: NoScoreReason | null } {
+  const given = answers.filter((a): a is Answer & { status: "sent" } => a?.status === "sent");
+  const reasons = given.map(noScoreReason);
+  const first = reasons[0] ?? null;
+  return { answered: given.length, reason: first && reasons.every((r) => r === first) ? first : null };
+}
+
+/** The rubrics of the graded pieces of a set of answers, with their questions and transcripts
+ * (for nextSteps). */
 export function gradedAnswers(list: { answer: Answer | undefined; question: string }[]): GradedAnswer[] {
   return list.flatMap(({ answer, question }) =>
-    answer?.status === "sent" ? answer.pieces.flatMap((p) => (p.state === "done" && p.attempt.gradingStatus !== "pending" && p.attempt.rubric ? [{ rubric: p.attempt.rubric, question }] : [])) : [],
+    answer?.status === "sent"
+      ? answer.pieces.flatMap((p) => (p.state === "done" && p.attempt.gradingStatus !== "pending" && p.attempt.rubric ? [{ rubric: p.attempt.rubric, question, text: p.attempt.recognizedText }] : []))
+      : [],
   );
 }

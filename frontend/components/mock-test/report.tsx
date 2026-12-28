@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useId, type ReactNode } from "react";
 import { Icon } from "@/components/icon";
 import { HistoryLink } from "@/components/examiner-ui";
-import { AnswerStatusText, CriteriaBreakdown, CriterionFeedback, ResultActions, ResultSummary, Transcript, criterionName, type NoBand } from "@/components/band-result";
+import { AnswerStatusText, CriteriaBreakdown, CriterionFeedback, ResultActions, ResultSummary, Transcript, criterionName, noBandSummary, unscoredText, type NoBand } from "@/components/band-result";
 import { PART_INFO } from "@/lib/ielts-api";
 import { CRITERIA, mockReport, type MockStep } from "@/lib/mock-test";
 import { answerBands, isBusy, quotaMessage, type Answer, type Answers } from "@/lib/ielts-flow/mock-answers";
-import { answerStatus, bestExample, gradedAnswers, graderAdvice, nextSteps, shownBand, weakestCriterion } from "@/lib/ielts-result";
+import { answerStatus, answerUnscoredReason, bestExample, gradedAnswers, graderAdvice, nextSteps, sharedNoScoreReason, shownBand, weakestCriterion } from "@/lib/ielts-result";
 import { formatBand } from "@/lib/band";
 import { resolveAudioUrl } from "@/lib/pronunciation-api";
 import { useI18n } from "@/lib/i18n";
@@ -67,7 +67,9 @@ function QuestionRow({ step, answer, n }: { step: MockStep; answer: Answer | und
         <div className="br-fold-body">
           {failed.length > 0 && <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{failed[0]}</p>}
           {status === "stale" && <p className="ds-hint">{t("mock.notScoredYetHint")}</p>}
-          {status === "partial" && <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("mock.noAiScore")}</p>}
+          {(status === "partial" || status === "unscored") && (
+            <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{unscoredText(t, answerUnscoredReason(answer) ?? "unavailable", bands.pronunciation != null)}</p>
+          )}
           {status === "empty" && <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("ielts.result.empty.text")}</p>}
           {done.length > 0 && (status !== "empty" || audio.length > 0) && <Transcript text={text} audio={audio} />}
           {status !== "empty" && CRITERIA.some((id) => bands[id] != null) && (
@@ -102,10 +104,10 @@ function QuestionRow({ step, answer, n }: { step: MockStep; answer: Answer | und
   );
 }
 
-function Actions({ onNew }: { onNew: () => void }) {
+function Actions({ onNew, end = false }: { onNew: () => void; end?: boolean }) {
   const { t } = useI18n();
   return (
-    <ResultActions label={t("practice.result.actions")}>
+    <ResultActions label={end ? t("ielts.result.actionsEnd") : t("practice.result.actions")}>
       <button type="button" onClick={onNew} className="ds-btn">
         <Icon name="refresh" />
         <span>{t("mock.again")}</span>
@@ -138,7 +140,7 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
   const noBand: NoBand =
     grading > 0
       ? { title: t("mock.report.waiting"), text: t("mock.report.grading", { n: grading }), icon: "loading", spin: true }
-      : { title: t("mock.report.noBand"), text: overall.answers > 0 ? t("mock.noAiScore") : t("ielts.result.noAnswers"), icon: "loadFailed" };
+      : { ...noBandSummary(t, { ...sharedNoScoreReason(answers), withBands: overall.answers, pronOnly: CRITERIA.every((id) => id === "pronunciation" || overall.criteria[id].band == null) }), icon: "loadFailed" };
 
   const status: ReactNode = (
     <>
@@ -179,7 +181,7 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
 
   return (
     <div className="fade" style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)", minWidth: 0 }}>
-      <ResultSummary kicker={t("mock.report.title")} shown={shown} noBand={noBand} status={status} steps={steps} allGood actions={<Actions onNew={onNew} />} basis={basis} />
+      <ResultSummary kicker={t("mock.report.title")} shown={shown} noBand={noBand} status={status} steps={steps} allGood allGoodText={t("ielts.result.next.allGoodMock")} actions={<Actions onNew={onNew} />} basis={basis} />
 
       {overall.answers > 0 && (
         <CriteriaBreakdown
@@ -188,6 +190,7 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
             id,
             band: overall.criteria[id].band,
             pending: grading > 0 && overall.criteria[id].band == null,
+            noScore: grading > 0 ? undefined : t("ielts.result.crit.notScored"), // nothing more is coming
             details:
               overall.criteria[id].answers > 0 ? (
                 <>
@@ -236,7 +239,7 @@ export function Report({ plan, answers, onNew }: { plan: MockStep[]; answers: An
       </p>
       <div style={{ display: "flex", justifyContent: "center" }}>
         <div style={{ width: "100%", maxWidth: 480 }}>
-          <Actions onNew={onNew} />
+          <Actions onNew={onNew} end />
         </div>
       </div>
     </div>

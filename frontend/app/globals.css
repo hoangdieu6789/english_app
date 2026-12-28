@@ -750,6 +750,10 @@ a:hover {
 .br-summary.br-bare {
   padding: 0;
 }
+/* The heading takes focus on arrival (useArrivalFocus): a ring only when the learner came by keyboard. */
+.br-summary [data-ring="off"]:focus {
+  outline: none;
+}
 .br-tile {
   flex: none;
   min-width: 96px;

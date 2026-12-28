@@ -16,10 +16,10 @@ import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
 import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
 import { ExaminerSpeaking, ExaminerThinking, GradingLine, HistoryLink, MicStartingButton, bigBtn } from "@/components/examiner-ui";
-import { AnswerStatusText, ResultActions, ResultSummary } from "@/components/band-result";
+import { AnswerStatusText, ResultActions, ResultSummary, noBandSummary } from "@/components/band-result";
 import { fetchFollowup, type QuestionSet } from "@/lib/ielts-api";
 import { CRITERIA, criterionBands, summarizeBands } from "@/lib/mock-test";
-import { answerStatus, nextSteps, shownBand } from "@/lib/ielts-result";
+import { answerStatus, answerUnscoredReason, nextSteps, sharedNoScoreReason, shownBand } from "@/lib/ielts-result";
 import type { Answer } from "@/lib/ielts-flow/mock-answers";
 import { submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { speakNatural, speakNaturalDone } from "@/lib/text-to-speech";
@@ -220,11 +220,12 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
   }
 
   if (stage === "summary") {
-    const gradedItems = items.flatMap((it) => (it.answer.state === "done" && it.answer.attempt.gradingStatus !== "pending" && it.answer.attempt.rubric ? [{ rubric: it.answer.attempt.rubric, question: it.question }] : []));
+    const gradedItems = items.flatMap((it) => (it.answer.state === "done" && it.answer.attempt.gradingStatus !== "pending" && it.answer.attempt.rubric ? [{ rubric: it.answer.attempt.rubric, question: it.question, text: it.answer.attempt.recognizedText }] : []));
     const summary = summarizeBands(items.map((it) => ({ part, bands: it.answer.state === "done" && it.answer.attempt.gradingStatus !== "pending" ? criterionBands(it.answer.attempt.rubric) : {} })));
     const shown = shownBand(summary);
     const bands = Object.fromEntries(CRITERIA.map((id) => [id, summary.criteria[id].band]));
     const grading = items.filter((it) => isBusyAnswer(it.answer, "grading")).length;
+    const noScore = sharedNoScoreReason(items.map((it): Answer => ({ status: "sent", pieces: [{ seconds: 0, ...it.answer }] })));
     const actions = (
       <ResultActions label={t("practice.result.actions")}>
         <button onClick={onNextSet} className="ds-btn">
@@ -246,7 +247,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
           noBand={
             grading > 0
               ? { title: t("mock.report.waiting"), text: t("mock.report.grading", { n: grading }), icon: "loading", spin: true }
-              : { title: t("mock.report.noBand"), text: summary.answers > 0 ? t("mock.noAiScore") : t("ielts.result.noAnswers"), icon: "loadFailed" }
+              : { ...noBandSummary(t, { ...noScore, withBands: summary.answers, pronOnly: CRITERIA.every((id) => id === "pronunciation" || summary.criteria[id].band == null) }), icon: "loadFailed" }
           }
           basis={summary.answers > 0 ? <p className="ds-hint">{t("ielts.result.basis", { n: summary.answers, total: items.length })} {t("mock.report.disclaimer")}</p> : undefined}
           status={
@@ -346,6 +347,8 @@ function SummaryRow({ item }: { item: Item }) {
   // no band from Pronunciation alone.
   const answer: Answer = { status: "sent", pieces: [{ seconds: 0, ...a }] };
   const status = answerStatus(answer);
+  // Pronunciation only: the row label has the band, this line says why the AI scores are missing.
+  const why = status === "partial" ? answerUnscoredReason(answer) : null;
   return (
     <li style={{ display: "flex", flexDirection: "column", gap: 4, padding: "10px 0", borderTop: "1px solid var(--ds-border-subtle)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
@@ -359,6 +362,7 @@ function SummaryRow({ item }: { item: Item }) {
       </div>
       {a.state === "failed" && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-danger)" }}>{a.quota ? t("mock.quotaShort") : a.error}</div>}
       {a.state === "done" && a.stale && <div className="ds-hint">{t("mock.notScoredYetHint")}</div>}
+      {why && <div className="ds-hint">{t(`ielts.result.q.unscored.${why}`)}</div>}
       {a.state === "done" && <HistoryLink id={a.attempt.id} label={t("mock.openHistory")} />}
     </li>
   );

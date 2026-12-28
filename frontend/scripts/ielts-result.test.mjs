@@ -41,6 +41,14 @@ const rubric = ({ fc, lr, gra, pron, issues = {}, advice = {}, words = [], overa
 };
 const attempt = (r, over = {}) => ({ id: "a" + Math.random(), gradingStatus: "done", rubric: r, recognizedText: "I go to school by bus.", ...over });
 const sent = (...attempts) => ({ status: "sent", pieces: attempts.map((a) => ({ seconds: 0, state: "done", attempt: a, at: Date.now() })) });
+const LLM = ["fluency_coherence", "lexical_resource", "grammatical_range_accuracy"];
+// The grader declined FC/LR/GRA (backend not_assessed reasons); pron = a Pronunciation band or none.
+const declined = (reason, { pron, ids = LLM, scored = {} } = {}) => {
+  const r = rubric({ pron, ...scored });
+  r.not_assessed = ids.map((id) => ({ id, reason: Array.isArray(reason) ? reason[ids.indexOf(id)] : reason }));
+  if (pron == null) r.not_assessed.push({ id: "pronunciation", reason: "insufficient_speech" });
+  return r;
+};
 
 test("bandLevel: the whole band, 3 and below together, 9 at most", () => {
   assert.equal(R.bandLevel(6), 6);
@@ -205,7 +213,9 @@ test("answerStatus: every state of a mock-test answer", () => {
   assert.equal(R.answerStatus({ status: "sent", pieces: [{ seconds: 0, state: "failed", error: "network" }] }), "failed");
   assert.equal(R.answerStatus(sent(attempt(rubric({ pron: 5 }), { recognizedText: "" }))), "empty");
   assert.equal(R.answerStatus(sent(attempt(rubric({ pron: 6 }), { gradingStatus: "failed" }))), "partial");
-  assert.equal(R.answerStatus(sent(attempt(rubric({}), { gradingStatus: "failed" }))), "failed");
+  // Sent and graded with no band at all is not "Not sent": it is unscored (with a reason).
+  assert.equal(R.answerStatus(sent(attempt(rubric({}), { gradingStatus: "failed" }))), "unscored");
+  assert.equal(R.answerStatus(sent(attempt(declined("insufficient_speech")))), "unscored");
   assert.equal(R.answerStatus(sent(attempt(four))), "graded");
   // Part 2 in pieces: one graded, one still grading = still grading.
   assert.equal(R.answerStatus(sent(attempt(four), attempt(null, { gradingStatus: "pending" }))), "grading");
@@ -220,4 +230,107 @@ test("gradedAnswers: the graded pieces' rubrics with their question", () => {
   ]);
   assert.equal(list.length, 1);
   assert.equal(list[0].question, "Q2");
+  assert.equal(list[0].text, "I go to school by bus."); // for the "You said" check
+});
+
+test("unscoredReason: the grader's not_assessed reason, mixed reasons by priority", () => {
+  assert.equal(R.unscoredReason(rubric({ fc: 6, lr: 6, gra: 6, pron: 6 })), null);
+  assert.equal(R.unscoredReason(declined("insufficient_speech")), "short");
+  assert.equal(R.unscoredReason(declined("off_topic", { pron: 6 })), "offTopic");
+  assert.equal(R.unscoredReason(declined("memorised_response", { pron: 6.5 })), "memorised");
+  assert.equal(R.unscoredReason(declined("grader_unavailable", { pron: 6 })), "unavailable");
+  assert.equal(R.unscoredReason(declined(["invalid_band", "not_returned", "grader_unavailable"])), "unavailable");
+  // Mixed: what the learner can act on first (say more > answer the question > own words > AI down).
+  assert.equal(R.unscoredReason(declined(["memorised_response", "off_topic", "insufficient_speech"])), "short");
+  assert.equal(R.unscoredReason(declined(["memorised_response", "off_topic", "memorised_response"])), "offTopic");
+  assert.equal(R.unscoredReason(declined(["grader_unavailable", "memorised_response", "grader_unavailable"])), "memorised");
+  // Some AI scores: the reason of the missing ones; none given = null (a plain "not enough").
+  assert.equal(R.unscoredReason(declined("off_topic", { ids: ["lexical_resource", "grammatical_range_accuracy"], scored: { fc: 5 } })), "offTopic");
+  assert.equal(R.unscoredReason(rubric({ fc: 5, pron: 6 })), null);
+  // No band and no reason (no rubric, an old result): the AI failed.
+  assert.equal(R.unscoredReason(rubric({ pron: 6 })), "unavailable");
+  assert.equal(R.unscoredReason(null), "unavailable");
+  // A reason for Pronunciation alone does not count.
+  assert.equal(R.unscoredReason({ ...rubric({ fc: 6, lr: 6, gra: 6 }), not_assessed: [{ id: "pronunciation", reason: "insufficient_speech" }] }), null);
+});
+
+test("practiceState: the practice result states, from rubric.not_assessed (not only 'no AI band')", () => {
+  const st = (r, over = {}) => R.practiceState(attempt(r, over));
+  assert.equal(st(rubric({ fc: 6, lr: 6, gra: 5.5, pron: 6.5 })), "band");
+  assert.equal(st(rubric({ fc: 6, lr: 6, gra: 6 })), "band"); // provisional, still a band
+  assert.equal(st(null, { recognizedText: "" }), "empty");
+  assert.equal(st(null, { recognizedText: null }), "empty");
+  assert.equal(st(rubric({ pron: 6 }), { gradingStatus: "pending" }), "pending");
+  // Too short (fewer than 10 words: Pronunciation is not assessed either).
+  assert.equal(st(declined("insufficient_speech"), { recognizedText: "Yes, I am a student." }), "short");
+  assert.equal(st(declined("off_topic", { pron: 6 })), "offTopic");
+  assert.equal(st(declined("memorised_response", { pron: 7 })), "memorised");
+  assert.equal(st(declined("grader_unavailable", { pron: 6 }), { gradingStatus: "failed" }), "unavailable");
+  assert.equal(st(declined("grader_unavailable"), { gradingStatus: "failed" }), "unavailable");
+  assert.equal(st(rubric({ fc: 5, pron: 6 })), "few");
+});
+
+test("pronunciationAssessed: only with an assessed Pronunciation band", () => {
+  assert.equal(R.pronunciationAssessed(rubric({ pron: 6 })), true);
+  assert.equal(R.pronunciationAssessed(declined("insufficient_speech")), false);
+  assert.equal(R.pronunciationAssessed({ ...rubric({}), pronunciation: { id: "pronunciation", assessed: false, coverage: "0/6", items: [], reason: "insufficient_speech" } }), false);
+  assert.equal(R.pronunciationAssessed(null), false);
+});
+
+test("answerUnscoredReason / noScoreReason: why a sent answer has no band; 'failed' only when nothing was sent", () => {
+  assert.equal(R.answerUnscoredReason(sent(attempt(declined("off_topic")))), "offTopic");
+  assert.equal(R.answerUnscoredReason(sent(attempt(declined("memorised_response", { pron: 6 })))), "memorised");
+  assert.equal(R.answerUnscoredReason(sent(attempt(rubric({ fc: 6, lr: 6, gra: 6, pron: 6 })))), null);
+  // Part 2 pieces: the first reason by priority; a piece with no words is left out.
+  assert.equal(R.answerUnscoredReason(sent(attempt(declined("grader_unavailable")), attempt(declined("insufficient_speech")))), "short");
+  assert.equal(R.answerUnscoredReason(sent(attempt(declined("off_topic")), attempt(declined("insufficient_speech"), { recognizedText: "" }))), "offTopic");
+  assert.equal(R.noScoreReason(sent(attempt(declined("insufficient_speech")))), "short");
+  assert.equal(R.noScoreReason(sent(attempt(declined("grader_unavailable", { pron: 6 })))), "unavailable"); // partial
+  assert.equal(R.noScoreReason(sent(attempt(rubric({ fc: 6, lr: 6, gra: 6, pron: 6 })))), null);
+  assert.equal(R.noScoreReason(sent(attempt(null, { recognizedText: "" }))), "empty");
+  assert.equal(R.noScoreReason({ status: "sent", pieces: [{ seconds: 0, state: "failed", error: "network" }] }), "failed");
+  assert.equal(R.noScoreReason({ status: "sent", pieces: [{ seconds: 0, state: "failed", error: "limit", quota: true }] }), "quota");
+  assert.equal(R.noScoreReason({ status: "skipped" }), null);
+});
+
+test("sharedNoScoreReason: answered count and the reason every answered question shares", () => {
+  const short = sent(attempt(declined("insufficient_speech")));
+  const off = sent(attempt(declined("off_topic", { pron: 6 })));
+  assert.deepEqual(R.sharedNoScoreReason([short, short, { status: "skipped" }, undefined]), { answered: 2, reason: "short" });
+  assert.deepEqual(R.sharedNoScoreReason([short, off]), { answered: 2, reason: null }); // mixed
+  assert.deepEqual(R.sharedNoScoreReason([short, sent(attempt(rubric({ fc: 6, lr: 6, gra: 6, pron: 6 })))]), { answered: 2, reason: null });
+  assert.deepEqual(R.sharedNoScoreReason([{ status: "skipped" }, undefined]), { answered: 0, reason: null });
+});
+
+test("bestExample: a 'You said' quote must appear in that answer's transcript (normalised)", () => {
+  const r = rubric({ gra: 5, issues: { gra: [issue("he go to school", "he goes to school"), issue("My brother LIKE games…", "My brother likes games", { confidence: "low" })] } });
+  // The high-confidence quote is not what the learner said (a paraphrase): skipped.
+  const ex = R.bestExample([{ rubric: r, text: "Well, my brother like games, and I like them too." }], "grammatical_range_accuracy");
+  assert.equal(ex.correction, "My brother likes games");
+  assert.equal(R.bestExample([{ rubric: r, text: "I like football." }], "grammatical_range_accuracy"), null);
+  // Without a transcript nothing is filtered.
+  assert.equal(R.bestExample([{ rubric: r }], "grammatical_range_accuracy").quote, "he go to school");
+  // The quote of one answer is checked against that answer only.
+  const two = [
+    { rubric: rubric({ gra: 5, issues: { gra: [issue("she like it", "she likes it")] } }), text: "I like it." },
+    { rubric: rubric({ gra: 5, issues: { gra: [issue("I am agree with", "I agree with")] } }), text: "I am agree with you." },
+  ];
+  assert.equal(R.bestExample(two, "grammatical_range_accuracy").quote, "I am agree with");
+  assert.equal(R.quoteInText("it’s very good", "Yes, it's VERY good!"), true);
+  assert.equal(R.quoteInText("good", "goodness"), false); // whole words only
+  assert.equal(R.quoteInText("", "anything"), false);
+  // nextSteps uses it too: no example from a quote that is not in the answer.
+  const steps = R.nextSteps([{ rubric: rubric({ fc: 6, lr: 6, gra: 5, pron: 6, issues: { gra: [issue("he go", "he goes")] } }), text: "They go home." }], { fluency_coherence: 6, lexical_resource: 6, grammatical_range_accuracy: 5, pronunciation: 6 });
+  assert.equal(steps[0].criterion, "grammatical_range_accuracy");
+  assert.equal(steps[0].example, null);
+});
+
+test("criterionUnscoredReason: each AI criterion's own reason", () => {
+  const r = declined(["memorised_response", "off_topic", "grader_unavailable"], { pron: 6 });
+  assert.equal(R.criterionUnscoredReason(r, "fluency_coherence"), "memorised");
+  assert.equal(R.criterionUnscoredReason(r, "lexical_resource"), "offTopic");
+  assert.equal(R.criterionUnscoredReason(r, "grammatical_range_accuracy"), "unavailable");
+  assert.equal(R.criterionUnscoredReason(r, "pronunciation"), null);
+  assert.equal(R.criterionUnscoredReason(rubric({ fc: 6 }), "fluency_coherence"), null);
+  assert.equal(R.criterionUnscoredReason(rubric({ fc: 6 }), "lexical_resource"), null); // no reason given
 });
