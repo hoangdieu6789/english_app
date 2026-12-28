@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 
 // lib/*.ts import "./mock-test", "./ielts-flow/mock-answers" (no extension, like the app).
 registerHooks({
@@ -335,4 +336,71 @@ test("criterionUnscoredReason: each AI criterion's own reason", () => {
   assert.equal(R.criterionUnscoredReason(r, "pronunciation"), null);
   assert.equal(R.criterionUnscoredReason(rubric({ fc: 6 }), "fluency_coherence"), null);
   assert.equal(R.criterionUnscoredReason(rubric({ fc: 6 }), "lexical_resource"), null); // no reason given
+});
+
+// SUB-001 x IELTS results (integration review I1). The fixtures are the REAL rubric JSON the Go
+// backend stores for an answer graded over the plan's ielts_grading limit (reason plan_limit)
+// and when the usage store failed (usage_unavailable): PronunciationService.SubmitAttempt with
+// SpeakingTask.GradingLocked (backend/internal/handler/pronunciation_handler.go reserveGrading,
+// service/pronunciation_service.go lockCriteria, speaking_grader.go Reason*), dumped from a Go test.
+// Shape: criteria [], Pronunciation band 7, overall.band 7 from Pronunciation alone (missing the
+// three AI criteria), not_assessed = the three AI criteria with the one reason.
+const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
+const LOCKED = fixture("rubric-locked-plan-limit.json");
+const USAGE = fixture("rubric-locked-usage-unavailable.json");
+
+test("fixtures: the Go shape of a locked answer", () => {
+  for (const [r, reason] of [[LOCKED, "plan_limit"], [USAGE, "usage_unavailable"]]) {
+    assert.deepEqual(r.criteria, []);
+    assert.deepEqual(r.not_assessed, LLM.map((id) => ({ id, reason })));
+    assert.equal(r.pronunciation.assessed, true);
+    assert.equal(r.overall.band, r.pronunciation.band); // a Pronunciation-only overall band
+  }
+});
+
+test("plan_limit is 'locked', not 'the AI could not score'; usage_unavailable is 'retry'", () => {
+  assert.equal(R.unscoredReason(LOCKED), "locked");
+  assert.equal(R.unscoredReason(USAGE), "retry");
+  for (const id of LLM) {
+    assert.equal(R.criterionUnscoredReason(LOCKED, id), "locked");
+    assert.equal(R.criterionUnscoredReason(USAGE, id), "retry");
+  }
+  assert.equal(R.criterionUnscoredReason(LOCKED, "pronunciation"), null);
+  // No band from Pronunciation alone (even though overall.band is 7 in the stored JSON).
+  assert.equal(R.practiceBand(LOCKED).band, null);
+  assert.equal(R.pronunciationAssessed(LOCKED), true);
+});
+
+test("practiceState: a locked practice answer says 'locked' (upgrade), a usage failure 'retry'", () => {
+  assert.equal(R.practiceState(attempt(LOCKED)), "locked");
+  assert.equal(R.practiceState(attempt(USAGE)), "retry");
+  // Nothing heard wins over everything.
+  assert.equal(R.practiceState(attempt(LOCKED, { recognizedText: "" })), "empty");
+});
+
+test("'locked' wins over 'unavailable' (and every other reason) across pieces and answers", () => {
+  assert.equal(R.firstReason(["unavailable", "locked"]), "locked");
+  assert.equal(R.firstReason(["retry", "locked", "short"]), "locked");
+  assert.equal(R.firstReason(["unavailable", "retry"]), "retry");
+  // A Part 2 talk: one piece locked, one where the AI failed -> locked.
+  const failed = declined("grader_unavailable", { pron: 6 });
+  const talk = sent(attempt(failed), attempt(LOCKED));
+  assert.equal(R.answerUnscoredReason(talk), "locked");
+  assert.equal(R.answerStatus(talk), "partial"); // Pronunciation only
+  assert.equal(R.noScoreReason(talk), "locked");
+  // Mixed with a criterion-level mix in one rubric: plan_limit beside grader_unavailable.
+  const mixed = declined(["plan_limit", "grader_unavailable", "plan_limit"], { pron: 6 });
+  assert.equal(R.unscoredReason(mixed), "locked");
+});
+
+test("summaries: every answer locked -> the shared reason is 'locked' (live summary, band summary, mock report)", () => {
+  const answers = [sent(attempt(LOCKED)), sent(attempt(structuredClone(LOCKED)))];
+  assert.deepEqual(R.sharedNoScoreReason(answers), { answered: 2, reason: "locked" });
+  assert.equal(R.lockedAnswers(answers), 2);
+  assert.equal(R.lockedAnswers([sent(attempt(USAGE)), sent(attempt(rubric({ fc: 6, lr: 6, gra: 6, pron: 6 })))]), 0);
+  assert.equal(R.lockedAnswers([undefined, { status: "skipped", pieces: [] }, sent(attempt(LOCKED))]), 1);
+  // A still-grading piece is not counted (its rubric is not final).
+  assert.equal(R.lockedAnswers([sent(attempt(LOCKED, { gradingStatus: "pending" }))]), 0);
+  // usage_unavailable everywhere: 'retry'.
+  assert.deepEqual(R.sharedNoScoreReason([sent(attempt(USAGE))]), { answered: 1, reason: "retry" });
 });

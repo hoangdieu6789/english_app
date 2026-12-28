@@ -280,7 +280,9 @@ export function RubricPanel({
 
       <FluencyRow fluency={fluency} />
 
-      {lockedIds.length > 0 && <LockedCriteria ids={lockedIds} name={criterion} />}
+      {/* In "More feedback" (detailsOnly) the result summary above already says the AI criteria
+          are locked and links to /upgrade: one message, not a second card. */}
+      {!detailsOnly && lockedIds.length > 0 && <LockedCriteria ids={lockedIds} name={criterion} />}
 
       {pron && (
         <div style={{ borderTop: "1px solid var(--ds-border-subtle)", paddingTop: 14 }}>

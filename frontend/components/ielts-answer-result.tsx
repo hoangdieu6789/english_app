@@ -8,7 +8,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ImprovedAnswerBox } from "@/components/answer-coach";
-import { CriteriaBreakdown, CriterionFeedback, ResultActions, ResultSummary, Transcript, type NoBand } from "@/components/band-result";
+import { CriteriaBreakdown, CriterionFeedback, LockedUpgrade, ResultActions, ResultSummary, Transcript, type NoBand } from "@/components/band-result";
 import { Icon } from "@/components/icon";
 import { PhrasingMarks } from "@/components/phrasing-marks";
 import { RubricPanel } from "@/components/rubric-panel";
@@ -119,13 +119,17 @@ export function IeltsAnswerResult({
             ? { title: t("ielts.result.offTopic.title"), text: withPron(t("ielts.result.offTopic.text")), icon: "accuracy" }
             : state === "memorised"
               ? { title: t("ielts.result.memorised.title"), text: withPron(t("ielts.result.memorised.text")), icon: "speakTime" }
-              : state === "unavailable"
-                ? { title: t(pron ? "ielts.result.failed.title" : "ielts.result.failed.titleNone"), text: withPron(t("ielts.result.failed.text")), icon: "loadFailed" }
-                : { title: t("ielts.result.short.title"), text: t("ielts.result.short.text"), icon: "timer" };
+              : state === "locked"
+                ? { title: t("ielts.result.locked.title"), text: withPron(t("ielts.result.why.locked")), icon: "lock" }
+                : state === "retry"
+                  ? { title: t(pron ? "ielts.result.failed.title" : "ielts.result.failed.titleNone"), text: withPron(t("ielts.result.why.retry")), icon: "refresh" }
+                  : state === "unavailable"
+                    ? { title: t(pron ? "ielts.result.failed.title" : "ielts.result.failed.titleNone"), text: withPron(t("ielts.result.failed.text")), icon: "loadFailed" }
+                    : { title: t("ielts.result.short.title"), text: t("ielts.result.short.text"), icon: "timer" };
 
   // Nothing heard, an answer the AI declined (too short, off topic, memorised), or a low band:
   // answering again comes first.
-  const retryFirst = state === "empty" || state === "short" || state === "offTopic" || state === "memorised" || (shown.band != null && shown.band < 5);
+  const retryFirst = state === "empty" || state === "short" || state === "offTopic" || state === "memorised" || state === "retry" || (shown.band != null && shown.band < 5);
   const actions = (label: string) => (
     <ResultActions label={label}>
       <button type="button" onClick={onAgain} disabled={disabled} className={retryFirst ? "ds-btn" : "ds-btn ds-btn-outline"}>
@@ -142,7 +146,7 @@ export function IeltsAnswerResult({
   const crit = (id: string) => a.rubric?.criteria.find((c) => c.id === id);
   // A criterion with no band says why (not "No score yet" when nothing more is coming): its own
   // not_assessed reason, else the answer's.
-  const declined = state === "short" || state === "offTopic" || state === "memorised" || state === "unavailable" ? state : null;
+  const declined = state === "short" || state === "offTopic" || state === "memorised" || state === "locked" || state === "retry" || state === "unavailable" ? state : null;
   const llmNoScore = (id: CriterionId) => {
     const r = declined && (criterionUnscoredReason(a.rubric, id) ?? declined);
     return r ? t(`ielts.result.q.unscored.${r}`) : undefined;
@@ -153,7 +157,15 @@ export function IeltsAnswerResult({
 
   return (
     <div className="fade" style={{ display: "flex", flexDirection: "column", gap: "var(--ds-page-gap)", minWidth: 0 }}>
-      <ResultSummary kicker={t("ielts.result.kicker.practice")} shown={shown} noBand={noBand} steps={steps} allGood={!pending} actions={actions(t("practice.result.actions"))} />
+      <ResultSummary
+        kicker={t("ielts.result.kicker.practice")}
+        shown={shown}
+        noBand={noBand}
+        status={state === "locked" ? <LockedUpgrade /> : undefined}
+        steps={steps}
+        allGood={!pending}
+        actions={actions(t("practice.result.actions"))}
+      />
 
       {!empty && a.rubric && (
         <CriteriaBreakdown

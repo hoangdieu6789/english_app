@@ -1,0 +1,106 @@
+{
+ "version": "2.1.0",
+ "task_type": "part1",
+ "overall": {
+  "band": 7,
+  "mean": 7,
+  "cefr": "C1",
+  "provisional": true,
+  "missing": [
+   "fluency_coherence",
+   "lexical_resource",
+   "grammatical_range_accuracy"
+  ]
+ },
+ "criteria": [],
+ "pronunciation": {
+  "id": "pronunciation",
+  "assessed": true,
+  "band": 7,
+  "coverage": "5/6",
+  "items": [
+   {
+    "code": "P-01",
+    "method": "rule",
+    "measured": true,
+    "band": 6,
+    "value": 10,
+    "samples": 10
+   },
+   {
+    "code": "P-02",
+    "method": "rule",
+    "measured": true,
+    "band": 7,
+    "value": 1,
+    "samples": 10
+   },
+   {
+    "code": "P-03",
+    "method": "rule",
+    "measured": true,
+    "band": 5,
+    "value": 72,
+    "samples": 1,
+    "note": "ProsodyScore is a proxy for rhythm and stress-timing"
+   },
+   {
+    "code": "P-04",
+    "method": "rule",
+    "measured": true,
+    "band": 9,
+    "value": 100,
+    "samples": 1,
+    "note": "non-monotone segments only"
+   },
+   {
+    "code": "P-05",
+    "method": "rule",
+    "measured": false,
+    "note": "fewer than 3 consonant-vowel joins"
+   },
+   {
+    "code": "P-06",
+    "method": "rule",
+    "measured": true,
+    "band": 6,
+    "value": 80,
+    "samples": 1,
+    "note": "AccuracyScore is measured against a native en-US model"
+   }
+  ],
+  "mispronounced_words": [
+   "students"
+  ]
+ },
+ "not_assessed": [
+  {
+   "id": "fluency_coherence",
+   "reason": "plan_limit"
+  },
+  {
+   "id": "lexical_resource",
+   "reason": "plan_limit"
+  },
+  {
+   "id": "grammatical_range_accuracy",
+   "reason": "plan_limit"
+  }
+ ],
+ "summary": "Pronunciation: band 7 (đo được 5/6 đặc điểm). Nhấn rõ từ chính (danh từ, động từ, tính từ) và đọc nhẹ các từ phụ như a, the, to, of để có nhịp tự nhiên.",
+ "speech_hints": {
+  "words": 10,
+  "speaking_seconds": 3.4,
+  "words_per_minute": 176.5,
+  "filler_count": 0,
+  "repetitions": 1,
+  "pauses_over_0_5s": 1,
+  "pauses_over_1_5s": 0,
+  "mid_sentence_pauses": 1,
+  "mean_pause_seconds": 0.7,
+  "low_accuracy_words": [
+   "students"
+  ],
+  "pronunciation_band": 7
+ }
+}

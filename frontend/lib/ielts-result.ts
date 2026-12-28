@@ -221,15 +221,25 @@ export const LLM_CRITERIA = ["fluency_coherence", "lexical_resource", "grammatic
  * Why the AI gave no band to some of fluency, vocabulary and grammar (rubric.not_assessed, see
  * backend/internal/rubric/schema/evaluation.schema.json): the grader declined them because the
  * answer was too short ("short"), did not answer the question ("offTopic") or sounded learned by
- * heart ("memorised"); or the AI itself failed ("unavailable": grader_unavailable, a bad or
- * missing band, a busy or used-up free model).
+ * heart ("memorised"); the learner's plan has no full AI report left today ("locked": reason
+ * plan_limit, backend PronunciationHandler.reserveGrading — upgrade to unlock); the plan could
+ * not be checked just now ("retry": usage_unavailable — answer again in a moment); or the AI
+ * itself failed ("unavailable": grader_unavailable, a bad or missing band, a busy model).
  */
-export type UnscoredReason = "short" | "offTopic" | "memorised" | "unavailable";
+export type UnscoredReason = "short" | "offTopic" | "memorised" | "locked" | "retry" | "unavailable";
 
-// With mixed reasons, the one the learner can act on first: say more, then answer the question,
-// then use their own words; an AI failure says nothing about the answer, so it comes last.
-const REASON_ORDER: UnscoredReason[] = ["short", "offTopic", "memorised", "unavailable"];
-const REASON_OF: Record<string, UnscoredReason> = { insufficient_speech: "short", off_topic: "offTopic", memorised_response: "memorised" };
+// With mixed reasons: a plan lock first (the AI never looked at the answer, and only upgrading
+// or waiting for tomorrow changes that; it always wins over "unavailable"); then what the
+// learner can act on: say more, answer the question, use their own words; then "try again";
+// an AI failure says nothing about the answer, so it comes last.
+const REASON_ORDER: UnscoredReason[] = ["locked", "short", "offTopic", "memorised", "retry", "unavailable"];
+const REASON_OF: Record<string, UnscoredReason> = {
+  insufficient_speech: "short",
+  off_topic: "offTopic",
+  memorised_response: "memorised",
+  plan_limit: "locked",
+  usage_unavailable: "retry",
+};
 
 /** The first reason of a list in REASON_ORDER; null for an empty list. */
 export function firstReason(reasons: (UnscoredReason | null | undefined)[]): UnscoredReason | null {
@@ -339,6 +349,12 @@ export function sharedNoScoreReason(answers: (Answer | undefined)[]): { answered
   const reasons = given.map(noScoreReason);
   const first = reasons[0] ?? null;
   return { answered: given.length, reason: first && reasons.every((r) => r === first) ? first : null };
+}
+
+/** How many of the answers were graded with the AI criteria locked by the plan limit (shown with
+ * an /upgrade link in the summaries). */
+export function lockedAnswers(answers: (Answer | undefined)[]): number {
+  return answers.filter((a) => gradedPieces(a).some((p) => unscoredReason(p.rubric) === "locked")).length;
 }
 
 /** The rubrics of the graded pieces of a set of answers, with their questions and transcripts
