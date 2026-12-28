@@ -56,6 +56,7 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	h.Auth = NewAuthHandler(authSvc, cfg)
 	h.Admin = NewAdminHandler(service.NewAdminService(adminRepo, adminTx, cfg))
 	h.Classes = NewClassHandler(service.NewClassService(repository.NewClassRepository(pool), repository.NewClassTxRunner(pool), cfg))
+	h.Homework = NewHomeworkHandler(service.NewHomeworkService(repository.NewBilling(pool), nil, cfg))
 	e := echo.New()
 	e.HTTPErrorHandler = middleware.ErrorHandler(e, nil)
 	RegisterRoutes(e, jwtAuth, nil, h)
