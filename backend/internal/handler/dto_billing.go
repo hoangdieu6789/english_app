@@ -431,7 +431,7 @@ func toAlertsJSON(rows []service.AdminAlert, total int64) alertsJSON {
 			OrderCode: textPtr(r.OrderCode.String, r.OrderCode.Valid), Email: textPtr(r.Email.String, r.Email.Valid),
 			ProviderOrderCode: repository.Int8Ptr(r.ProviderOrderCode), AmountVND: repository.Int8Ptr(r.AmountVnd),
 			Reference: textPtr(r.Reference.String, r.Reference.Valid), Detail: detail, CreatedAt: r.CreatedAt.Time.UTC(),
-			Count: int(r.Occurrences), LastSeenAt: repository.TimePtr(r.LastSeenAt)})
+			Count: int(r.Occurrences), LastSeenAt: utcPtr(repository.TimePtr(r.LastSeenAt))})
 	}
 	return out
 }
