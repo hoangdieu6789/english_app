@@ -31,6 +31,19 @@ export function joinPath(code: string): string {
   return `/join#${encodeURIComponent(code)}`;
 }
 
+type ReloadWindow = { history: Pick<History, "replaceState" | "state">; location: Pick<Location, "reload"> };
+
+/** 409 consent_outdated (the consent text changed since this page was built): load the join
+ * page again WITH the code, so the new bundle and its consent text arrive and the learner can
+ * join without asking the teacher again. /join takes the code out of the address bar and keeps
+ * none for a signed-in learner, so a plain reload would lose it; and location.replace("/join#…")
+ * from /join only changes the fragment (no page load). So the fragment is put back, then the
+ * page reloads. */
+export function reloadJoinWithCode(code: string, win: ReloadWindow): void {
+  win.history.replaceState(win.history.state, "", joinPath(code));
+  win.location.reload();
+}
+
 /** The class code in a location.hash ("#ABCD2345", "#abcd-2345"), or null. */
 export function joinCodeFromHash(hash: string): string | null {
   let raw = hash.replace(/^#/, "");

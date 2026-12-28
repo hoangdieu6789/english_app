@@ -404,3 +404,33 @@ test("summaries: every answer locked -> the shared reason is 'locked' (live summ
   // usage_unavailable everywhere: 'retry'.
   assert.deepEqual(R.sharedNoScoreReason([sent(attempt(USAGE))]), { answered: 1, reason: "retry" });
 });
+
+// Round 3 (C2): the speech details header says the SAME reason as the summary.
+test("graderLineKey: locked / try again / declined / real AI failure / graded / shadowing", () => {
+  assert.equal(R.graderLineKey(declined("plan_limit", { pron: 6 })), "ielts.result.q.unscored.locked");
+  assert.equal(R.graderLineKey(declined("usage_unavailable", { pron: 6 })), "ielts.result.q.unscored.retry");
+  assert.equal(R.graderLineKey(declined("insufficient_speech")), "ielts.result.q.unscored.short");
+  assert.equal(R.graderLineKey(declined("grader_unavailable", { pron: 6 })), "rubric.notGraded");
+  assert.equal(R.graderLineKey(rubric({ pron: 6 })), "rubric.notGraded"); // no AI band, no reason: the AI failed
+  assert.equal(R.graderLineKey(rubric({ fc: 6, lr: 6, gra: 6, pron: 6 })), "rubric.gradedBy");
+  assert.equal(R.graderLineKey({ ...rubric({ pron: 6 }), task_type: "shadowing" }), "rubric.gradedByCode");
+  // Every key exists in both languages.
+  for (const lang of ["en", "vi"]) {
+    const all = ["rubric", "ieltsResult"].map((f) => readFileSync(new URL(`../lib/i18n/messages/${lang}/${f}.ts`, import.meta.url), "utf8")).join("\n");
+    for (const k of ["ielts.result.q.unscored.locked", "ielts.result.q.unscored.retry", "ielts.result.q.unscored.short", "ielts.result.q.unscored.offTopic", "ielts.result.q.unscored.memorised", "rubric.notGraded", "rubric.gradedBy", "rubric.gradedByCode"]) {
+      assert.ok(all.includes(`"${k}":`), `${lang} ${k}`);
+    }
+  }
+  const panel = readFileSync(new URL("../components/rubric-panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /graderLineKey\(rubric\)/);
+});
+
+test("noBandIcon: a lock for locked (plan or daily AI limit) answers, like the practice result", () => {
+  assert.equal(R.noBandIcon("locked"), "lock");
+  assert.equal(R.noBandIcon("quota"), "lock");
+  assert.equal(R.noBandIcon("unavailable"), "loadFailed");
+  assert.equal(R.noBandIcon(null), "loadFailed");
+  for (const f of ["../components/mock-test/report.tsx", "../components/live-practice.tsx"]) {
+    assert.match(readFileSync(new URL(f, import.meta.url), "utf8"), /icon: noBandIcon\(/);
+  }
+});

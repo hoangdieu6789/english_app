@@ -43,6 +43,8 @@ export const billing = {
   "paywall.resets": "Lượt có lại: {when}",
   "paywall.cta": "Nâng cấp",
   "paywall.later": "Để sau",
+  "paywall.titleCap": "Đã hết lượt AI hôm nay",
+  "paywall.capNote": "Mỗi tài khoản dùng AI được {n} lần một ngày, ở mọi gói. Giới hạn này giúp chi phí AI hợp lý cho mọi người.",
   "paywall.premiumNote": "Bạn đang dùng Premium. Hạn mức này giữ chi phí AI ở mức hợp lý cho mọi người.",
 
   "upgrade.title": "Nâng cấp Premium",

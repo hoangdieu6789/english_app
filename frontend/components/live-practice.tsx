@@ -19,7 +19,7 @@ import { ExaminerSpeaking, ExaminerThinking, GradingLine, HistoryLink, MicStarti
 import { AnswerStatusText, LockedUpgrade, ResultActions, ResultSummary, noBandSummary } from "@/components/band-result";
 import { fetchFollowup, type QuestionSet } from "@/lib/ielts-api";
 import { CRITERIA, criterionBands, summarizeBands } from "@/lib/mock-test";
-import { answerStatus, answerUnscoredReason, lockedAnswers, nextSteps, sharedNoScoreReason, shownBand } from "@/lib/ielts-result";
+import { answerStatus, answerUnscoredReason, lockedAnswers, nextSteps, noBandIcon, sharedNoScoreReason, shownBand } from "@/lib/ielts-result";
 import type { Answer } from "@/lib/ielts-flow/mock-answers";
 import { submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { speakNatural, speakNaturalDone } from "@/lib/text-to-speech";
@@ -249,7 +249,7 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
           noBand={
             grading > 0
               ? { title: t("mock.report.waiting"), text: t("mock.report.grading", { n: grading }), icon: "loading", spin: true }
-              : { ...noBandSummary(t, { ...noScore, withBands: summary.answers, pronOnly: CRITERIA.every((id) => id === "pronunciation" || summary.criteria[id].band == null) }), icon: "loadFailed" }
+              : { ...noBandSummary(t, { ...noScore, withBands: summary.answers, pronOnly: CRITERIA.every((id) => id === "pronunciation" || summary.criteria[id].band == null) }), icon: noBandIcon(noScore.reason) }
           }
           basis={summary.answers > 0 ? <p className="ds-hint">{t("ielts.result.basis", { n: summary.answers, total: items.length })} {t("mock.report.disclaimer")}</p> : undefined}
           status={

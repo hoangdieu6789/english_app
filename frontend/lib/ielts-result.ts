@@ -260,6 +260,25 @@ export function unscoredReason(rubric: RubricResult | null | undefined): Unscore
   return firstReason(reasons);
 }
 
+/** The line under the speech details title (components/rubric-panel.tsx) when no AI grader is
+ * named on the attempt: the same reason as the summary (unscoredReason). A plan lock says
+ * "locked", a plan check that failed says "try again", a declined answer says why; only a real
+ * grader failure ("unavailable") is rubric.notGraded. With every AI band present: graded. */
+export function graderLineKey(rubric: RubricResult | null | undefined): string {
+  if (rubric?.task_type === "shadowing") return "rubric.gradedByCode";
+  const reason = unscoredReason(rubric);
+  if (reason === null) return "rubric.gradedBy";
+  if (reason === "unavailable") return "rubric.notGraded";
+  return `ielts.result.q.unscored.${reason}`;
+}
+
+/** The icon of a "no band" summary (mock report, live summary): a lock when the AI scores were
+ * locked by a limit (plan_limit, or the daily AI limit), like the practice result; else the
+ * failed icon. */
+export function noBandIcon(reason: NoScoreReason | null): "lock" | "loadFailed" {
+  return reason === "locked" || reason === "quota" ? "lock" : "loadFailed";
+}
+
 /** The not_assessed reason of one AI-scored criterion (null when it has a band or no reason). */
 export function criterionUnscoredReason(rubric: RubricResult | null | undefined, id: CriterionId): UnscoredReason | null {
   if (id === "pronunciation" || criterionBands(rubric ?? null)[id] != null) return null;

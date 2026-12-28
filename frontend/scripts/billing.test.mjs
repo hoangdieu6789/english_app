@@ -2,6 +2,7 @@
 // paywall rules. Run: node --test scripts/billing.test.mjs (or npm test)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   bannerDismissKey,
   bannerMessage,
@@ -9,6 +10,7 @@ import {
   formatVnd,
   heroPrice,
   isQuotaBody,
+  paywallNoteKind,
   limitOf,
   localDay,
   mockTestHeader,
@@ -125,4 +127,16 @@ test("paywall and trial copy numbers come from the live limits", () => {
   assert.equal(p.trialDays, 7);
   assert.equal(planCopyParams([{ plan: "premium", metric: "speech_scoring", period: "day", max: -1 }]).speech, "∞");
   assert.equal(planCopyParams([]).grading, "?");
+});
+
+test("paywall note: the daily AI limit of every account is named, never 'You are on Premium' for a Free learner (round 3)", () => {
+  assert.equal(paywallNoteKind({ plan: "free", upgrade: false, cap: true }), "cap");
+  assert.equal(paywallNoteKind({ plan: "premium", upgrade: false, cap: true }), "cap");
+  assert.equal(paywallNoteKind({ plan: "premium", upgrade: false }), "premium");
+  assert.equal(paywallNoteKind({ plan: "free", upgrade: true }), "upgrade");
+  for (const lang of ["en", "vi"]) {
+    const m = readFileSync(new URL(`../lib/i18n/messages/${lang}/billing.ts`, import.meta.url), "utf8");
+    assert.match(m, /"paywall\.capNote": "[^"]*\{n\}/);
+    assert.match(m, /"paywall\.titleCap":/);
+  }
 });

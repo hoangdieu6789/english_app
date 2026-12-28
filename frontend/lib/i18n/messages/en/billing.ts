@@ -44,6 +44,8 @@ export const billing: Record<keyof typeof source, string> = {
   "paywall.cta": "Upgrade",
   "paywall.later": "Later",
   "paywall.premiumNote": "You are on Premium. This fair-use limit keeps AI costs reasonable for everyone.",
+  "paywall.titleCap": "Today's AI turns are used up",
+  "paywall.capNote": "Every account can use AI {n} times a day, on every plan. This keeps AI costs reasonable for everyone.",
 
   "upgrade.title": "Upgrade to Premium",
   "upgrade.lead": "IELTS speaking practice with an AI band estimate for all 4 criteria. No auto-renewal: you prepay each plan.",

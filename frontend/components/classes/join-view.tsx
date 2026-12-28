@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Icon } from "@/components/icon";
 import { Loading, SkeletonCard } from "@/components/skeleton";
-import { CLASS_SHARED, clearPendingJoin } from "@/lib/classes";
+import { CLASS_SHARED, clearPendingJoin, reloadJoinWithCode } from "@/lib/classes";
 import { learnerClassApi, type LearnerClass } from "@/lib/classes-api";
 import { ApiError } from "@/lib/http";
 import { useI18n } from "@/lib/i18n";
@@ -22,7 +22,7 @@ function errorCode(e: unknown): string {
   return e instanceof ApiError ? e.code : "";
 }
 
-function Problem({ title, body }: { title: string; body: string }) {
+function Problem({ title, body, action }: { title: string; body: string; action?: React.ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="ds-card">
@@ -31,10 +31,12 @@ function Problem({ title, body }: { title: string; body: string }) {
         title={title}
         body={body}
         action={
-          <Link href="/settings#classes" className="ds-btn ds-btn-outline ds-btn-sm">
-            <Icon name="back" />
-            <span>{t("join.other")}</span>
-          </Link>
+          action ?? (
+            <Link href="/settings#classes" className="ds-btn ds-btn-outline ds-btn-sm">
+              <Icon name="back" />
+              <span>{t("join.other")}</span>
+            </Link>
+          )
         }
       />
     </div>
@@ -97,8 +99,21 @@ export function JoinView({ code }: { code: string | null }) {
   } else if (status === 429 || joinStatus === 429) {
     body = <Problem title={t("join.limited.title")} body={t("join.limited.body")} />;
   } else if (errCode === "consent_outdated") {
-    // The consent text changed since this page was built (the API has a newer version).
-    body = <Problem title={t("join.outdated.title")} body={t("join.outdated.body")} />;
+    // The consent text changed since this page was built (the API has a newer version). The
+    // button reloads /join with the code kept, so the new text shows (a plain reload loses it).
+    const c = code;
+    body = (
+      <Problem
+        title={t("join.outdated.title")}
+        body={t("join.outdated.body")}
+        action={
+          <button type="button" className="ds-btn ds-btn-sm" onClick={() => reloadJoinWithCode(c, window)}>
+            <Icon name="refresh" />
+            <span>{t("join.outdated.reload")}</span>
+          </button>
+        }
+      />
+    );
   } else if (status === 409 || joinStatus === 409) {
     body = errCode === "class_full" ? <Problem title={t("join.full.title")} body={t("join.full.body")} /> : <Problem title={t("join.own.title")} body={t("join.own.body")} />;
   } else if (errCode === "class_removed") {

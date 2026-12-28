@@ -7,6 +7,7 @@ import { sendEvent } from "@/lib/billing-api";
 import { fluencyChips, type FluencyChip, type FluencyStats, type RateLabel, type Tone } from "@/lib/fluency";
 import type { PronunciationAttempt, RubricResult } from "@/lib/pronunciation-api";
 import { bandColor, formatBand } from "@/lib/band";
+import { graderLineKey } from "@/lib/ielts-result";
 import { Icon } from "@/components/icon";
 
 // Learner-facing names for the IELTS criteria and the Pronunciation features
@@ -205,13 +206,7 @@ export function RubricPanel({
             style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}
             title={grader ? `${t("rubric.graderNote")} · ${grader.provider}${grader.model ? ` · ${grader.model}` : ""}` : t("rubric.graderNote")}
           >
-            {pending
-              ? t("rubric.graderPending", { secs: pendingSecs })
-              : grader
-              ? t("rubric.gradedBy")
-              : rubric.task_type === "shadowing"
-                ? t("rubric.gradedByCode")
-                : t("rubric.notGraded")}
+            {pending ? t("rubric.graderPending", { secs: pendingSecs }) : grader ? t("rubric.gradedBy") : t(graderLineKey(rubric) as MessageKey)}
           </div>
         </div>
         {detailsOnly ? null : pending ? (

@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { QUOTA_EVENT } from "@/lib/http";
-import { isQuotaBody, opensPaywall, planCopyParams, type QuotaBody } from "@/lib/billing";
+import { isQuotaBody, opensPaywall, paywallNoteKind, planCopyParams, type QuotaBody } from "@/lib/billing";
 import { billingPlansQuery, sendEvent } from "@/lib/billing-api";
 import { queryKeys } from "@/lib/query-keys";
 import { useI18n } from "@/lib/i18n";
@@ -46,7 +46,7 @@ export function UpgradeDialog() {
     ref.current?.close();
     setQuota(null);
   };
-  const premium = quota?.plan === "premium";
+  const note = quota ? paywallNoteKind(quota) : null;
   const when = quota?.resetsAt
     ? new Date(quota.resetsAt).toLocaleString(locale, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
     : null;
@@ -58,12 +58,18 @@ export function UpgradeDialog() {
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <Icon name="premium" size="lg" style={{ color: "var(--ds-primary)" }} />
             <h2 id="paywall-title" style={{ margin: 0, font: "700 var(--text-lg)/1.3 var(--font-display)" }}>
-              {t(quota.plan === "trial" && quota.period === "total" ? "paywall.titleTrial" : "paywall.title")}
+              {t(note === "cap" ? "paywall.titleCap" : quota.plan === "trial" && quota.period === "total" ? "paywall.titleTrial" : "paywall.title")}
             </h2>
           </div>
           <p style={{ margin: 0, fontSize: "var(--text-base)", lineHeight: 1.6 }}>{quota.message}</p>
           <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", lineHeight: 1.6 }}>
-            {premium || !quota.upgrade ? t("paywall.premiumNote") : plans.data ? t("paywall.body", planCopyParams(plans.data.limits)) : t("paywall.bodyShort")}
+            {note === "cap"
+              ? t("paywall.capNote", { n: quota.limit })
+              : note === "premium"
+                ? t("paywall.premiumNote")
+                : plans.data
+                  ? t("paywall.body", planCopyParams(plans.data.limits))
+                  : t("paywall.bodyShort")}
           </p>
           {when && <p style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("paywall.resets", { when })}</p>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end" }}>

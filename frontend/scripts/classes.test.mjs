@@ -17,6 +17,7 @@ import {
   joinPath,
   normalizeClassCode,
   PENDING_JOIN_KEY,
+  reloadJoinWithCode,
   savePendingJoin,
   sortMembers,
   takePendingJoinPath,
@@ -117,4 +118,22 @@ test("the teacher table and API types have no audio or transcript field", () => 
   const api = readFileSync(`${root}lib/classes-api.ts`, "utf8");
   const summary = api.match(/export type MemberSummary = \{([\s\S]*?)\};/)[1];
   for (const bad of ["audio", "transcript", "recogn", "reference", "url", "word", "phoneme"]) assert.doesNotMatch(summary.toLowerCase(), new RegExp(bad), bad);
+});
+
+test("consent_outdated: Reload puts the code back in the fragment, then reloads the page (round 3)", () => {
+  const calls = [];
+  const win = {
+    history: { state: { k: 1 }, replaceState: (st, _t, url) => calls.push(["replace", st, url]) },
+    location: { reload: () => calls.push(["reload"]) },
+  };
+  reloadJoinWithCode("ABCD2345", win);
+  assert.deepEqual(calls, [["replace", { k: 1 }, "/join#ABCD2345"], ["reload"]]);
+  // After the load the page reads the same code again.
+  assert.equal(joinCodeFromHash("#ABCD2345"), "ABCD2345");
+  const view = readFileSync(root + "components/classes/join-view.tsx", "utf8");
+  assert.match(view, /consent_outdated[\s\S]*reloadJoinWithCode\(c, window\)/);
+  for (const lang of ["en", "vi"]) {
+    const m = readFileSync(root + `lib/i18n/messages/${lang}/classes.ts`, "utf8");
+    assert.match(m, /"join\.outdated\.reload":/);
+  }
 });

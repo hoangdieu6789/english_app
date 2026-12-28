@@ -131,7 +131,17 @@ export type QuotaBody = {
   plan: PlanCode;
   resetsAt: string | null;
   upgrade: boolean;
+  /** The daily AI limit of every account refused it (not the plan): no plan has more. */
+  cap?: boolean;
 };
+
+/** The note under the paywall message: the daily AI limit of every account (whatever the plan),
+ * Premium's fair-use limit, or the upgrade pitch. */
+export function paywallNoteKind(q: Pick<QuotaBody, "plan" | "upgrade" | "cap">): "cap" | "premium" | "upgrade" {
+  if (q.cap) return "cap";
+  if (q.plan === "premium" || !q.upgrade) return "premium";
+  return "upgrade";
+}
 
 export function isQuotaBody(x: unknown): x is QuotaBody {
   const b = x as Partial<QuotaBody> | null;
