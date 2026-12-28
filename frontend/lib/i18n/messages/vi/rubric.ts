@@ -1,5 +1,6 @@
 // Key prefix: "rubric.". Placeholders: {name}.
 export const rubric = {
+  "rubric.detailsTitle": "Chi tiết giọng nói",
   "rubric.title": "Chấm theo tiêu chí IELTS",
   "rubric.criterion.fluency_coherence": "Trôi chảy & mạch lạc",
   "rubric.criterion.lexical_resource": "Từ vựng",

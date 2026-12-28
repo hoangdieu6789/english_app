@@ -15,9 +15,12 @@ import { queryKeys } from "@/lib/query-keys";
 import { Waveform } from "@/components/charts/waveform";
 import { Icon } from "@/components/icon";
 import { HeadphonesHint, HoldTip, LiveStatus, LiveTurnPanel, NoSpeechPanel, Toggle } from "@/components/live-turn";
-import { BandShort, ExaminerSpeaking, ExaminerThinking, GradingLine, HistoryLink, MicStartingButton, bigBtn } from "@/components/examiner-ui";
+import { ExaminerSpeaking, ExaminerThinking, GradingLine, HistoryLink, MicStartingButton, bigBtn } from "@/components/examiner-ui";
+import { AnswerStatusText, ResultActions, ResultSummary } from "@/components/band-result";
 import { fetchFollowup, type QuestionSet } from "@/lib/ielts-api";
-import { criterionBands, summarizeBands } from "@/lib/mock-test";
+import { CRITERIA, criterionBands, summarizeBands } from "@/lib/mock-test";
+import { answerStatus, nextSteps, shownBand } from "@/lib/ielts-result";
+import type { Answer } from "@/lib/ielts-flow/mock-answers";
 import { submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { speakNatural, speakNaturalDone } from "@/lib/text-to-speech";
 import { useLiveTurn } from "@/lib/use-live-turn";
@@ -217,25 +220,60 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
   }
 
   if (stage === "summary") {
+    const gradedItems = items.flatMap((it) => (it.answer.state === "done" && it.answer.attempt.gradingStatus !== "pending" && it.answer.attempt.rubric ? [{ rubric: it.answer.attempt.rubric, question: it.question }] : []));
+    const summary = summarizeBands(items.map((it) => ({ part, bands: it.answer.state === "done" && it.answer.attempt.gradingStatus !== "pending" ? criterionBands(it.answer.attempt.rubric) : {} })));
+    const shown = shownBand(summary);
+    const bands = Object.fromEntries(CRITERIA.map((id) => [id, summary.criteria[id].band]));
+    const grading = items.filter((it) => isBusyAnswer(it.answer, "grading")).length;
+    const actions = (
+      <ResultActions label={t("practice.result.actions")}>
+        <button onClick={onNextSet} className="ds-btn">
+          <span>{t("ielts.nextSet")}</span>
+          <Icon name="next" />
+        </button>
+        <button onClick={start} className="ds-btn ds-btn-outline">
+          <Icon name="refresh" />
+          <span>{t("live.again")}</span>
+        </button>
+      </ResultActions>
+    );
     return (
-      <div className="fade" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <h3 style={{ margin: 0, font: "700 var(--text-lg)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("live.summaryTitle")}</h3>
-        <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("live.summaryHint")}</div>
-        <ol style={{ margin: 0, padding: 0, listStyle: "none" }}>
-          {items.map((it, k) => (
-            <SummaryRow key={k} item={it} />
-          ))}
-        </ol>
-        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-          <button onClick={start} className="ds-btn ds-btn-outline">
-            <Icon name="refresh" />
-            <span>{t("live.again")}</span>
-          </button>
-          <button onClick={onNextSet} className="ds-btn">
-            <span>{t("ielts.nextSet")}</span>
-            <Icon name="next" />
-          </button>
-        </div>
+      <div className="fade" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <ResultSummary
+          bare
+          kicker={t("ielts.result.kicker.live")}
+          shown={shown}
+          noBand={
+            grading > 0
+              ? { title: t("mock.report.waiting"), text: t("mock.report.grading", { n: grading }), icon: "loading", spin: true }
+              : { title: t("mock.report.noBand"), text: summary.answers > 0 ? t("mock.noAiScore") : t("ielts.result.noAnswers"), icon: "loadFailed" }
+          }
+          basis={summary.answers > 0 ? <p className="ds-hint">{t("ielts.result.basis", { n: summary.answers, total: items.length })} {t("mock.report.disclaimer")}</p> : undefined}
+          status={
+            grading > 0 && shown.band != null ? (
+              <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 6, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
+                <Icon name="loading" spin />
+                {t("mock.report.grading", { n: grading })}
+              </p>
+            ) : undefined
+          }
+          steps={shown.band != null ? nextSteps(gradedItems, bands) : []}
+          allGood
+          actions={actions}
+        />
+        {items.length > 0 && (
+          <>
+            <div style={{ borderTop: "1px solid var(--ds-border-subtle)", paddingTop: 12 }}>
+              <h3 style={{ margin: 0, font: "700 var(--text-base)/1.3 var(--font-display)", color: "var(--ds-text)" }}>{t("live.summaryTitle")}</h3>
+              <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("live.summaryHint")}</div>
+            </div>
+            <ol style={{ margin: 0, padding: 0, listStyle: "none" }}>
+              {items.map((it, k) => (
+                <SummaryRow key={k} item={it} />
+              ))}
+            </ol>
+          </>
+        )}
       </div>
     );
   }
@@ -304,23 +342,23 @@ export function LivePractice({ part, set, onNextSet }: { part: "part1" | "part3"
 function SummaryRow({ item }: { item: Item }) {
   const { t } = useI18n();
   const a = item.answer;
-  const graded = a.state === "done" && a.attempt.gradingStatus !== "pending";
-  const band = graded ? summarizeBands([{ part: "part1", bands: criterionBands(a.attempt.rubric) }]).band : null;
-  let status: React.ReactNode;
-  if (a.state === "sending") status = t("mock.sending");
-  else if (a.state === "failed") status = a.quota ? t("mock.quotaShort") : a.error;
-  else if (a.attempt.gradingStatus === "pending") status = a.stale ? t("mock.notScoredYet") : t("history.pending");
-  else if (band != null) status = <BandShort band={band} />;
-  else status = t("mock.notScored");
+  // The same statuses as a mock-test row (lib/ielts-result.ts answerStatus): text and icon, and
+  // no band from Pronunciation alone.
+  const answer: Answer = { status: "sent", pieces: [{ seconds: 0, ...a }] };
+  const status = answerStatus(answer);
   return (
     <li style={{ display: "flex", flexDirection: "column", gap: 4, padding: "10px 0", borderTop: "1px solid var(--ds-border-subtle)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
-        <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text)", minWidth: 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+        <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text)", minWidth: 0, overflowWrap: "anywhere" }}>
           {item.question}
           {item.followup && <span style={{ ...chip, marginLeft: 6 }}>{t("live.followupRow")}</span>}
         </span>
-        <span style={{ fontSize: "var(--text-xs)", color: a.state === "failed" ? "var(--ds-danger)" : "var(--ds-text-muted)", whiteSpace: "nowrap" }}>{status}</span>
+        <span style={{ fontSize: "var(--text-sm)", whiteSpace: "nowrap" }}>
+          <AnswerStatusText status={status} answer={answer} />
+        </span>
       </div>
+      {a.state === "failed" && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-danger)" }}>{a.quota ? t("mock.quotaShort") : a.error}</div>}
+      {a.state === "done" && a.stale && <div className="ds-hint">{t("mock.notScoredYetHint")}</div>}
       {a.state === "done" && <HistoryLink id={a.attempt.id} label={t("mock.openHistory")} />}
     </li>
   );

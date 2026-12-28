@@ -4,10 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/query-keys";
 import { Waveform } from "@/components/charts/waveform";
-import { ImprovedAnswerBox, SampleAnswerBox } from "@/components/answer-coach";
-import { PhrasingMarks } from "@/components/phrasing-marks";
-import { RubricPanel } from "@/components/rubric-panel";
-import { WordTips } from "@/components/word-tips";
+import { SampleAnswerBox } from "@/components/answer-coach";
+import { IeltsAnswerResult } from "@/components/ielts-answer-result";
 import {
   PART_INFO,
   cueCardText,
@@ -19,13 +17,7 @@ import {
   type QuestionSet,
 } from "@/lib/ielts-api";
 import { MAX_FOLLOWUP_TURNS, answerSummary, canAskFollowup, createRequestGuard, followupTurns, type FollowupTurn } from "@/lib/examiner";
-import {
-  fetchPronunciationAttempt,
-  submitPronunciationAttempt,
-  resolveAudioUrl,
-  type PronunciationAttempt,
-} from "@/lib/pronunciation-api";
-import { scoreColor } from "@/lib/score-color";
+import { fetchPronunciationAttempt, submitPronunciationAttempt, type PronunciationAttempt } from "@/lib/pronunciation-api";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { MAX_ANSWER_SECONDS, formatSecs, useRecorder } from "@/lib/use-recorder";
 import { useI18n } from "@/lib/i18n";
@@ -35,7 +27,6 @@ import { queryView } from "@/lib/query-state";
 import { Loading, Skeleton, SkeletonCard } from "@/components/skeleton";
 import { LivePractice } from "@/components/live-practice";
 import { Toggle } from "@/components/live-turn";
-import { StoredAudio } from "@/components/stored-audio";
 
 const PREP_SECONDS = 60; // Part 2 preparation time, as in the real test
 
@@ -591,94 +582,53 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
         )}
       </div>
 
-      {!liveOn && phase === "result" && shown && (
-        <div className="fade" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("common.youSaid")}</div>
-              <StoredAudio controls src={resolveAudioUrl(shown.audioUrl)} style={{ height: 32 }} />
-            </div>
-            <div style={{ fontSize: "var(--text-base)", lineHeight: 1.7, color: "var(--ds-text)" }}>{shown.recognizedText || t("common.notRecognized")}</div>
-            <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>
-              {shown.transcriptSource === "whisper"
-                ? t("ielts.byWhisper")
-                : t("ielts.byAzure")}
-            </div>
-            <div style={{ display: "flex", gap: 18, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", flexWrap: "wrap" }}>
-              <span>
-                {t("common.accuracy")} <b style={{ color: scoreColor(shown.overallScore) }}>{Math.round(shown.overallScore)}</b>
-              </span>
-              <span>
-                {t("common.fluency")} <b style={{ color: scoreColor(shown.fluencyScore) }}>{Math.round(shown.fluencyScore)}</b>
-              </span>
-              {shown.prosodyScore != null && (
-                <span>
-                  {t("common.prosody")} <b style={{ color: scoreColor(shown.prosodyScore) }}>{Math.round(shown.prosodyScore)}</b>
-                </span>
-              )}
-              <span>{t("common.azureScale")}</span>
-            </div>
-          </div>
-
-          <PhrasingMarks words={shown.wordScores} />
-          {shown.rubric && <RubricPanel rubric={shown.rubric} grader={shown.grader} pendingSecs={pendingSecs} fluency={shown.fluency} />}
-          <WordTips words={shown.wordScores} />
-          {(shown.recognizedText ?? "").split(/\s+/).length >= 3 && <ImprovedAnswerBox key={shown.id} attemptId={shown.id} initial={shown.improvedAnswer} />}
-
-          {(() => {
-            const inConversation = followup !== null;
-            const canAsk = canAskFollowup(part, thread, shown.recognizedText);
-            const atLimit = inConversation && !canAsk && (part === "part1" || part === "part3") && thread.length + 1 >= MAX_FOLLOWUP_TURNS;
-            return (
-              <>
-                {canAsk && (
-                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                    <button onClick={askFollowup} disabled={asking} className="ds-btn ds-btn-outline">
-                      <Icon name={asking ? "loading" : "ai"} spin={asking} />
-                      <span>{asking ? t("ielts.followup.asking") : t("ielts.followup.ask")}</span>
-                    </button>
-                    {askError ? (
-                      <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)", textAlign: "center" }}>
-                        {askError}
-                      </div>
-                    ) : (
-                      !inConversation && (
-                        <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", textAlign: "center" }}>{t("ielts.followup.hint")}</div>
-                      )
-                    )}
-                  </div>
-                )}
-                {atLimit && (
-                  <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)", textAlign: "center" }}>
-                    {t("ielts.followup.limit", { n: MAX_FOLLOWUP_TURNS })}
-                  </div>
-                )}
-                <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
-                  <button onClick={reset} disabled={asking} className="ds-btn ds-btn-outline">
-                    <Icon name="refresh" />
-                    <span>{t("ielts.answerAgain")}</span>
-                  </button>
-                  {inConversation ? (
-                    // Ends the conversation and goes on with the set: the next set question
-                    // after the one that started it, or a new set after the last one.
-                    <button onClick={nextQuestion} disabled={asking} className="ds-btn">
-                      <span>
-                        {qIndex + 1 >= set.questions.length ? t("ielts.followup.continueSet") : t("ielts.followup.continueQuestion")}
-                      </span>
-                      <Icon name="next" />
-                    </button>
-                  ) : (
-                    <button onClick={nextQuestion} disabled={asking} className="ds-btn">
-                      <span>{part === "part2" || qIndex + 1 >= set.questions.length ? t("ielts.nextSet") : t("ielts.nextQuestion")}</span>
-                      <Icon name="next" />
-                    </button>
+      {!liveOn && phase === "result" && shown && (() => {
+        const inConversation = followup !== null;
+        const canAsk = canAskFollowup(part, thread, shown.recognizedText);
+        const atLimit = inConversation && !canAsk && (part === "part1" || part === "part3") && thread.length + 1 >= MAX_FOLLOWUP_TURNS;
+        // In a conversation "Next" ends it and goes on with the set: the next set question after
+        // the one that started it, or a new set after the last one.
+        const nextLabel = inConversation
+          ? qIndex + 1 >= set.questions.length
+            ? t("ielts.followup.continueSet")
+            : t("ielts.followup.continueQuestion")
+          : part === "part2" || qIndex + 1 >= set.questions.length
+            ? t("ielts.nextSet")
+            : t("ielts.nextQuestion");
+        return (
+          <IeltsAnswerResult
+            key={shown.id}
+            attempt={shown}
+            pendingSecs={pendingSecs}
+            onAgain={reset}
+            onNext={nextQuestion}
+            nextLabel={nextLabel}
+            disabled={asking}
+            followup={
+              (canAsk || atLimit) && (
+                <div className="ds-card ds-section" style={{ alignItems: "center", textAlign: "center" }}>
+                  {canAsk && (
+                    <>
+                      <button onClick={askFollowup} disabled={asking} className="ds-btn ds-btn-outline">
+                        <Icon name={asking ? "loading" : "ai"} spin={asking} />
+                        <span>{asking ? t("ielts.followup.asking") : t("ielts.followup.ask")}</span>
+                      </button>
+                      {askError ? (
+                        <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
+                          {askError}
+                        </div>
+                      ) : (
+                        !inConversation && <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }}>{t("ielts.followup.hint")}</div>
+                      )}
+                    </>
                   )}
+                  {atLimit && <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("ielts.followup.limit", { n: MAX_FOLLOWUP_TURNS })}</div>}
                 </div>
-              </>
-            );
-          })()}
-        </div>
-      )}
+              )
+            }
+          />
+        );
+      })()}
     </div>
   );
 }
