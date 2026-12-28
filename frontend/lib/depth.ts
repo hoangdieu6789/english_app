@@ -206,9 +206,11 @@ export function goalSpinKey(userId: string): string {
 /**
  * Should the ring spin to celebrate? Yes when the goal is reached and either it was just reached
  * while the page was open (prevFill < 1) or it has not spun yet today on this device.
+ * goalChanged: the daily goal itself changed since the last render (the learner lowered it, or
+ * raised it and put it back): that is no new practice, so no second spin on a day it already spun.
  */
-export function shouldCelebrate(prevFill: number | null, fill: number, lastSpinDay: string | null, today: string): boolean {
+export function shouldCelebrate(prevFill: number | null, fill: number, lastSpinDay: string | null, today: string, goalChanged = false): boolean {
   if (fill < 1) return false;
-  if (prevFill != null && prevFill < 1) return true;
+  if (prevFill != null && prevFill < 1 && !(goalChanged && lastSpinDay === today)) return true;
   return lastSpinDay !== today;
 }

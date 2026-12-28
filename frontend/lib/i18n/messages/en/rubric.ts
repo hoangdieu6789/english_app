@@ -1,6 +1,7 @@
 import type { rubric as source } from "../vi/rubric";
 
 export const rubric: Record<keyof typeof source, string> = {
+  "rubric.detailsTitle": "Speech details",
   "rubric.title": "IELTS criteria scoring",
   "rubric.criterion.fluency_coherence": "Fluency & coherence",
   "rubric.criterion.lexical_resource": "Vocabulary",

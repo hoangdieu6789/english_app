@@ -170,6 +170,7 @@ export default function Mouth3D({ pose, shape, description, reduced, onUnavailab
         .mouth3d-leaders { position: absolute; inset: 0; }
         .mouth3d-leader { position: absolute; left: 0; top: 0; width: 0; height: 2px; margin-top: -1px; transform-origin: 0 50%; background: var(--ds-text-secondary); transition: opacity 0.15s; }
         .mouth3d-leader[data-hidden="true"] { opacity: 0; }
+        .mouth3d-labels[data-fast="true"] .mouth3d-label, .mouth3d-labels[data-fast="true"] .mouth3d-leader { opacity: 0; }
         .mouth3d-text { position: absolute; left: 0; top: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; font-size: var(--text-xs); font-weight: 700; line-height: 1.5; color: var(--ds-text); background: var(--ds-surface); border: 1px solid var(--ds-border); box-shadow: var(--ds-shadow-sm); }
         @media (prefers-reduced-motion: reduce) { .mouth3d-label, .mouth3d-leader { transition: none; } }
       `}</style>

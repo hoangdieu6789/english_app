@@ -110,16 +110,20 @@ export function FluencyRow({ fluency }: { fluency: FluencyStats | null | undefin
 
 // pendingSecs: set while the AI is still grading FC/LR/GRA in the background (seconds waited).
 // fluency: the attempt's speech-rate and pause numbers (shown as a row of chips).
+// detailsOnly: the IELTS practice result (components/ielts-answer-result.tsx) already shows the
+// band, the summary, the criterion bands and the mistakes: only the speech details here.
 export function RubricPanel({
   rubric,
   grader,
   pendingSecs,
   fluency,
+  detailsOnly = false,
 }: {
   rubric: RubricResult;
   grader?: PronunciationAttempt["grader"];
   pendingSecs?: number;
   fluency?: FluencyStats | null;
+  detailsOnly?: boolean;
 }) {
   const { t } = useI18n();
   const criterion = (id: string) => label(t, "rubric.criterion", id);
@@ -152,7 +156,7 @@ export function RubricPanel({
     <div className="ds-card" style={{ padding: "var(--ds-card-pad)", display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div>
-          <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{t("rubric.title")}</div>
+          <div style={{ font: "700 var(--text-base)/1.3 var(--font-display)" }}>{detailsOnly ? t("rubric.detailsTitle") : t("rubric.title")}</div>
           <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)" }} title={`v${rubric.version}`}>
             IELTS Speaking · {label(t, "rubric.task", rubric.task_type)}
           </div>
@@ -170,7 +174,7 @@ export function RubricPanel({
                 : t("rubric.notGraded")}
           </div>
         </div>
-        {pending ? (
+        {detailsOnly ? null : pending ? (
           <div style={{ textAlign: "right", fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
             <Icon name="loading" spin style={{ marginRight: 6 }} />
             {t("rubric.pendingOverall")}
@@ -208,9 +212,9 @@ export function RubricPanel({
         )}
       </div>
 
-      {rubric.summary && <div style={{ fontSize: "var(--text-base)", color: "var(--ds-text)", lineHeight: 1.7 }}>{rubric.summary}</div>}
+      {!detailsOnly && rubric.summary && <div style={{ fontSize: "var(--text-base)", color: "var(--ds-text)", lineHeight: 1.7 }}>{rubric.summary}</div>}
 
-      {rows.length > 0 && (
+      {!detailsOnly && rows.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {rows.map((r) =>
             r.band == null ? (
@@ -289,7 +293,7 @@ export function RubricPanel({
         </div>
       )}
 
-      {rubric.criteria.some((c) => (c.issues ?? []).length > 0) && (
+      {!detailsOnly && rubric.criteria.some((c) => (c.issues ?? []).length > 0) && (
         <div style={{ borderTop: "1px solid var(--ds-border-subtle)", paddingTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ fontSize: "var(--text-sm)", fontWeight: 600, color: "var(--ds-text-secondary)" }}>{t("rubric.issuesTitle")}</div>
           {rubric.criteria.flatMap((c) =>

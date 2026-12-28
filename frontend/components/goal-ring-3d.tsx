@@ -58,9 +58,14 @@ export function GoalRing3D({ done, goal, label, ariaLabel, userId }: { done: num
   useLayoutEffect(() => {
     const el = labelRef.current;
     if (!el) return;
+    // Placed without the 700ms follow transition (globals.css .g3d-label): the first paint must
+    // not show the count sliding a few px from the box centre onto the coin.
     const place = () => {
       const c = coinShift(0, 0, el.offsetWidth);
+      el.style.transition = "none";
       el.style.transform = `translate(${c.x}px, ${c.y}px)`;
+      void el.offsetHeight; // apply the move now, before the transition comes back
+      el.style.transition = "";
     };
     place();
     const ro = new ResizeObserver(place);
@@ -68,12 +73,15 @@ export function GoalRing3D({ done, goal, label, ariaLabel, userId }: { done: num
     return () => ro.disconnect();
   }, []);
   const prev = useRef<number | null>(null);
+  const prevGoal = useRef<number | null>(null);
   const mountedAt = useRef(0);
 
   useEffect(() => {
     const el = spinRef.current;
     const before = prev.current;
     prev.current = fill;
+    const goalChanged = prevGoal.current != null && prevGoal.current !== goal;
+    prevGoal.current = goal;
     if (!mountedAt.current) mountedAt.current = performance.now();
     if (!el || !userId || depthIsStill()) return;
     const key = goalSpinKey(userId);
@@ -84,7 +92,7 @@ export function GoalRing3D({ done, goal, label, ariaLabel, userId }: { done: num
       // storage blocked: spin, but do not remember
     }
     const today = todayKey();
-    if (!shouldCelebrate(before, fill, last, today)) return;
+    if (!shouldCelebrate(before, fill, last, today, goalChanged)) return;
     // Start after the fill animation (about 700ms after the first render), so the learner sees
     // the ring close first. Remember the day
     // only when the spin really starts (React dev mode runs this effect twice).
@@ -105,7 +113,7 @@ export function GoalRing3D({ done, goal, label, ariaLabel, userId }: { done: num
       el.removeEventListener("animationend", end);
       el.classList.remove("is-spinning");
     };
-  }, [fill, userId]);
+  }, [fill, goal, userId]);
 
   return (
     <div className={`g3d${fill >= 1 ? " is-done" : ""}`} role="img" aria-label={ariaLabel} style={{ perspective: RING_PERSPECTIVE }}>

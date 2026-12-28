@@ -21,6 +21,8 @@ const FIRST_MS = 7_000;
 const MIN_MS = 3_200;
 const RIGHT_WAIT_MS = 700;
 const WRONG_WAIT_MS = 1_400;
+/** How long a lost 3D view may take to come back before the game shows a message instead. */
+const GL_RESTORE_MS = 5_000;
 
 type Round = { n: number; card: GameCard; words: GameCard[]; t: number; dur: number; result?: "right" | "wrong"; resultLane?: number };
 type Ev = { n: number; type: "right" | "wrong"; points: number; combo: number };
@@ -117,6 +119,8 @@ export function BroomFlight({ deck }: { deck: GameDeck }) {
   const scene = useRef<BroomScene | null>(null);
   const [noGl, setNoGl] = useState(false);
   const [glLost, setGlLost] = useState(false);
+  // The lost 3D view did not come back in GL_RESTORE_MS: no frozen picture, a message instead.
+  const [glFailed, setGlFailed] = useState(false);
   const swipe = useRef<number | null>(null);
   const round = s.round;
 
@@ -160,6 +164,20 @@ export function BroomFlight({ deck }: { deck: GameDeck }) {
       reduced,
     });
   });
+
+  // A lost context that is not given back (the browser gave up, the GPU process died): after
+  // GL_RESTORE_MS the scene is freed and the canvas hidden, so the learner sees a message and a
+  // way to the end screen, not a frozen picture.
+  useEffect(() => {
+    if (!glLost || glFailed) return;
+    const id = window.setTimeout(() => setGlFailed(true), GL_RESTORE_MS);
+    return () => window.clearTimeout(id);
+  }, [glLost, glFailed]);
+  useEffect(() => {
+    if (!glFailed) return;
+    scene.current?.dispose();
+    scene.current = null;
+  }, [glFailed]);
 
   // The rings wait while the 3D view is lost (GPU reset): the learner cannot see them.
   useGameLoop((dt) => dispatch({ type: "tick", dt }), !paused && !s.over && !noGl && !glLost);
@@ -225,12 +243,20 @@ export function BroomFlight({ deck }: { deck: GameDeck }) {
         {round?.card.meaning ?? "\u00a0"}
       </div>
       <div ref={box} className="game-broom-view game-night" onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
-        <canvas ref={canvas} className="game-broom-canvas" aria-hidden />
+        <canvas ref={canvas} className="game-broom-canvas" aria-hidden style={glFailed ? { display: "none" } : undefined} />
         {noGl && <p className="game-broom-nogl">{t("games.broom.noWebgl")}</p>}
-        {glLost && (
+        {glLost && !glFailed && (
           <p className="game-broom-nogl" role="status">
             {t("games.broom.glLost")}
           </p>
+        )}
+        {glFailed && (
+          <div className="game-broom-nogl game-broom-glfail" role="alert">
+            <p style={{ margin: 0 }}>{t("games.broom.glFailed")}</p>
+            <button type="button" className="ds-btn" onClick={() => dispatch({ type: "quit" })}>
+              {t("games.broom.glEnd")}
+            </button>
+          </div>
         )}
         <div className="game-broom-lanes" role="group" aria-label={t("games.broom.lanes")}>
           {Array.from({ length: LANES }, (_, i) => {

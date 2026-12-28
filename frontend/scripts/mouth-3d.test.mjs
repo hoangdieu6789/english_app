@@ -525,12 +525,61 @@ test("label dots: a dot's middle must be on its own part; a touching part is fin
   const lip = (dx, dy) => (Math.hypot(dx, dy) < 2 ? { part: "upperTooth0", delta: 0 } : { part: "jaw", delta: 12 });
   assert.equal(M.findDotSpot(lip, "upperTooth0", { ownAhead: 8, contacts: [], full: true }).ring, null, "12 behind: past DOT_BEHIND");
   assert.deepEqual(M.findDotSpot(lip, "upperTooth0", { ownAhead: 8, contacts: ["jaw"], full: true }).ring, [0, 0], "in contact: fine");
-  assert.deepEqual(M.dotContacts(M.modelFacts(pose("f")), "upperTooth0"), ["jaw"]);
-  assert.deepEqual(M.dotContacts(M.modelFacts(pose("v")), "upperTooth0"), ["jaw"]);
-  assert.ok(!M.dotContacts(M.modelFacts(pose("iy")), "upperTooth0").includes("jaw"));
+  assert.deepEqual(M.dotContacts(M.modelFacts(pose("f")), "teeth"), ["jaw"]);
+  assert.deepEqual(M.dotContacts(M.modelFacts(pose("v")), "teeth"), ["jaw"]);
+  assert.ok(!M.dotContacts(M.modelFacts(pose("iy")), "teeth").includes("jaw"));
   // 2 px and diagonal moves come before 4 px ones.
   assert.ok(M.DOT_MOVES.some(([x, y]) => Math.abs(x) > 1 && Math.abs(y) > 1 && Math.hypot(x, y) < 2.5), "a 2 px diagonal move");
   for (let i = 1; i < M.DOT_MOVES.length; i++) assert.ok(Math.hypot(...M.DOT_MOVES[i]) >= Math.hypot(...M.DOT_MOVES[i - 1]) - 1e-9, "nearest moves first");
+});
+
+test("label dots (review): contacts are keyed by label, so the lips and the ridge (both on 'upper') never take each other's", () => {
+  // Fake facts: the tongue tip on the ridge AND the lips closed.
+  const f = { ...M.modelFacts(pose("t")), tipContact: true, lipsClosed: true, teethOnLip: false, tipBetweenTeeth: false, backContact: false };
+  assert.deepEqual(M.dotContacts(f, "ridge"), ["tongue"], "the ridge: the tongue tip on it");
+  assert.deepEqual(M.dotContacts(f, "lips"), ["jaw"], "the lips: the lower lip, never the tongue");
+  assert.ok(!M.dotContacts({ ...f, lipsClosed: false }, "lips").includes("tongue"), "tip contact alone gives the lips nothing");
+  assert.ok(!M.dotContacts({ ...f, tipContact: false }, "ridge").includes("jaw"), "closed lips give the ridge nothing");
+  assert.deepEqual(M.dotContacts({ ...f, backContact: true }, "softPalate"), ["tongue"]);
+  assert.deepEqual(M.dotContacts({ ...f, backContact: true }, "tongueTip"), ["upper", "velum"]);
+  // In a check: the lips ring over the tongue (just behind the point) fails, the ridge ring passes.
+  const cast = (dx, dy) => (Math.hypot(dx, dy) < 2 ? { part: "upper", delta: 0 } : { part: "tongue", delta: 12 });
+  assert.equal(M.findDotSpot(cast, "upper", { ownAhead: 8, contacts: M.dotContacts(f, "lips"), full: true, moves: [[0, 0]] }).ring, null);
+  assert.deepEqual(M.findDotSpot(cast, "upper", { ownAhead: 8, contacts: M.dotContacts(f, "ridge"), full: true, moves: [[0, 0]] }).ring, [0, 0]);
+});
+
+test("label dots (review): a core ray on a seam between two triangles of the part still counts (rays 0.25 px to each side)", () => {
+  // A crack along x = 0.5 (a shared edge both triangles miss): everything else is the tongue.
+  const seam = (dx) => (Math.abs(dx - 0.5) < 1e-6 ? null : { part: "tongue", delta: 0 });
+  assert.ok(!M.dotOnOwn(seam(0.5, 0), "tongue", 8), "the ray on the edge misses");
+  assert.ok(M.coreRayOk(seam, 0.5, 0, "tongue", 8), "both neighbours hit: a seam, it counts");
+  assert.deepEqual(M.findDotSpot(seam, "tongue", { ownAhead: 8, contacts: [], full: false }).core, [0, 0], "the dot stays at its point");
+  // A diagonal crack (y = x) is crossed by both pairs.
+  const diag = (dx, dy) => (Math.abs(dx - dy) < 1e-6 ? null : { part: "tongue", delta: 0 });
+  assert.ok(M.coreRayOk(diag, 0.5, 0.5, "tongue", 8));
+  // A real edge of the part: one neighbour is on another part, so the ray does not count.
+  const edge = (dx) => (dx < 0.5 ? { part: "tongue", delta: 0 } : dx === 0.5 ? null : { part: "lowerTooth0", delta: -2 });
+  assert.ok(!M.coreRayOk(edge, 0.5, 0, "tongue", 8), "an outer edge is not a seam");
+  assert.ok(!M.coreRayOk(() => null, 0, 0, "tongue", 8), "background");
+  assert.equal(M.DOT_SEAM_PX, 0.25);
+});
+
+test("label dots (review): labels fade during a fast turn and come back below a slower speed (hysteresis)", () => {
+  const a = { yaw: 0, pitch: 0 };
+  // A drag of 4 degrees a frame at 60 Hz: 240 degrees a second.
+  let sp = 0;
+  for (let i = 0; i < 4; i++) sp = M.turnSpeed(sp, { yaw: i * 4, pitch: 0 }, { yaw: (i + 1) * 4, pitch: 0 }, 16);
+  assert.ok(sp > 200 && sp < 260, `fast drag: ${sp.toFixed(0)} deg/s`);
+  assert.ok(M.turningFast(false, sp), "fast: hidden");
+  // Slowed to 60 deg/s: between the two limits, stays hidden; a slow turn never hides them.
+  assert.ok(M.turningFast(true, 60) && !M.turningFast(false, 60), "between the limits: no change");
+  assert.ok(!M.turningFast(true, M.SLOW_TURN - 1), "below SLOW_TURN: shown again");
+  assert.ok(M.FAST_TURN > M.SLOW_TURN);
+  // The drag stops: the next frame (60 ms later, no change) brings the speed to near 0 at once.
+  const still = M.turnSpeed(sp, a, a, 60);
+  assert.ok(still < M.SLOW_TURN, `after a 60 ms pause: ${still.toFixed(1)} deg/s`);
+  // A single keyboard step after a long pause is no fast turn.
+  assert.ok(!M.turningFast(false, M.turnSpeed(0, a, { yaw: 15, pitch: 0 }, 2000)));
 });
 
 test("label dots: hide only after two failed checks; at once when the middle is off its part; the top label stays", () => {

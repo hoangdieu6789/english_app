@@ -46,6 +46,8 @@ export const games: Record<keyof typeof source, string> = {
   "games.end.bestCombo": "Best run: {n} in a row",
   "games.combo": "{n} in a row!",
   "games.broom.glLost": "The 3D view stopped for a moment. Getting it back...",
+  "games.broom.glFailed": "The 3D view did not come back. End the game to see your score.",
+  "games.broom.glEnd": "End game",
 
   "games.skill.level": "Level test",
   "games.skill.recall": "Meanings",

@@ -5,7 +5,6 @@
 
 import Link from "next/link";
 import { Icon } from "@/components/icon";
-import { bandColor, formatBand } from "@/lib/band";
 import { useI18n } from "@/lib/i18n";
 
 export const bigBtn: React.CSSProperties = { borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 };
@@ -41,12 +40,6 @@ export function MicStartingButton() {
       <span>{t("mock.micStarting")}</span>
     </button>
   );
-}
-
-/** "Band 6.5" in the band's colour (an answer row's status). */
-export function BandShort({ band }: { band: number }) {
-  const { t } = useI18n();
-  return <b style={{ color: bandColor(band), fontSize: "var(--text-sm)" }}>{t("mock.bandShort", { band: formatBand(band) })}</b>;
 }
 
 /** The link from an answer row to the attempt in History. */
