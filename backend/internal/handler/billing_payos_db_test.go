@@ -242,8 +242,8 @@ func TestDBPayOSAdminOrderAPI(t *testing.T) {
 	}
 }
 
-// Two parallel "choose this price" calls while payOS is slow: one 201 with the link, one 202
-// {pending:true} (the page polls); a single payOS create call.
+// Two parallel "choose this price" calls while payOS is slow: one with the link (201/200), one
+// 202 {pending:true} (the page polls); a single payOS create call.
 func TestDBPayOSCreatePendingAPI(t *testing.T) {
 	env, fake := newPayOSAPIEnv(t, true)
 	uid, tok := env.user("twice", "learner")
@@ -261,7 +261,9 @@ func TestDBPayOSCreatePendingAPI(t *testing.T) {
 	wg.Wait()
 	codes := []int{got[0].code, got[1].code}
 	sort.Ints(codes)
-	if codes[0] != http.StatusCreated || codes[1] != http.StatusAccepted || fake.Creates.Load() != 1 {
+	// The request that made the order is not always the one that wins the link claim: the
+	// link maker answers 201 or 200 (reused order), the other 202.
+	if (codes[0] != http.StatusCreated && codes[0] != http.StatusOK) || codes[1] != http.StatusAccepted || fake.Creates.Load() != 1 {
 		t.Fatalf("codes %v creates %d: %s | %s", codes, fake.Creates.Load(), got[0].body, got[1].body)
 	}
 	for _, r := range got {
