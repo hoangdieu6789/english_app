@@ -43,31 +43,47 @@ export function nextRingMs(dur: number, right: boolean, min = 3_200, max = 7_000
  * ratio) and steps down by 0.25 (not below 1, or the device ratio when that is lower) when
  * frames are slow for a while, and back up when they are fast for longer. Feed it the time
  * between frames; ignore gaps from a hidden tab (> 100 ms).
+ * Fast = on time on a 60 Hz screen (requestAnimationFrame never comes faster than the screen, so
+ * a 60 Hz screen could never show a frame under 14 ms, and a ratio stepped down after one slow
+ * patch stayed down for good). Hysteresis: slow is > SLOW_MS, fast is < FAST_MS, and a step up
+ * that is stepped down again within FAST_FRAMES frames doubles the fast run the next step up
+ * needs (up to 8x), so a device on the edge does not flip between two ratios.
  */
-export type Quality = { dpr: number; max: number; min: number; slow: number; fast: number };
+export type Quality = { dpr: number; max: number; min: number; slow: number; fast: number; sinceUp?: number; backoff?: number };
 
 export const SLOW_MS = 24; // under ~42 fps
-export const FAST_MS = 14; // over ~70 fps headroom
+export const FAST_MS = 18; // on time at 60 Hz (16.7 ms) or faster
 export const SLOW_FRAMES = 90; // ~2-3 s of slow frames before stepping down
 export const FAST_FRAMES = 600; // ~10 s of fast frames before stepping up
+const MAX_BACKOFF = 3; // 2^3 = 8x FAST_FRAMES
 
 export function initQuality(deviceRatio: number, cap = 1.5): Quality {
   const d = Math.max(0.5, deviceRatio || 1);
   const max = Math.min(cap, d);
-  return { dpr: max, max, min: Math.min(1, max), slow: 0, fast: 0 };
+  return { dpr: max, max, min: Math.min(1, max), slow: 0, fast: 0, sinceUp: Infinity, backoff: 0 };
+}
+
+/** Fast frames in a row needed for the next step up (FAST_FRAMES, doubled per failed step up). */
+export function fastNeeded(q: Quality): number {
+  return FAST_FRAMES * 2 ** (q.backoff ?? 0);
 }
 
 export function stepQuality(q: Quality, frameMs: number): Quality {
   if (frameMs > 100 || frameMs <= 0) return q;
+  const sinceUp = (q.sinceUp ?? Infinity) + 1;
   if (frameMs > SLOW_MS) {
     const slow = q.slow + 1;
-    if (slow >= SLOW_FRAMES && q.dpr > q.min) return { ...q, dpr: Math.max(q.min, q.dpr - 0.25), slow: 0, fast: 0 };
-    return { ...q, slow, fast: 0 };
+    if (slow >= SLOW_FRAMES && q.dpr > q.min) {
+      // Stepped up a moment ago and slow again: the higher ratio was too much, wait longer next time.
+      const backoff = sinceUp < FAST_FRAMES ? Math.min(MAX_BACKOFF, (q.backoff ?? 0) + 1) : (q.backoff ?? 0);
+      return { ...q, dpr: Math.max(q.min, q.dpr - 0.25), slow: 0, fast: 0, sinceUp: Infinity, backoff };
+    }
+    return { ...q, slow, fast: 0, sinceUp };
   }
   if (frameMs < FAST_MS) {
     const fast = q.fast + 1;
-    if (fast >= FAST_FRAMES && q.dpr < q.max) return { ...q, dpr: Math.min(q.max, q.dpr + 0.25), slow: 0, fast: 0 };
-    return { ...q, fast, slow: Math.max(0, q.slow - 1) };
+    if (fast >= fastNeeded(q) && q.dpr < q.max) return { ...q, dpr: Math.min(q.max, q.dpr + 0.25), slow: 0, fast: 0, sinceUp: 0 };
+    return { ...q, fast, slow: Math.max(0, q.slow - 1), sinceUp };
   }
-  return { ...q, slow: Math.max(0, q.slow - 1) };
+  return { ...q, slow: Math.max(0, q.slow - 1), sinceUp };
 }

@@ -1,7 +1,7 @@
 // Game feel and 3D quality helpers (lib/games/feel.ts). Run: npm run test:games-feel
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FAST_FRAMES, SLOW_FRAMES, accuracy, comboMilestone, countUp, initQuality, nextRingMs, stepQuality, verdict } from "../lib/games/feel.ts";
+import { FAST_FRAMES, SLOW_FRAMES, accuracy, comboMilestone, countUp, fastNeeded, initQuality, nextRingMs, stepQuality, verdict } from "../lib/games/feel.ts";
 
 const ans = (...c) => c.map((correct, i) => ({ wordId: String(i), correct }));
 
@@ -68,4 +68,35 @@ test("quality: a hidden-tab gap or a lone slow frame changes nothing", () => {
   assert.equal(q.slow, 0);
   for (let i = 0; i < SLOW_FRAMES * 3; i++) q = stepQuality(q, i % 3 === 0 ? 40 : 16);
   assert.equal(q.dpr, 1.5, "one slow frame in three is not a slow device");
+});
+
+test("quality (review): steps back up on a 60 Hz screen after a slow patch; a failed step up waits longer (hysteresis)", () => {
+  let q = initQuality(2);
+  for (let i = 0; i < SLOW_FRAMES; i++) q = stepQuality(q, 33); // a slow patch
+  assert.equal(q.dpr, 1.25);
+  // Back to a steady 60 fps (16.7 ms: the fastest a 60 Hz screen ever gives).
+  for (let i = 0; i < FAST_FRAMES - 1; i++) q = stepQuality(q, 16.7);
+  assert.equal(q.dpr, 1.25, "not before FAST_FRAMES");
+  q = stepQuality(q, 16.7);
+  assert.equal(q.dpr, 1.5, "stepped back up");
+  // Too much: slow again soon after the step up -> down, and the next step up needs twice the run.
+  for (let i = 0; i < SLOW_FRAMES; i++) q = stepQuality(q, 33);
+  assert.equal(q.dpr, 1.25);
+  assert.equal(fastNeeded(q), FAST_FRAMES * 2);
+  for (let i = 0; i < FAST_FRAMES; i++) q = stepQuality(q, 16.7);
+  assert.equal(q.dpr, 1.25, "one FAST_FRAMES run is not enough now");
+  for (let i = 0; i < FAST_FRAMES; i++) q = stepQuality(q, 16.7);
+  assert.equal(q.dpr, 1.5);
+  // The back-off is capped (8x), and a slow patch long after a step up does not add to it.
+  for (let k = 0; k < 6; k++) {
+    for (let i = 0; i < SLOW_FRAMES; i++) q = stepQuality(q, 33);
+    for (let i = 0; i < fastNeeded(q); i++) q = stepQuality(q, 16.7);
+  }
+  assert.equal(fastNeeded(q), FAST_FRAMES * 8);
+  const late = { ...q, dpr: 1.5, sinceUp: FAST_FRAMES * 2, slow: SLOW_FRAMES - 1 };
+  assert.equal(fastNeeded(stepQuality(late, 33)), FAST_FRAMES * 8, "not more than 8x");
+  // Frames between fast and slow (20 ms) count for neither.
+  let m = { ...initQuality(2), dpr: 1.25 };
+  for (let i = 0; i < FAST_FRAMES * 2; i++) m = stepQuality(m, 20);
+  assert.equal(m.dpr, 1.25);
 });

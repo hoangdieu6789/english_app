@@ -1423,6 +1423,14 @@ a:hover {
   .tilt-card > * {
     translate: none !important;
   }
+  /* Nothing lifts or sinks here, so the edge keeps its depth on hover, focus and press (a
+     thinner or thicker edge under a card that does not move reads as a glitch). */
+  .tilt-card-press:is([data-tilt="on"], :focus-visible, :active, [data-press]) > .tilt-plate {
+    box-shadow: 0 var(--ds-depth) 0 var(--ds-card-edge);
+  }
+  .dark .tilt-card-press:is([data-tilt="on"], :focus-visible, :active, [data-press]) > .tilt-plate {
+    box-shadow: 0 var(--ds-depth) 0 var(--ds-card-edge), var(--ds-shadow-sm);
+  }
   .tilt-plate,
   .tilt-glare,
   .ph-layer,
@@ -3042,6 +3050,12 @@ a:hover {
   inset: auto 16px 16px;
   margin: 0;
   color: var(--ds-game-on-night);
+}
+.game-broom-glfail {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  z-index: 1;
 }
 .game-broom-lanes {
   position: absolute;

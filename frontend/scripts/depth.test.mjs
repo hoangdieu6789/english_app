@@ -123,6 +123,14 @@ test("celebrate: once a day, or when the goal is reached on the page", () => {
   assert.equal(shouldCelebrate(1, 1, "2026-12-25", "2026-12-25"), false); // refetch, no change
 });
 
+test("celebrate (review): a goal changed on the page does not spin again on a day it already spun", () => {
+  const day = "2026-12-25";
+  assert.equal(shouldCelebrate(0.5, 1, day, day, true), false, "goal lowered back after the spin: no second spin");
+  assert.equal(shouldCelebrate(0.5, 1, "2026-12-24", day, true), true, "not spun today yet: spins");
+  assert.equal(shouldCelebrate(0.5, 1, null, day, true), true, "never spun: spins");
+  assert.equal(shouldCelebrate(0.8, 1, day, day, false), true, "same goal, more practice reached it again: spins");
+});
+
 test("phone tilt: landscape swaps the axes, the held pose reads as centre", () => {
   assert.deepEqual(screenTilt(40, 5, 0), { x: 5, y: 40 });
   assert.deepEqual(screenTilt(40, 5, 90), { x: 40, y: -5 });

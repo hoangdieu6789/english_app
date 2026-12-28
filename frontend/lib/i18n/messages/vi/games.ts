@@ -45,6 +45,8 @@ export const games = {
   "games.end.bestCombo": "Đúng liền nhiều nhất: {n} câu",
   "games.combo": "Đúng liền {n} câu!",
   "games.broom.glLost": "Hình 3D tạm bị ngắt. Đang khôi phục...",
+  "games.broom.glFailed": "Hình 3D không khôi phục được. Kết thúc lượt chơi để xem điểm.",
+  "games.broom.glEnd": "Kết thúc",
 
   "games.skill.level": "Đo trình độ",
   "games.skill.recall": "Nhớ nghĩa",

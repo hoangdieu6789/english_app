@@ -787,33 +787,54 @@ export function dotRingOk(hit: DotHit, ownPart: string, ownAhead: number, contac
   return contacts.includes(partRow(hit.part)) && hit.delta >= -DOT_TOUCH && hit.delta <= DOT_CONTACT_BEHIND;
 }
 
-/** The parts (rows) in contact with a label's part for this pose (what the steps say touches it). */
-export function dotContacts(f: ModelFacts, ownPart: string): string[] {
+/**
+ * The parts (rows) in contact with a label for this pose (what the steps say touches it). Keyed by
+ * the label, not its part: the lips and the ridge are both on the "upper" part, and the tongue on
+ * the ridge must not count for the lips (nor the closed lower lip for the ridge).
+ */
+export function dotContacts(f: ModelFacts, id: LabelId): string[] {
   const out: string[] = [];
-  switch (partRow(ownPart)) {
-    case "upperTooth":
+  switch (id) {
+    case "teeth":
       if (f.teethOnLip) out.push("jaw"); // f v: the upper teeth on the lower lip
       if (f.tipBetweenTeeth) out.push("tongue", "lowerTooth");
       break;
-    case "tongue":
+    case "tongueTip":
       if (f.tipBetweenTeeth) out.push("upperTooth", "lowerTooth");
       if (f.tipContact) out.push("upper");
       if (f.backContact) out.push("velum");
       break;
-    case "upper":
+    case "lips":
       if (f.lipsClosed) out.push("jaw");
+      break;
+    case "ridge":
       if (f.tipContact) out.push("tongue");
       break;
-    case "velum":
+    case "softPalate":
       if (f.backContact) out.push("tongue");
       break;
   }
   return out;
 }
 
+/** A core ray that misses its part is tried again this far (px) to each side: a ray exactly on the
+ *  edge two triangles of the part share can miss both (rounding), which is not a hole in the part. */
+export const DOT_SEAM_PX = 0.25;
+
+/** Is the core ray at (x, y) on the label's own part: the ray itself, or both rays DOT_SEAM_PX to
+ *  its left and right, or both above and below it (a seam inside the part, never its outer edge:
+ *  across a real edge one of the two lands on the other part). */
+export function coreRayOk(cast: (dx: number, dy: number) => DotHit, x: number, y: number, ownPart: string, ownAhead: number): boolean {
+  const on = (dx: number, dy: number) => dotOnOwn(cast(x + dx, y + dy), ownPart, ownAhead);
+  if (on(0, 0)) return true;
+  const s = DOT_SEAM_PX;
+  return (on(-s, 0) && on(s, 0)) || (on(0, -s) && on(0, s));
+}
+
 /**
  * Where a label's dot can go. cast(dx, dy): the first hit through the pixel (dx, dy) px from the
- * label point. core: the first move whose middle rays (DOT_CORE_PX) all meet the label's own part;
+ * label point. core: the first move whose middle rays (DOT_CORE_PX) all meet the label's own part
+ * (coreRayOk: a ray on a seam inside the part counts);
  * ring: the first move that also has every ring ray fine (dotRingOk), or null. With full false
  * only the core is checked (cheap: while the model moves) and ring is null.
  * moves: the order to try (the spot the dot was at first keeps it still).
@@ -825,7 +846,7 @@ export function findDotSpot(
 ): { core: [number, number] | null; ring: [number, number] | null } {
   let core: [number, number] | null = null;
   for (const [nx, ny] of opts.moves ?? DOT_MOVES) {
-    if (!CORE.every(([ox, oy]) => dotOnOwn(cast(nx + ox, ny + oy), ownPart, opts.ownAhead))) continue;
+    if (!CORE.every(([ox, oy]) => coreRayOk(cast, nx + ox, ny + oy, ownPart, opts.ownAhead))) continue;
     core ??= [nx, ny];
     if (!opts.full) break;
     if (RING.every(([ox, oy]) => dotRingOk(cast(nx + ox, ny + oy), ownPart, opts.ownAhead, opts.contacts))) return { core, ring: [nx, ny] };
@@ -837,6 +858,26 @@ export function findDotSpot(
 export function dotMoves(first: [number, number] | undefined): [number, number][] {
   if (!first) return DOT_MOVES;
   return [first, ...DOT_MOVES.filter(([x, y]) => Math.abs(x - first[0]) > 0.01 || Math.abs(y - first[1]) > 0.01)];
+}
+
+/** The view turns faster than this (degrees a second): the labels fade out (a check every 200 ms
+ *  would leave a dot on the wrong part for a moment)... */
+export const FAST_TURN = 90;
+/** ...and show again (after a full check) once it turns slower than this (no flicker around one speed). */
+export const SLOW_TURN = 40;
+
+/** How fast the view turns (degrees a second) after a frame dt ms after the last one: smoothed over
+ *  about two frames at 60 Hz, so a long pause (no frame for 100 ms) brings it to about 0 at once. */
+export function turnSpeed(prevSpeed: number, from: View, to: View, dt: number): number {
+  const ms = Math.max(8, dt);
+  const now = (Math.hypot(to.yaw - from.yaw, to.pitch - from.pitch) / ms) * 1000;
+  const keep = Math.pow(0.4, ms / 16);
+  return prevSpeed * keep + now * (1 - keep);
+}
+
+/** Are the labels hidden for a fast turn: on above FAST_TURN, off again only below SLOW_TURN. */
+export function turningFast(wasFast: boolean, speed: number): boolean {
+  return wasFast ? speed >= SLOW_TURN : speed > FAST_TURN;
 }
 
 /** Two dots nearer than this (px) are hard to tell apart: the less important one moves along its part. */

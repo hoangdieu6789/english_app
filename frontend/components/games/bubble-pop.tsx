@@ -50,6 +50,10 @@ const init = (): S => ({ queue: [], round: null, rise: FIRST_RISE_MS, wait: 0, h
 const progress = (r: Round, b: Bubble) => Math.max(0, (r.t - b.delay * r.rise) / r.rise);
 const rightBubble = (r: Round) => r.bubbles.find((b) => b.card.id === r.card.id)!;
 const roundMs = (r: Round) => r.rise * (1 + rightBubble(r).delay);
+/** The key was typed in a text field (or an editable element), not at the game. */
+function typingIn(t: EventTarget | null): boolean {
+  return t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement);
+}
 /** Lanterns from left to right: the DOM order, the order of keys 1-5 and of the reduced-motion row. */
 const byLane = (r: Round) => [...r.bubbles].sort((a, b) => a.lane - b.lane);
 
@@ -147,14 +151,15 @@ export function BubblePop({ deck }: { deck: GameDeck }) {
       fx.shake(0.5);
     }
   });
-  // Keys 1-5 catch the lanterns from left to right (the number is on each lantern).
+  // Keys 1-5 catch the lanterns from left to right (the number is on each lantern). A held key
+  // (auto-repeat) catches nothing more, and keys typed in a field are not for the game.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!round || round.over || paused || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!round || round.over || paused || e.repeat || e.altKey || e.ctrlKey || e.metaKey || typingIn(e.target)) return;
       const i = Number(e.key) - 1;
       const b = byLane(round)[i];
       if (!Number.isInteger(i) || !b) return;
-      if (!reduced && progress(round, b) >= 1) return; // already gone
+      if (!reduced && progress(round, b) >= 1) return; // already gone (a waiting lantern sits on the lake: it shows and can be clicked)
       e.preventDefault();
       dispatch({ type: "pop", id: b.card.id });
     };

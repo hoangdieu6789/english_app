@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n";
 import { phonemeToIpa } from "@/lib/phonemes";
 import { phonemeTip } from "@/lib/pronunciation-tips";
 import { scoreWord, type PhonemeScore, type WordScore } from "@/lib/pronunciation-api";
+import { errorKind } from "@/lib/practice-result";
 import { scoreColor } from "@/lib/score-color";
 import { speakEnglish } from "@/lib/text-to-speech";
 import { useRecorder } from "@/lib/use-recorder";
@@ -19,7 +20,10 @@ const MAX_WORD_SECONDS = 5;
 export function weakWords(words: WordScore[]): WordScore[] {
   const seen = new Set<string>();
   return words
-    .filter((w) => w.errorType !== "insertion" && (w.errorType === "mispronunciation" || w.errorType === "omission" || w.accuracyScore < WEAK))
+    .filter((w) => {
+      const k = errorKind(w);
+      return k !== "insertion" && (k === "mispronunciation" || k === "omission" || w.accuracyScore < WEAK);
+    })
     .sort((a, b) => a.accuracyScore - b.accuracyScore)
     .filter((w) => {
       const k = w.word.toLowerCase();
@@ -109,7 +113,7 @@ function WordTip({ w }: { w: WordScore }) {
       >
         <span style={{ font: "600 var(--text-base)/1.3 var(--font-display)", color: scoreColor(w.accuracyScore), minWidth: 110 }}>{w.word}</span>
         <span style={{ flex: 1, fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>
-          {w.errorType === "omission"
+          {errorKind(w) === "omission"
             ? t("tips.omitted")
             : weak.length > 0
               ? t("tips.soundsToFix", { sounds: weak.map((p) => phonemeToIpa(p.phoneme)).join(" ") })
@@ -133,7 +137,7 @@ function WordTip({ w }: { w: WordScore }) {
               <SoundHelpButton phoneme={p.phoneme} />
             </div>
           ))}
-          {weak.length === 0 && w.errorType === "omission" && (
+          {weak.length === 0 && errorKind(w) === "omission" && (
             <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>{t("tips.omittedHint")}</div>
           )}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>

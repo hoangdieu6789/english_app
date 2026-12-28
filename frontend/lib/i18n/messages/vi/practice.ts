@@ -42,6 +42,7 @@ export const practice = {
   "practice.result.nextLabel": "Bước tiếp theo:",
   "practice.result.next.sound": "Luyện âm {sound} trong từ “{word}”.",
   "practice.result.next.soundOnly": "Luyện âm {sound}.",
+  "practice.result.next.alsoMissed": "Nhớ đọc cả từ “{word}”: bạn bị sót từ này.",
   "practice.result.next.word": "Đọc lại từ “{word}” thật chậm, từng âm một.",
   "practice.result.next.missed": "Đọc đủ từng từ: bạn bị sót từ “{word}”.",
   "practice.result.next.fluency": "Đọc cả câu một mạch, đừng dừng lâu giữa chừng.",

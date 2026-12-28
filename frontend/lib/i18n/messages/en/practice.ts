@@ -43,6 +43,7 @@ export const practice: Record<keyof typeof source, string> = {
   "practice.result.nextLabel": "Next step:",
   "practice.result.next.sound": "Practise the {sound} sound in “{word}”.",
   "practice.result.next.soundOnly": "Practise the {sound} sound.",
+  "practice.result.next.alsoMissed": "Also say “{word}”: it was missed.",
   "practice.result.next.word": "Say “{word}” again, slowly, sound by sound.",
   "practice.result.next.missed": "Say every word: “{word}” was missed.",
   "practice.result.next.fluency": "Say the whole sentence in one smooth go, without long stops.",
