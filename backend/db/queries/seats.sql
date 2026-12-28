@@ -90,8 +90,13 @@ DELETE FROM class_pool_usage WHERE period_start < $1;
 DELETE FROM class_pool_daily WHERE day < $1;
 
 -- name: InsertHomeworkUsageEvent :exec
+-- The event names the assignment only while it exists and the learner is still a current
+-- member of its class (a learner who left mid-answer, or a deleted assignment: NULL).
 INSERT INTO usage_events (user_id, metric, provider, unit, units, covered_by, assignment_id)
-VALUES ($1, $2, $3, $4, $5, sqlc.narg(covered_by), sqlc.narg(assignment_id));
+VALUES ($1, $2, $3, $4, $5, sqlc.narg(covered_by), (
+  SELECT a.id FROM class_assignments a
+  JOIN class_members m ON m.class_id = a.class_id AND m.user_id = $1 AND m.left_at IS NULL
+  WHERE a.id = sqlc.narg(assignment_id)::uuid));
 
 -- name: SeatTeacherPool :many
 -- The teacher's own classes with their seats and this month's pool use.

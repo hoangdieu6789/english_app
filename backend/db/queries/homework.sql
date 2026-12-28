@@ -98,8 +98,9 @@ SELECT position, tries, COALESCE(band, 0)::float8 AS band, criteria, score, grad
 FROM class_assignment_results WHERE assignment_id = $1 AND user_id = $2 ORDER BY position;
 
 -- name: HwMyTries :many
--- The learner's claimed tries per item (also after leaving and joining again).
-SELECT position, tries FROM class_assignment_tries WHERE assignment_id = $1 AND user_id = $2;
+-- The learner's claimed tries per item for the cap (also after leaving and joining again):
+-- user_key = the HMAC of the learner and the assignment (HomeworkService.tryKey).
+SELECT position, tries FROM class_assignment_tries WHERE assignment_id = $1 AND user_key = $2;
 
 -- name: HwTicket :one
 -- What a homework answer needs to be checked: the assignment, its class, the learner's current
@@ -114,23 +115,28 @@ WHERE a.id = sqlc.arg(id);
 
 -- name: HwClaimTry :one
 -- One graded try of a learner on an item, claimed atomically before any provider call: of N
--- parallel answers only max_tries get a row back. The count lives in class_assignment_tries
--- (kept when the learner leaves, so a re-join does not reset it).
-INSERT INTO class_assignment_tries AS t (assignment_id, position, user_id, tries)
+-- parallel answers only max_tries get a row back. This count is ONLY the cap: it is kept when
+-- the learner leaves (a re-join does not reset it), names nobody (user_key) and has no time.
+INSERT INTO class_assignment_tries AS t (assignment_id, position, user_key, tries)
 VALUES ($1, $2, $3, 1)
-ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = t.tries + 1, updated_at = now()
+ON CONFLICT (assignment_id, position, user_key) DO UPDATE SET tries = t.tries + 1
 WHERE t.tries < sqlc.arg(max_tries)::int
 RETURNING tries;
 
--- name: HwSyncResultTries :exec
--- The result row (what the teacher sees) copies the claimed try count.
+-- name: HwBumpResultTries :exec
+-- The result row (what the teacher sees) counts the tries since the learner (re)joined: its
+-- own counter, never a copy of class_assignment_tries (the row is deleted on leave).
 INSERT INTO class_assignment_results AS r (assignment_id, position, user_id, tries)
-VALUES ($1, $2, $3, sqlc.arg(tries)::int)
-ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = EXCLUDED.tries;
+VALUES ($1, $2, $3, 1)
+ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = r.tries + 1;
 
 -- name: HwReleaseTry :exec
-UPDATE class_assignment_tries SET tries = tries - 1, updated_at = now()
-WHERE assignment_id = $1 AND position = $2 AND user_id = $3 AND tries > 0;
+UPDATE class_assignment_tries SET tries = tries - 1
+WHERE assignment_id = $1 AND position = $2 AND user_key = $3 AND tries > 0;
+
+-- name: HwDropEmptyTry :exec
+-- A count back at 0 (refused / refunded try) is deleted in the same transaction.
+DELETE FROM class_assignment_tries WHERE assignment_id = $1 AND position = $2 AND user_key = $3 AND tries = 0;
 
 -- name: HwReleaseResultTry :exec
 UPDATE class_assignment_results SET tries = tries - 1
@@ -181,7 +187,7 @@ WHERE a.id = $1 AND l.attempt_id = a.id;
 -- name: HwDeleteMemberResults :execrows
 -- A learner left or was removed (or joins again after an old pod's leave): their homework
 -- results in that class go at once (with HwDeleteMemberLinks and HwUnlinkMemberUsage, in the
--- same transaction). The try counts (class_assignment_tries) stay.
+-- same transaction). The try counts (class_assignment_tries: the cap, anonymous) stay.
 DELETE FROM class_assignment_results r USING class_assignments a
 WHERE a.id = r.assignment_id AND a.class_id = $1 AND r.user_id = $2;
 
@@ -203,6 +209,12 @@ WHERE assignment_id IN (SELECT id FROM class_assignments WHERE class_id = $1);
 
 -- name: HwUnlinkAssignmentUsage :execrows
 UPDATE usage_events SET assignment_id = NULL WHERE assignment_id = $1;
+
+-- name: HwUnlinkGoneUsage :execrows
+-- Daily sweep: usage events whose assignment no longer exists (e.g. a class deleted by an old
+-- pod that did not unlink them; there is no FK on usage_events).
+UPDATE usage_events e SET assignment_id = NULL
+WHERE e.assignment_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM class_assignments a WHERE a.id = e.assignment_id);
 
 -- name: HwAutoClose :execrows
 -- Assignments still open N days after their due date are closed (late answers stop being

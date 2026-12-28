@@ -34,6 +34,8 @@ type adminEnv struct {
 	pool *pgxpool.Pool
 	cfg  *config.Config
 	tag  string // unique e-mail domain of this test's users
+	// tryKey: HomeworkService.TryKey (class_assignment_tries is keyed by an HMAC, not the user).
+	tryKey func(userID, assignmentID uuid.UUID) []byte
 }
 
 const dbTestPassword = "Passw0rd!long"

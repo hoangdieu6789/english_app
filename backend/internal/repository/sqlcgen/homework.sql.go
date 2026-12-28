@@ -82,10 +82,29 @@ func (q *Queries) HwAutoClose(ctx context.Context, arg HwAutoCloseParams) (int64
 	return result.RowsAffected(), nil
 }
 
-const hwClaimTry = `-- name: HwClaimTry :one
-INSERT INTO class_assignment_tries AS t (assignment_id, position, user_id, tries)
+const hwBumpResultTries = `-- name: HwBumpResultTries :exec
+INSERT INTO class_assignment_results AS r (assignment_id, position, user_id, tries)
 VALUES ($1, $2, $3, 1)
-ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = t.tries + 1, updated_at = now()
+ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = r.tries + 1
+`
+
+type HwBumpResultTriesParams struct {
+	AssignmentID uuid.UUID `json:"assignment_id"`
+	Position     int32     `json:"position"`
+	UserID       uuid.UUID `json:"user_id"`
+}
+
+// The result row (what the teacher sees) counts the tries since the learner (re)joined: its
+// own counter, never a copy of class_assignment_tries (the row is deleted on leave).
+func (q *Queries) HwBumpResultTries(ctx context.Context, arg HwBumpResultTriesParams) error {
+	_, err := q.db.Exec(ctx, hwBumpResultTries, arg.AssignmentID, arg.Position, arg.UserID)
+	return err
+}
+
+const hwClaimTry = `-- name: HwClaimTry :one
+INSERT INTO class_assignment_tries AS t (assignment_id, position, user_key, tries)
+VALUES ($1, $2, $3, 1)
+ON CONFLICT (assignment_id, position, user_key) DO UPDATE SET tries = t.tries + 1
 WHERE t.tries < $4::int
 RETURNING tries
 `
@@ -93,18 +112,18 @@ RETURNING tries
 type HwClaimTryParams struct {
 	AssignmentID uuid.UUID `json:"assignment_id"`
 	Position     int32     `json:"position"`
-	UserID       uuid.UUID `json:"user_id"`
+	UserKey      []byte    `json:"user_key"`
 	MaxTries     int32     `json:"max_tries"`
 }
 
 // One graded try of a learner on an item, claimed atomically before any provider call: of N
-// parallel answers only max_tries get a row back. The count lives in class_assignment_tries
-// (kept when the learner leaves, so a re-join does not reset it).
+// parallel answers only max_tries get a row back. This count is ONLY the cap: it is kept when
+// the learner leaves (a re-join does not reset it), names nobody (user_key) and has no time.
 func (q *Queries) HwClaimTry(ctx context.Context, arg HwClaimTryParams) (int32, error) {
 	row := q.db.QueryRow(ctx, hwClaimTry,
 		arg.AssignmentID,
 		arg.Position,
-		arg.UserID,
+		arg.UserKey,
 		arg.MaxTries,
 	)
 	var tries int32
@@ -312,7 +331,7 @@ type HwDeleteMemberResultsParams struct {
 
 // A learner left or was removed (or joins again after an old pod's leave): their homework
 // results in that class go at once (with HwDeleteMemberLinks and HwUnlinkMemberUsage, in the
-// same transaction). The try counts (class_assignment_tries) stay.
+// same transaction). The try counts (class_assignment_tries: the cap, anonymous) stay.
 func (q *Queries) HwDeleteMemberResults(ctx context.Context, arg HwDeleteMemberResultsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, hwDeleteMemberResults, arg.ClassID, arg.UserID)
 	if err != nil {
@@ -405,6 +424,22 @@ type HwDropEmptyResultParams struct {
 
 func (q *Queries) HwDropEmptyResult(ctx context.Context, arg HwDropEmptyResultParams) error {
 	_, err := q.db.Exec(ctx, hwDropEmptyResult, arg.AssignmentID, arg.Position, arg.UserID)
+	return err
+}
+
+const hwDropEmptyTry = `-- name: HwDropEmptyTry :exec
+DELETE FROM class_assignment_tries WHERE assignment_id = $1 AND position = $2 AND user_key = $3 AND tries = 0
+`
+
+type HwDropEmptyTryParams struct {
+	AssignmentID uuid.UUID `json:"assignment_id"`
+	Position     int32     `json:"position"`
+	UserKey      []byte    `json:"user_key"`
+}
+
+// A count back at 0 (refused / refunded try) is deleted in the same transaction.
+func (q *Queries) HwDropEmptyTry(ctx context.Context, arg HwDropEmptyTryParams) error {
+	_, err := q.db.Exec(ctx, hwDropEmptyTry, arg.AssignmentID, arg.Position, arg.UserKey)
 	return err
 }
 
@@ -886,12 +921,12 @@ func (q *Queries) HwMyResults(ctx context.Context, arg HwMyResultsParams) ([]HwM
 }
 
 const hwMyTries = `-- name: HwMyTries :many
-SELECT position, tries FROM class_assignment_tries WHERE assignment_id = $1 AND user_id = $2
+SELECT position, tries FROM class_assignment_tries WHERE assignment_id = $1 AND user_key = $2
 `
 
 type HwMyTriesParams struct {
 	AssignmentID uuid.UUID `json:"assignment_id"`
-	UserID       uuid.UUID `json:"user_id"`
+	UserKey      []byte    `json:"user_key"`
 }
 
 type HwMyTriesRow struct {
@@ -899,9 +934,10 @@ type HwMyTriesRow struct {
 	Tries    int32 `json:"tries"`
 }
 
-// The learner's claimed tries per item (also after leaving and joining again).
+// The learner's claimed tries per item for the cap (also after leaving and joining again):
+// user_key = the HMAC of the learner and the assignment (HomeworkService.tryKey).
 func (q *Queries) HwMyTries(ctx context.Context, arg HwMyTriesParams) ([]HwMyTriesRow, error) {
-	rows, err := q.db.Query(ctx, hwMyTries, arg.AssignmentID, arg.UserID)
+	rows, err := q.db.Query(ctx, hwMyTries, arg.AssignmentID, arg.UserKey)
 	if err != nil {
 		return nil, err
 	}
@@ -1085,42 +1121,18 @@ func (q *Queries) HwReleaseResultTry(ctx context.Context, arg HwReleaseResultTry
 }
 
 const hwReleaseTry = `-- name: HwReleaseTry :exec
-UPDATE class_assignment_tries SET tries = tries - 1, updated_at = now()
-WHERE assignment_id = $1 AND position = $2 AND user_id = $3 AND tries > 0
+UPDATE class_assignment_tries SET tries = tries - 1
+WHERE assignment_id = $1 AND position = $2 AND user_key = $3 AND tries > 0
 `
 
 type HwReleaseTryParams struct {
 	AssignmentID uuid.UUID `json:"assignment_id"`
 	Position     int32     `json:"position"`
-	UserID       uuid.UUID `json:"user_id"`
+	UserKey      []byte    `json:"user_key"`
 }
 
 func (q *Queries) HwReleaseTry(ctx context.Context, arg HwReleaseTryParams) error {
-	_, err := q.db.Exec(ctx, hwReleaseTry, arg.AssignmentID, arg.Position, arg.UserID)
-	return err
-}
-
-const hwSyncResultTries = `-- name: HwSyncResultTries :exec
-INSERT INTO class_assignment_results AS r (assignment_id, position, user_id, tries)
-VALUES ($1, $2, $3, $4::int)
-ON CONFLICT (assignment_id, position, user_id) DO UPDATE SET tries = EXCLUDED.tries
-`
-
-type HwSyncResultTriesParams struct {
-	AssignmentID uuid.UUID `json:"assignment_id"`
-	Position     int32     `json:"position"`
-	UserID       uuid.UUID `json:"user_id"`
-	Tries        int32     `json:"tries"`
-}
-
-// The result row (what the teacher sees) copies the claimed try count.
-func (q *Queries) HwSyncResultTries(ctx context.Context, arg HwSyncResultTriesParams) error {
-	_, err := q.db.Exec(ctx, hwSyncResultTries,
-		arg.AssignmentID,
-		arg.Position,
-		arg.UserID,
-		arg.Tries,
-	)
+	_, err := q.db.Exec(ctx, hwReleaseTry, arg.AssignmentID, arg.Position, arg.UserKey)
 	return err
 }
 
@@ -1199,6 +1211,21 @@ WHERE assignment_id IN (SELECT id FROM class_assignments WHERE class_id = $1)
 // A class is deleted: usage events lose their assignments of it (no FK on usage_events).
 func (q *Queries) HwUnlinkClassUsage(ctx context.Context, classID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, hwUnlinkClassUsage, classID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const hwUnlinkGoneUsage = `-- name: HwUnlinkGoneUsage :execrows
+UPDATE usage_events e SET assignment_id = NULL
+WHERE e.assignment_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM class_assignments a WHERE a.id = e.assignment_id)
+`
+
+// Daily sweep: usage events whose assignment no longer exists (e.g. a class deleted by an old
+// pod that did not unlink them; there is no FK on usage_events).
+func (q *Queries) HwUnlinkGoneUsage(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, hwUnlinkGoneUsage)
 	if err != nil {
 		return 0, err
 	}

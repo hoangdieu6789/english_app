@@ -179,13 +179,16 @@ type assignmentDetailJSON struct {
 	Members    []memberHomeworkJSON `json:"members"`
 	Averages   []itemAverageJSON    `json:"averages"`
 	MaxTries   int                  `json:"maxTries"`
+	// HasAnswers: a learner stored a graded try (also one whose consent is not current), so
+	// DELETE answers 409 assignment_has_results. Yes/no only: no name, no count.
+	HasAnswers bool `json:"hasAnswers"`
 }
 
 func (h *HomeworkHandler) toDetailJSON(d *service.AssignmentDetail) assignmentDetailJSON {
 	out := assignmentDetailJSON{
 		Assignment: h.toAssignmentJSON(d.Assignment), Items: make([]assignmentItemJSON, 0, len(d.Items)),
 		Members: make([]memberHomeworkJSON, 0, len(d.Members)), Averages: make([]itemAverageJSON, 0, len(d.Averages)),
-		MaxTries: service.AssignmentMaxTries,
+		MaxTries: service.AssignmentMaxTries, HasAnswers: d.HasAnswers,
 	}
 	for _, it := range d.Items {
 		out.Items = append(out.Items, toItemJSON(it))

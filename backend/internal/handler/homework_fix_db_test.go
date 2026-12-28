@@ -70,11 +70,35 @@ func (env *adminEnv) ledger(classID string, userID uuid.UUID) hwLedger {
 		}
 	}
 	q(`SELECT count(*) FROM class_assignment_results WHERE user_id = $1`, &l.results)
-	q(`SELECT coalesce(sum(tries), 0) FROM class_assignment_tries WHERE user_id = $1`, &l.tries)
+	l.tries = env.triesOf(userID)
 	q(`SELECT count(*) FROM class_assignment_attempts WHERE user_id = $1`, &l.links)
 	q(`SELECT count(*) FROM usage_events WHERE user_id = $1 AND covered_by = 'class_pool'`, &l.poolEvents)
 	q(`SELECT count(*) FROM usage_events WHERE user_id = $1 AND covered_by = 'class_pool' AND metric = 'speech_scoring'`, &l.speechPoolEvent)
 	return l
+}
+
+// triesOf sums the cap counts (class_assignment_tries) of a learner over every assignment:
+// the rows carry an HMAC of user + assignment, never the user id.
+func (env *adminEnv) triesOf(userID uuid.UUID) int {
+	env.t.Helper()
+	rows, err := env.pool.Query(context.Background(), `SELECT assignment_id, user_key, tries FROM class_assignment_tries`)
+	if err != nil {
+		env.t.Fatal(err)
+	}
+	defer rows.Close()
+	sum := 0
+	for rows.Next() {
+		var aid uuid.UUID
+		var key []byte
+		var n int
+		if err := rows.Scan(&aid, &key, &n); err != nil {
+			env.t.Fatal(err)
+		}
+		if bytes.Equal(key, env.tryKey(userID, aid)) {
+			sum += n
+		}
+	}
+	return sum
 }
 
 // TestDBHomeworkRefusedRequestsCostNothing: the reviewer's pool drain (15 POSTs without audio
@@ -335,7 +359,7 @@ func TestDBHomeworkLeaveRetention(t *testing.T) {
 	tables := func(uid uuid.UUID) (results, links, tries, linkedUsage int) {
 		_ = env.pool.QueryRow(ctx, `SELECT count(*) FROM class_assignment_results WHERE user_id = $1`, uid).Scan(&results)
 		_ = env.pool.QueryRow(ctx, `SELECT count(*) FROM class_assignment_attempts WHERE user_id = $1`, uid).Scan(&links)
-		_ = env.pool.QueryRow(ctx, `SELECT coalesce(sum(tries), 0) FROM class_assignment_tries WHERE user_id = $1`, uid).Scan(&tries)
+		tries = env.triesOf(uid)
 		_ = env.pool.QueryRow(ctx, `SELECT count(*) FROM usage_events WHERE user_id = $1 AND assignment_id IS NOT NULL`, uid).Scan(&linkedUsage)
 		return
 	}

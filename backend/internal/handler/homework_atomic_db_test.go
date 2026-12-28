@@ -66,10 +66,11 @@ func TestDBHomeworkPoolAtomic(t *testing.T) {
 	if rows != 0 {
 		t.Fatalf("released tries left %d rows", rows)
 	}
+	// The cap row went back to 0 and was deleted in the same transaction.
 	var counted int
-	_ = env.pool.QueryRow(ctx, `SELECT tries FROM class_assignment_tries WHERE assignment_id = $1 AND user_id = $2`, aid, learnerID).Scan(&counted)
+	_ = env.pool.QueryRow(ctx, `SELECT count(*) FROM class_assignment_tries WHERE assignment_id = $1`, aid).Scan(&counted)
 	if counted != 0 {
-		t.Fatalf("released tries: the try count is %d", counted)
+		t.Fatalf("released tries: %d cap rows left", counted)
 	}
 
 	// Pool: 10 seats x 40 = 400 grading units; 390 used → 50 parallel → exactly 10. The

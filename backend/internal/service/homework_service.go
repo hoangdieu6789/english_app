@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"log"
@@ -139,10 +142,11 @@ func DefaultDueAt(now time.Time) time.Time {
 
 // HomeworkService is the class assignments and class seats API (CLS-002 A1 + A2).
 type HomeworkService struct {
-	db  *repository.Billing
-	ent *EntitlementService // kill switch and clock (nil in tests without metering)
-	cfg *config.Config
-	now func() time.Time
+	db      *repository.Billing
+	ent     *EntitlementService // kill switch and clock (nil in tests without metering)
+	cfg     *config.Config
+	now     func() time.Time
+	triesMK []byte // HMAC key of class_assignment_tries.user_key
 }
 
 // NewHomeworkService returns the service on db. ent may be nil (no kill switch).
@@ -151,7 +155,31 @@ func NewHomeworkService(db *repository.Billing, ent *EntitlementService, cfg *co
 	if ent != nil {
 		s.now = ent.Now
 	}
+	// The try-cap rows are keyed by an HMAC of the learner (no user id, no time in the table):
+	// the key is derived from the API secret like the unsubscribe key. Without a secret (some
+	// tests) a random per-process key is used.
+	secret := []byte(nil)
+	if cfg != nil {
+		secret = []byte(cfg.JWTAccessSecret)
+	}
+	if len(secret) == 0 {
+		secret = make([]byte, 32)
+		_, _ = rand.Read(secret)
+	}
+	m := hmac.New(sha256.New, secret)
+	m.Write([]byte("speakup/homework-tries/v1"))
+	s.triesMK = m.Sum(nil)
 	return s
+}
+
+// TryKey is the class_assignment_tries.user_key of a learner on an assignment:
+// HMAC-SHA256(server key, user id + assignment id). Kept try counts of a learner who left
+// cannot be tied to them (or to each other across assignments) without the server key.
+func (s *HomeworkService) TryKey(userID, assignmentID uuid.UUID) []byte {
+	m := hmac.New(sha256.New, s.triesMK)
+	m.Write(userID[:])
+	m.Write(assignmentID[:])
+	return m.Sum(nil)
 }
 
 // SetClock replaces the clock (tests).
@@ -241,6 +269,9 @@ type AssignmentDetail struct {
 	Items    []AssignmentItem
 	Members  []MemberHomework
 	Averages []ItemAverage
+	// HasAnswers: some learner (any current member, consented or not) stored a graded try,
+	// so Delete is refused (ErrAssignmentHasResults). A yes/no only: no name, no count.
+	HasAnswers bool
 }
 
 // --- helpers ---
@@ -780,9 +811,14 @@ func (s *HomeworkService) Get(ctx context.Context, actor Actor, classID, id uuid
 	if err != nil {
 		return nil, err
 	}
+	answered, err := s.db.HwCountResults(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	d := &AssignmentDetail{
 		Assignment: assignmentFromRow(a.ID, a.ClassID, a.Kind, a.Title, a.Note, a.QuestionSetID, a.DueAt, a.ClosedAt, a.CreatedAt, int32(len(itemRows))),
 		Items:      itemsFromRows(itemRows),
+		HasAnswers: answered > 0,
 	}
 	byUser := map[uuid.UUID][]HomeworkResult{}
 	for _, r := range results {
@@ -871,6 +907,14 @@ func (s *HomeworkService) Update(ctx context.Context, actor Actor, classID, id u
 			return err
 		}
 		title, note, due, closed := cur.Title, cur.Note, cur.DueAt.Time, repository.TimePtr(cur.ClosedAt)
+		// An assignment past AssignmentAutoClose that the daily clean-up has not closed yet is
+		// closed already (the teacher and the learners see it closed): store closed_at now, so
+		// a due-date change alone never reopens it and any reopen takes the reopen branch.
+		sweepClose := false
+		if closed == nil && autoClosed(due, s.now()) {
+			now := s.now()
+			closed, sweepClose = &now, true
+		}
 		changed := map[string]any{}
 		if in.Title != nil {
 			t, err := cleanAssignmentTitle(*in.Title)
@@ -922,13 +966,16 @@ func (s *HomeworkService) Update(ctx context.Context, actor Actor, classID, id u
 				if err != nil {
 					return err
 				}
+				if sweepClose {
+					open-- // this one still has closed_at NULL in the table
+				}
 				if open >= AssignmentMaxOpen {
 					return ErrAssignmentTooMany
 				}
 				closed, action = nil, AuditAssignmentReopen
 			}
 		}
-		if len(changed) == 0 && action == "" {
+		if len(changed) == 0 && action == "" && !sweepClose {
 			return nil
 		}
 		var cl pgtype.Timestamptz
@@ -1031,7 +1078,7 @@ func (s *HomeworkService) MyAssignments(ctx context.Context, userID uuid.UUID) (
 type LearnerItem struct {
 	AssignmentItem
 	Result *HomeworkResult // nil: no try yet
-	Tries  int             // graded tries claimed (class_assignment_tries; survives a re-join)
+	Tries  int             // graded tries claimed for the cap (class_assignment_tries; survives a re-join)
 }
 
 // LearnerAssignmentDetail is the learner view of one assignment.
@@ -1066,7 +1113,7 @@ func (s *HomeworkService) MyAssignment(ctx context.Context, userID, id uuid.UUID
 	for _, r := range res {
 		mine[int(r.Position)] = resultFrom(r.Position, r.Tries, r.Band, r.Criteria, r.Score, r.GradedBy, r.LastAt)
 	}
-	tryRows, err := s.db.HwMyTries(ctx, sqlcgen.HwMyTriesParams{AssignmentID: id, UserID: userID})
+	tryRows, err := s.db.HwMyTries(ctx, sqlcgen.HwMyTriesParams{AssignmentID: id, UserKey: s.TryKey(userID, id)})
 	if err != nil {
 		return nil, err
 	}
@@ -1174,7 +1221,9 @@ func (s *HomeworkService) Claim(ctx context.Context, userID, assignmentID uuid.U
 	}
 	var tries int32
 	err = s.db.InTx(ctx, func(tx *repository.Billing) error {
-		n, err := tx.HwClaimTry(ctx, sqlcgen.HwClaimTryParams{AssignmentID: assignmentID, Position: int32(position), UserID: userID, MaxTries: AssignmentMaxTries})
+		// The cap counts every try on the item (also before a leave); the result row (the
+		// teacher's view) counts only the tries since the learner (re)joined.
+		n, err := tx.HwClaimTry(ctx, sqlcgen.HwClaimTryParams{AssignmentID: assignmentID, Position: int32(position), UserKey: s.TryKey(userID, assignmentID), MaxTries: AssignmentMaxTries})
 		if repository.IsNoRows(err) {
 			return ErrAssignmentNoTries
 		}
@@ -1182,7 +1231,7 @@ func (s *HomeworkService) Claim(ctx context.Context, userID, assignmentID uuid.U
 			return err
 		}
 		tries = n
-		return tx.HwSyncResultTries(ctx, sqlcgen.HwSyncResultTriesParams{AssignmentID: assignmentID, Position: int32(position), UserID: userID, Tries: n})
+		return tx.HwBumpResultTries(ctx, sqlcgen.HwBumpResultTriesParams{AssignmentID: assignmentID, Position: int32(position), UserID: userID})
 	})
 	if err != nil {
 		return nil, err
@@ -1199,18 +1248,23 @@ func (s *HomeworkService) Claim(ctx context.Context, userID, assignmentID uuid.U
 }
 
 // ReleaseTry gives back the try of an answer that was refused before any provider call or
-// refunded (nothing was billed).
+// refunded (nothing was billed): both counters go down; a cap row back at 0 and an empty
+// result row are deleted (one transaction).
 func (s *HomeworkService) ReleaseTry(ctx context.Context, t *HomeworkTicket) {
 	if t == nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
-	p := sqlcgen.HwReleaseTryParams{AssignmentID: t.AssignmentID, Position: int32(t.Position), UserID: t.UserID}
+	k := sqlcgen.HwReleaseTryParams{AssignmentID: t.AssignmentID, Position: int32(t.Position), UserKey: s.TryKey(t.UserID, t.AssignmentID)}
+	p := sqlcgen.HwReleaseResultTryParams{AssignmentID: t.AssignmentID, Position: int32(t.Position), UserID: t.UserID}
 	err := s.db.InTx(ctx, func(tx *repository.Billing) error {
-		if err := tx.HwReleaseTry(ctx, p); err != nil {
+		if err := tx.HwReleaseTry(ctx, k); err != nil {
 			return err
 		}
-		if err := tx.HwReleaseResultTry(ctx, sqlcgen.HwReleaseResultTryParams(p)); err != nil {
+		if err := tx.HwDropEmptyTry(ctx, sqlcgen.HwDropEmptyTryParams(k)); err != nil {
+			return err
+		}
+		if err := tx.HwReleaseResultTry(ctx, p); err != nil {
 			return err
 		}
 		return tx.HwDropEmptyResult(ctx, sqlcgen.HwDropEmptyResultParams(p))
@@ -1291,7 +1345,8 @@ func (s *HomeworkService) AttemptGraded(ctx context.Context, attemptID uuid.UUID
 // Cleanup (daily): closes assignments AssignmentAutoClose past their due date; deletes the
 // results, attempt links, try counts and usage linkage of closed assignments past the
 // retention (one transaction); sweeps results and links of users who are no longer current
-// members (a leave served by an old pod during a rolling deploy); drops old pool counters.
+// members (a leave served by an old pod during a rolling deploy) and usage events naming an
+// assignment that no longer exists; drops old pool counters.
 func (s *HomeworkService) Cleanup(ctx context.Context) {
 	now := s.now()
 	if n, err := s.db.HwAutoClose(ctx, sqlcgen.HwAutoCloseParams{Now: repository.TS(now), Before: repository.TS(now.Add(-AssignmentAutoClose))}); err != nil {
@@ -1331,7 +1386,10 @@ func (s *HomeworkService) Cleanup(ctx context.Context) {
 		if _, err := tx.HwDeleteOrphanLinks(ctx); err != nil {
 			return err
 		}
-		_, err = tx.HwUnlinkOrphanUsage(ctx)
+		if _, err := tx.HwUnlinkOrphanUsage(ctx); err != nil {
+			return err
+		}
+		_, err = tx.HwUnlinkGoneUsage(ctx)
 		return err
 	})
 	if err != nil {

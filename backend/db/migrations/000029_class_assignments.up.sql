@@ -43,9 +43,10 @@ CREATE TABLE class_assignment_items (
 );
 CREATE INDEX idx_class_assignment_items_vocab ON class_assignment_items(vocab_word_id) WHERE vocab_word_id IS NOT NULL;
 
--- One row per learner and item. tries = graded tries claimed (at most 2; a call refused
--- before any provider call or refunded gives its try back; a copy of
--- class_assignment_tries.tries). The row is "done" once last_at is set (a graded try was
+-- One row per learner and item. tries = graded tries claimed since the learner (re)joined
+-- (a call refused before any provider call or refunded gives its try back; its own counter,
+-- deleted with the row on leave, so a re-join starts at 0; the cap of 2 per item is enforced
+-- by class_assignment_tries, which outlives a leave). The row is "done" once last_at is set (a graded try was
 -- stored). graded_by: who paid the AI grading of the latest try (class_pool, own_plan),
 -- locked (over the learner's plan), locked_pool / locked_daily (the learner holds a seat but
 -- the class pool is empty / the learner reached the pool's daily cap, and the own plan is
@@ -68,20 +69,22 @@ CREATE TABLE class_assignment_results (
 CREATE INDEX idx_class_assignment_results_user ON class_assignment_results(user_id);
 CREATE INDEX idx_class_assignment_results_attempt ON class_assignment_results(attempt_id) WHERE attempt_id IS NOT NULL;
 
--- Graded tries a learner claimed per item: the cap of 2 tries per item. Kept when the learner
--- leaves or is removed (leaving deletes the results, not this count, so leaving and joining
--- again does not reset the tries; counts only, never shown to the teacher on their own);
--- deleted with the assignment, the account or by the retention clean-up.
+-- Graded tries claimed per item: ONLY the cap of 2 tries per item (never copied into the
+-- results, never shown to the teacher). Kept when the learner leaves or is removed, so leaving
+-- and joining again does not reset the cap. A row names nobody and has no time: user_key is
+-- HMAC-SHA256(server key derived from JWT_ACCESS_SECRET, user id + assignment id), so a kept
+-- row cannot be tied to a learner (or to their rows of other assignments) without the server
+-- key. A row whose count goes back to 0 (refused / refunded try) is deleted. Deleted with the
+-- assignment (items) or by the retention clean-up; no FK to users (a deleted account's rows are
+-- anonymous counts and go with the assignment).
 CREATE TABLE class_assignment_tries (
-  assignment_id UUID NOT NULL,
-  position      INT  NOT NULL,
-  user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  tries         INT  NOT NULL DEFAULT 0 CONSTRAINT class_assignment_tries_tries_check CHECK (tries BETWEEN 0 AND 2),
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (assignment_id, position, user_id),
+  assignment_id UUID  NOT NULL,
+  position      INT   NOT NULL,
+  user_key      BYTEA NOT NULL CONSTRAINT class_assignment_tries_key_check CHECK (octet_length(user_key) = 32),
+  tries         INT   NOT NULL DEFAULT 0 CONSTRAINT class_assignment_tries_tries_check CHECK (tries BETWEEN 0 AND 2),
+  PRIMARY KEY (assignment_id, position, user_key),
   FOREIGN KEY (assignment_id, position) REFERENCES class_assignment_items(assignment_id, position) ON DELETE CASCADE
 );
-CREATE INDEX idx_class_assignment_tries_user ON class_assignment_tries(user_id);
 
 -- Every homework attempt and the item it answered (the learner's own history keeps the attempt
 -- when the assignment is deleted: only this link goes).

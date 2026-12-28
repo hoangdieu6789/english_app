@@ -111,11 +111,10 @@ type ClassAssignmentResult struct {
 }
 
 type ClassAssignmentTry struct {
-	AssignmentID uuid.UUID          `json:"assignment_id"`
-	Position     int32              `json:"position"`
-	UserID       uuid.UUID          `json:"user_id"`
-	Tries        int32              `json:"tries"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	AssignmentID uuid.UUID `json:"assignment_id"`
+	Position     int32     `json:"position"`
+	UserKey      []byte    `json:"user_key"`
+	Tries        int32     `json:"tries"`
 }
 
 type ClassJoinAttempt struct {

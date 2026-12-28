@@ -123,6 +123,7 @@ func newHomeworkEnv(t *testing.T, dayCap int) *homeworkEnv {
 	db := repository.NewBilling(pool)
 	he.ent = service.NewEntitlementService(db, dayCap, 0)
 	he.hw = service.NewHomeworkService(db, he.ent, env.cfg)
+	env.tryKey = he.hw.TryKey
 	grader := service.NewSpeakingGrader(cfgR, hwLLM{reply: string(eval), fail: he.llmFail, calls: he.llmCalls}, nil)
 	he.pron = service.NewPronunciationService(hwScorer{raw: arr[0], fail: he.scoreFail, noSpeech: he.noSpeech, calls: he.scoreCalls}, grader, hwStorage{}, repository.NewPronunciationRepository(pool))
 	he.pron.SetGradedHook(he.hw.AttemptGraded)
@@ -195,7 +196,8 @@ type assignmentResp struct {
 		Link      string    `json:"link"`
 		Kind      string    `json:"kind"`
 	} `json:"assignment"`
-	Items []struct {
+	HasAnswers bool `json:"hasAnswers"`
+	Items      []struct {
 		Position int      `json:"position"`
 		TaskType string   `json:"taskType"`
 		Prompt   string   `json:"prompt"`

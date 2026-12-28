@@ -163,7 +163,10 @@ func (q *Queries) AdminPools(ctx context.Context, arg AdminPoolsParams) ([]Admin
 
 const insertHomeworkUsageEvent = `-- name: InsertHomeworkUsageEvent :exec
 INSERT INTO usage_events (user_id, metric, provider, unit, units, covered_by, assignment_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+VALUES ($1, $2, $3, $4, $5, $6, (
+  SELECT a.id FROM class_assignments a
+  JOIN class_members m ON m.class_id = a.class_id AND m.user_id = $1 AND m.left_at IS NULL
+  WHERE a.id = $7::uuid))
 `
 
 type InsertHomeworkUsageEventParams struct {
@@ -176,6 +179,8 @@ type InsertHomeworkUsageEventParams struct {
 	AssignmentID pgtype.UUID    `json:"assignment_id"`
 }
 
+// The event names the assignment only while it exists and the learner is still a current
+// member of its class (a learner who left mid-answer, or a deleted assignment: NULL).
 func (q *Queries) InsertHomeworkUsageEvent(ctx context.Context, arg InsertHomeworkUsageEventParams) error {
 	_, err := q.db.Exec(ctx, insertHomeworkUsageEvent,
 		arg.UserID,
