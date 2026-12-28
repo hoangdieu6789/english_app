@@ -263,6 +263,7 @@ export const billing: Record<keyof typeof source, string> = {
   "admin.alerts.more": "Showing {shown} of {n}. Handle these first to see the rest.",
   "admin.alerts.kind.provider_unavailable": "payOS does not answer (check the API keys)",
   "admin.alerts.kind.expired_unknown": "Expired: payOS does not know the link",
+  "admin.alerts.kind.answer_refused": "payOS answer refused: check this order in payOS",
   "admin.alerts.resolve": "Mark handled",
   "admin.alerts.resolveErr": "Couldn't mark it handled. Only the owner can do this.",
   "admin.alerts.err": "Couldn't load the payment alerts.",

@@ -49,6 +49,11 @@ var (
 	// expired). Every other error code, HTTP 401/403 (wrong keys), 5xx … is
 	// ErrProviderUnavailable: the order stays pending and is asked again.
 	ErrProviderNotFound = fmt.Errorf("%w: payment link not found", ErrProviderRejected)
+	// ErrProviderDataRefused: payOS answered, but the answer data failed the SDK's checks
+	// before the signature (e.g. a payer memo holding "&key=", which could re-split the signed
+	// string). It is about ONE order, not an outage: the order stays pending and the owner is
+	// told to check it by hand (alert answer_refused).
+	ErrProviderDataRefused = fmt.Errorf("%w: answer data refused", ErrProviderUnavailable)
 	// ErrWebhookInvalid: the body is not a webhook of this provider.
 	ErrWebhookInvalid = errors.New("invalid webhook body")
 )
@@ -571,7 +576,7 @@ func (p *PayOS) call(ctx context.Context, method, path string, body any) (json.R
 		return nil, fmt.Errorf("%w: %s %s: answer is not signed", ErrProviderUnavailable, method, path)
 	}
 	if err := ValidatePayOSResponseData(env.Data); err != nil {
-		return nil, fmt.Errorf("%w: %s %s: answer data refused: %v", ErrProviderUnavailable, method, path, err)
+		return nil, fmt.Errorf("%w: %s %s: %v", ErrProviderDataRefused, method, path, err)
 	}
 	if !PayOSVerify(p.cfg.ChecksumKey, env.Data, env.Signature) {
 		return nil, fmt.Errorf("%w: %s %s: answer signature does not match", ErrProviderUnavailable, method, path)

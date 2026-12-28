@@ -219,3 +219,37 @@ func TestDBPayOSDuplicateRefNamesBothOrders(t *testing.T) {
 		t.Fatalf("detail = %s (A is %s)", raw, codeOfA)
 	}
 }
+
+// A payer memo with "&key=" makes every payOS answer for THAT order fail the data checks: the
+// order stays pending (never paid or expired on a refused answer) and gets its own owner alert
+// (answer_refused, once); it is not counted as a payOS outage.
+func TestDBPayOSRefusedAnswerIsAnOrderAlert(t *testing.T) {
+	env := newPayEnv(t, 5*time.Second)
+	ctx := context.Background()
+	si := newPayOSStandIn(t, testHookKey)
+	env.bill.UsePayments(NewPayOS(PayOSConfig{ClientID: "cid", APIKey: "akey", ChecksumKey: testHookKey, BaseURL: si.srv.URL}),
+		PaymentOptions{FrontendOrigin: "https://app.example", PollEvery: 5 * time.Second, CallTimeout: 5 * time.Second})
+	uid := env.user("ampmemo", "learner")
+	oid, code := env.order(uid, "premium_1m")
+	si.pay(code, 149000, "FT-R3-AMP")
+	si.mu.Lock()
+	si.links[code].txns[0]["description"] = "SPK chuyen tien&orderCode=1"
+	si.mu.Unlock()
+	for i := 0; i < 2; i++ {
+		env.set(env.now.Add(env.bill.pay.LinkTTL + 2*time.Hour))
+		if _, err := env.bill.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var status string
+	_ = env.pool.QueryRow(ctx, `SELECT status FROM payment_orders WHERE id = $1`, oid).Scan(&status)
+	if status != "pending" || env.blocks(uid) != 0 {
+		t.Fatalf("order after refused answers: %s blocks %d", status, env.blocks(uid))
+	}
+	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'answer_refused' AND order_id = $1 AND detail->>'error' LIKE '%refused%'`, oid); n != 1 {
+		t.Fatalf("answer_refused alerts = %d", n)
+	}
+	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'provider_unavailable'`); n != 0 {
+		t.Fatalf("outage alerts = %d (a refused answer is not an outage)", n)
+	}
+}

@@ -130,7 +130,7 @@ export type AdminOrderDetail = { order: AdminOrder; transactions: PaymentTxn[]; 
  * detail.lastError; it closes by itself when payOS answers again. */
 export type AdminAlert = {
   id: number;
-  kind: "mismatch" | "late_payment" | "unknown_order" | "duplicate_reference" | "provider_unavailable" | "expired_unknown";
+  kind: "mismatch" | "late_payment" | "unknown_order" | "duplicate_reference" | "provider_unavailable" | "expired_unknown" | "answer_refused";
   orderId: string | null;
   orderCode: string | null;
   email: string | null;

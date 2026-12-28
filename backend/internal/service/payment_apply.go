@@ -40,7 +40,11 @@ const (
 	// AlertExpiredUnknown: an order was expired because payOS does not know its code
 	// ("payment link not found").
 	AlertExpiredUnknown = "expired_unknown"
-	AuditAlertResolve   = "alert.resolve"
+	// AlertAnswerRefused: payOS answers for ONE order fail the data checks (a payer memo with
+	// "&key=" in it): the order stays pending, the owner checks it in payOS and marks it paid
+	// by hand. One alert per order.
+	AlertAnswerRefused = "answer_refused"
+	AuditAlertResolve  = "alert.resolve"
 )
 
 // StatusOverpaid labels an order paid with MORE than its amount (payOS reports PAID; our label
@@ -112,9 +116,11 @@ type CheckResult struct {
 	Checked  bool   // the provider was asked
 	Error    string // provider error (order unchanged)
 	Rejected bool   // the provider refused the call (e.g. unknown orderCode), not an outage
-	Status   string // provider status
-	Outcome  string // paid, mismatch, closed, pending, late_payment, already_paid, duplicate_reference
-	Throttle bool   // another check ran within PollEvery: the stored state was returned
+	// DataRefused: payOS answered, but the data failed the checks (one order, not an outage).
+	DataRefused bool
+	Status      string // provider status
+	Outcome     string // paid, mismatch, closed, pending, late_payment, already_paid, duplicate_reference
+	Throttle    bool   // another check ran within PollEvery: the stored state was returned
 	// AmountPaid: what payOS reports as paid (read-only check of a mismatch order).
 	AmountPaid int64
 }
@@ -164,6 +170,7 @@ func (s *BillingService) check(ctx context.Context, o sqlcgen.PaymentOrder, opt 
 		// Only "payment link not found" means payOS does not know the code; anything else
 		// (401/403 wrong keys, 5xx, timeouts, unknown codes) leaves the order pending.
 		res.Rejected = errors.Is(err, ErrProviderNotFound)
+		res.DataRefused = errors.Is(err, ErrProviderDataRefused)
 		if res.Rejected {
 			log.Printf("payos: status of order %s (%d): %v", o.ID, code, err)
 		} else {
@@ -571,6 +578,26 @@ func (s *BillingService) alertProviderDown(ctx context.Context, o sqlcgen.Paymen
 	}
 }
 
+// alertCheckFailed tells the owner about a status check that keeps failing for an order past
+// its link expiry: a refused answer (one order) gets its own alert for that order; anything
+// else counts on the outage alert.
+func (s *BillingService) alertCheckFailed(ctx context.Context, r *CheckResult) {
+	if !r.DataRefused {
+		s.alertProviderDown(ctx, r.Order, r.Error)
+		return
+	}
+	o := r.Order
+	err := s.db.InTx(context.WithoutCancel(ctx), func(tx *repository.Billing) error {
+		_, err := s.raiseAlert(ctx, tx, AlertAnswerRefused, &o, o.ProviderOrderCode.Int64, 0, "refused:"+o.Code,
+			map[string]any{"code": o.Code, "user": o.UserID.String(), "providerOrderCode": o.ProviderOrderCode.Int64,
+				"error": r.Error, "via": "reconcile"})
+		return err
+	})
+	if err != nil {
+		log.Printf("payos: answer-refused alert for order %s: %v", o.ID, err)
+	}
+}
+
 // providerAnswered: payOS answered a status call with a verified answer (or its "payment link
 // not found", which also needs working keys). An open outage alert is resolved by itself,
 // with an alert.resolve audit row by the system.
@@ -616,7 +643,7 @@ func (s *BillingService) Reconcile(ctx context.Context) (ReconcileStats, error) 
 		r, err := s.check(ctx, o, checkOpts{via: "reconcile"})
 		st.count(r, err)
 		if err == nil && r.Checked && r.Error != "" && !r.Rejected && now.Sub(o.ExpiresAt.Time) > ProviderAlertAfter {
-			s.alertProviderDown(ctx, r.Order, r.Error)
+			s.alertCheckFailed(ctx, r)
 		}
 	}
 	codes, err := s.db.ListReplacedCodesToCheck(ctx, sqlcgen.ListReplacedCodesToCheckParams{Since: repository.TS(since), Before: repository.TS(now.Add(-time.Minute))})
@@ -656,9 +683,10 @@ func (s *BillingService) Reconcile(ctx context.Context) (ReconcileStats, error) 
 			continue
 		}
 		if r.Error != "" && !r.Rejected {
-			// payOS did not answer (wrong keys, outage, an unknown error code): the order may
-			// be paid, so it is never expired on a guess. It stays pending, the owner is told.
-			s.alertProviderDown(ctx, r.Order, r.Error)
+			// payOS did not answer (wrong keys, outage, an unknown error code) or its answer
+			// was refused: the order may be paid, so it is never expired on a guess. It stays
+			// pending, the owner is told.
+			s.alertCheckFailed(ctx, r)
 			continue
 		}
 		// Still pending a day later (or payOS does not know the code: the link was never

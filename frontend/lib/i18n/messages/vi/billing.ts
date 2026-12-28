@@ -264,6 +264,7 @@ export const billing = {
   "admin.alerts.more": "Đang hiện {shown} trên {n}. Xử lý các mục này trước để xem phần còn lại.",
   "admin.alerts.kind.provider_unavailable": "payOS không trả lời (kiểm tra khóa API)",
   "admin.alerts.kind.expired_unknown": "Đã hết hạn: payOS không biết liên kết này",
+  "admin.alerts.kind.answer_refused": "Không nhận câu trả lời của payOS: kiểm tra đơn này trên payOS",
   "admin.alerts.resolve": "Đã xử lý",
   "admin.alerts.resolveErr": "Không đánh dấu được. Chỉ chủ sở hữu làm được việc này.",
   "admin.alerts.err": "Không tải được cảnh báo thanh toán.",

@@ -50,7 +50,7 @@ CREATE INDEX idx_order_provider_codes_replaced ON order_provider_codes(created_a
 CREATE TABLE admin_alerts (
   id                  BIGSERIAL PRIMARY KEY,
   kind                TEXT NOT NULL CHECK (kind IN ('mismatch', 'late_payment', 'unknown_order',
-                        'duplicate_reference', 'provider_unavailable', 'expired_unknown')),
+                        'duplicate_reference', 'provider_unavailable', 'expired_unknown', 'answer_refused')),
   order_id            UUID NULL REFERENCES payment_orders(id) ON DELETE SET NULL,
   provider_order_code BIGINT NULL,
   amount_vnd          BIGINT NULL,
