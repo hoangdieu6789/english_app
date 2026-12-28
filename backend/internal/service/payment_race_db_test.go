@@ -197,10 +197,14 @@ func TestDBPayOSPaidOnReplacedLink(t *testing.T) {
 	t.Run("webhook", func(t *testing.T) {
 		env := newPayEnv(t, 5*time.Second)
 		uid := env.user("oldhook", "learner")
-		oid, codeA, _ := env.staleTakeover(uid)
+		oid, codeA, codeB := env.staleTakeover(uid)
 		res, err := env.bill.HandleWebhook(ctx, WebhookBody(testHookKey, codeA, 149000, "FT-OLD-HOOK", true), "")
 		if err != nil || res.Outcome != "paid" || env.blocks(uid) != 1 || env.paidAudits(oid) != 1 {
 			t.Fatalf("webhook on code A: %+v %v", res, err)
+		}
+		// Granted on the replaced code: the current link B is closed at payOS.
+		if st, err := env.fake.GetStatus(ctx, codeB); err != nil || st.Status != PayOSCancelled {
+			t.Fatalf("current link B after a grant on code A: %+v %v", st, err)
 		}
 	})
 }
@@ -232,11 +236,19 @@ func TestDBPayOSReplacedLinkAfterPaid(t *testing.T) {
 	if n := env.count(`SELECT count(*) FROM audit_log WHERE action = 'order.late_payment' AND target_id = $1`, oid.String()); n != 1 {
 		t.Fatalf("late payment audit rows = %d", n)
 	}
-	// The replaced code is final now: the next run does not ask payOS about it again.
+	// The order is paid, so its codes are watched (a further transfer would be seen) until the
+	// link expiry + grace, with one last check after that; then nothing is asked any more.
+	env.set(env.now.Add(env.bill.pay.LinkTTL + env.bill.pay.PaidWatchGrace))
+	if _, err := env.bill.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
 	gets := env.fake.Gets.Load()
 	env.set(env.now.Add(2 * time.Minute))
 	if _, err := env.bill.Reconcile(ctx); err != nil || env.fake.Gets.Load() != gets {
-		t.Fatalf("final code asked again: %d → %d %v", gets, env.fake.Gets.Load(), err)
+		t.Fatalf("codes asked after the watch ended: %d → %d %v", gets, env.fake.Gets.Load(), err)
+	}
+	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE order_id = $1`, oid); n != 1 {
+		t.Fatalf("alerts after the watch = %d, want the one late payment", n)
 	}
 	alerts, err := env.bill.OpenAlerts(ctx)
 	if err != nil {
@@ -307,6 +319,10 @@ func TestDBPayOSStaleOrderRejectedExpires(t *testing.T) {
 	}
 	if n := env.count(`SELECT count(*) FROM audit_log WHERE action = 'order.expire' AND target_id = $1 AND detail->>'providerRejected' = 'true'`, oid.String()); n != 1 {
 		t.Fatalf("expire audit = %d", n)
+	}
+	// Expired as "unknown to payOS": the owner is told.
+	if n := env.count(`SELECT count(*) FROM admin_alerts WHERE kind = 'expired_unknown' AND order_id = $1 AND resolved_at IS NULL`, oid); n != 1 {
+		t.Fatalf("expired_unknown alerts = %d", n)
 	}
 }
 

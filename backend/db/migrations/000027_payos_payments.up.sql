@@ -43,10 +43,14 @@ CREATE INDEX idx_order_provider_codes_order ON order_provider_codes(order_id);
 CREATE INDEX idx_order_provider_codes_replaced ON order_provider_codes(created_at) WHERE replaced_at IS NOT NULL;
 
 -- Money the owner must look at (amount mismatch, money on a closed / already paid order,
--- verified money for an unknown orderCode). Shown at the top of Admin → Overview until resolved.
+-- verified money for an unknown orderCode, one bank reference reported for two orders), and
+-- payOS trouble a person must see (status calls failing for an order past the reconcile
+-- window, an order expired because payOS does not know its code). Shown at the top of
+-- Admin → Overview until resolved.
 CREATE TABLE admin_alerts (
   id                  BIGSERIAL PRIMARY KEY,
-  kind                TEXT NOT NULL CHECK (kind IN ('mismatch', 'late_payment', 'unknown_order')),
+  kind                TEXT NOT NULL CHECK (kind IN ('mismatch', 'late_payment', 'unknown_order',
+                        'duplicate_reference', 'provider_unavailable', 'expired_unknown')),
   order_id            UUID NULL REFERENCES payment_orders(id) ON DELETE SET NULL,
   provider_order_code BIGINT NULL,
   amount_vnd          BIGINT NULL,
@@ -87,7 +91,8 @@ CREATE TABLE payment_transactions (
 );
 CREATE INDEX idx_payment_transactions_order ON payment_transactions(order_id);
 
--- Webhook calls as received: verified calls with the body (payer account number masked); calls
+-- Webhook calls as received: verified calls with the body (payer account number masked, the
+-- signature dropped); calls
 -- with a bad signature keep only a short trace (first 512 bytes + SHA-256 + size), are capped
 -- per minute, and are deleted after 30 days (daily clean-up while payOS is on). Verified rows
 -- are accounting records.
@@ -100,7 +105,8 @@ CREATE TABLE payment_webhook_events (
   payload             JSONB NOT NULL,
   signature_ok        BOOLEAN NOT NULL,
   outcome             TEXT NULL CHECK (outcome IN ('paid', 'duplicate', 'already_paid', 'mismatch',
-                        'late_payment', 'unknown_order', 'not_success', 'bad_signature', 'invalid', 'error')),
+                        'late_payment', 'unknown_order', 'duplicate_reference', 'not_success', 'bad_signature',
+                        'invalid', 'error')),
   error               TEXT NULL CHECK (char_length(error) <= 300),
   remote_ip           INET NULL,
   received_at         TIMESTAMPTZ NOT NULL DEFAULT now(),

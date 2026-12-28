@@ -188,8 +188,9 @@ func TestPayOSClient(t *testing.T) {
 	if _, err := p.GetStatus(ctx, 123456789012); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("502: %v", err)
 	}
+	// Any payOS error code other than 101 ("payment link not found") is an outage for us.
 	answer500, answerReject = false, true
-	if _, err := p.CreateLink(ctx, req); !errors.Is(err, ErrProviderRejected) {
+	if _, err := p.CreateLink(ctx, req); !errors.Is(err, ErrProviderUnavailable) || errors.Is(err, ErrProviderRejected) {
 		t.Fatalf("code 231: %v", err)
 	}
 	// An unsigned answer is not trusted either (the official SDKs reject it too).
@@ -203,9 +204,9 @@ func TestPayOSClient(t *testing.T) {
 		t.Fatalf("other orderCode: %v", err)
 	}
 	answerOtherCode = false
-	// Wrong API key: rejected (401), not "unavailable".
+	// Wrong API key (401): unavailable, never "unknown code" (an order is not expired on it).
 	bad := NewPayOS(PayOSConfig{ClientID: "cid", APIKey: "nope", ChecksumKey: key, BaseURL: srv.URL})
-	if _, err := bad.GetStatus(ctx, 123456789012); !errors.Is(err, ErrProviderRejected) {
+	if _, err := bad.GetStatus(ctx, 123456789012); !errors.Is(err, ErrProviderUnavailable) || errors.Is(err, ErrProviderNotFound) {
 		t.Fatalf("401: %v", err)
 	}
 	// A description over our limit (9: payOS's limit for accounts not linked through payOS;
@@ -330,5 +331,184 @@ func TestUnsubscribeToken(t *testing.T) {
 		if err := r.Unsubscribe(context.Background(), uid, bad); !errors.Is(err, ErrBadUnsubscribe) {
 			t.Errorf("%q: %v", bad, err)
 		}
+	}
+}
+
+// L1: only payOS code 101 ("payment link not found") is an unknown code; 401/403/3xx/4xx/5xx
+// and every other code are ErrProviderUnavailable.
+func TestPayOSErrorClasses(t *testing.T) {
+	const key = "classes-key"
+	var status int
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	p := NewPayOS(PayOSConfig{ClientID: "cid", APIKey: "akey", ChecksumKey: key, BaseURL: srv.URL})
+	for _, c := range []struct {
+		status   int
+		body     string
+		notFound bool
+	}{
+		{200, `{"code":"101","desc":"Không tìm thấy thông tin link thanh toán","data":null}`, true},
+		{404, `{"code":"101","desc":"not found"}`, true},
+		{401, `{"code":"401","desc":"Unauthorized"}`, false},
+		{403, `{"code":"403","desc":"Forbidden"}`, false},
+		{404, `not json`, false},
+		{400, `{"code":"20","desc":"Thông tin truyền lên không đúng"}`, false},
+		{200, `{"code":"231","desc":"exists","data":null}`, false},
+		{200, `{"code":"20","desc":"bad"}`, false},
+		{500, `{"code":"101"}x`, false}, // not JSON: not a "not found"
+		{502, ``, false},
+		{429, `{"code":"429"}`, false},
+	} {
+		status, body = c.status, c.body
+		_, err := p.GetStatus(context.Background(), 123456789012)
+		if got := errors.Is(err, ErrProviderNotFound); got != c.notFound {
+			t.Errorf("HTTP %d %s: not found = %v (%v)", c.status, c.body, got, err)
+		}
+		if !c.notFound && (!errors.Is(err, ErrProviderUnavailable) || errors.Is(err, ErrProviderRejected)) {
+			t.Errorf("HTTP %d %s: want unavailable, got %v", c.status, c.body, err)
+		}
+	}
+}
+
+// L2: redirects are not followed, so x-client-id / x-api-key never reach another host.
+func TestPayOSRefusesRedirects(t *testing.T) {
+	var leaked []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked = append(leaked, r.Header.Get("x-api-key"), r.Header.Get("x-client-id"))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	p := NewPayOS(PayOSConfig{ClientID: "cid", APIKey: "secret-api-key", ChecksumKey: "k", BaseURL: srv.URL})
+	_, err := p.GetStatus(context.Background(), 123456789012)
+	if !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "HTTP 307") {
+		t.Fatalf("redirect: %v", err)
+	}
+	if len(leaked) != 0 {
+		t.Fatalf("the redirect was followed: %v", leaked)
+	}
+}
+
+// S1: the SDK's answer data check runs before the HMAC: a genuinely signed answer whose data
+// holds "&key=" in a value (a re-split signed string) or a top-level object is refused.
+func TestPayOSResponseDataChecks(t *testing.T) {
+	const key = "resp-key"
+	var data any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(signedEnvelope(t, key, data))
+	}))
+	defer srv.Close()
+	p := NewPayOS(PayOSConfig{ClientID: "cid", APIKey: "akey", ChecksumKey: key, BaseURL: srv.URL})
+	ok := map[string]any{"id": "pl", "orderCode": 123456789012, "amount": 149000, "amountPaid": 0, "status": "PENDING",
+		"transactions": []any{map[string]any{"reference": "FT1", "amount": 1, "description": "SPKAB2CD3 chuyen tien"}}, "canceledAt": nil}
+	data = ok
+	if _, err := p.GetStatus(context.Background(), 123456789012); err != nil {
+		t.Fatalf("valid answer: %v", err)
+	}
+	for name, d := range map[string]map[string]any{
+		"&key= in a value":          {"id": "pl&orderCode=1", "orderCode": 123456789012, "amount": 149000, "status": "PAID"},
+		"&key= in a list item":      {"id": "pl", "orderCode": 123456789012, "amount": 149000, "status": "PAID", "transactions": []any{map[string]any{"description": "SPKX&amount=1"}}},
+		"top-level object":          {"id": "pl", "orderCode": 123456789012, "amount": 149000, "status": "PAID", "extra": map[string]any{"a": 1}},
+		"object inside a list item": {"id": "pl", "orderCode": 123456789012, "amount": 149000, "status": "PAID", "transactions": []any{map[string]any{"x": map[string]any{}}}},
+		"unsafe integer":            {"id": "pl", "orderCode": 123456789012, "amount": 9007199254740993, "status": "PAID"},
+		"bad key":                   {"id": "pl", "orderCode": 123456789012, "amount": 149000, "status": "PAID", "a-b": 1},
+	} {
+		data = d
+		_, err := p.GetStatus(context.Background(), 123456789012)
+		if !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "refused") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := ValidatePayOSResponseData(json.RawMessage(`[1]`)); err == nil {
+		t.Error("a list as data passed")
+	}
+}
+
+// S1: webhook data checks (payos-lib-golang v2.0.2): "=" in any string, core fields typed.
+// The reviewer's re-split body — memo "SPKX&orderCode=<other>&paymentLinkId=z" signed by
+// payOS for order A, re-cut so the data names order B with the SAME signature — is refused
+// before the signature is checked.
+func TestPayOSWebhookDataChecks(t *testing.T) {
+	const key = "hook-key"
+	genuine := map[string]any{"orderCode": 111111111111, "amount": 149000, "description": "SPKX&orderCode=222222222222&paymentLinkId=z",
+		"accountNumber": "12345678", "reference": "FT-RESPLIT", "transactionDateTime": "2027-03-10 19:00:00", "currency": "VND",
+		"paymentLinkId": "plA", "code": "00", "desc": "success"}
+	raw, _ := json.Marshal(genuine)
+	sig, _ := PayOSSign(key, raw)
+	// The re-cut: description "SPKX", orderCode B, and the rest of the old memo swallowed by a
+	// later value. Same signed string, same signature.
+	forged := map[string]any{"orderCode": 222222222222, "amount": 149000, "description": "SPKX",
+		"accountNumber": "12345678", "reference": "FT-RESPLIT", "transactionDateTime": "2027-03-10 19:00:00", "currency": "VND",
+		"paymentLinkId": "z&orderCode=111111111111&paymentLinkId=plA", "code": "00", "desc": "success"}
+	fraw, _ := json.Marshal(forged)
+	if s1, _ := PayOSSignatureData(raw); func() bool { s2, _ := PayOSSignatureData(fraw); return s1 != s2 }() {
+		t.Fatal("test setup: the re-cut body must give the same signed string")
+	}
+	for name, d := range map[string]json.RawMessage{"genuine memo with =": raw, "re-cut body": fraw} {
+		body, _ := json.Marshal(map[string]any{"code": "00", "desc": "success", "success": true, "data": d, "signature": sig})
+		if ev, err := parsePayOSWebhook(key, body); !errors.Is(err, ErrWebhookInvalid) || ev != nil {
+			t.Errorf("%s: %+v %v", name, ev, err)
+		}
+	}
+	base := func() map[string]any {
+		m := map[string]any{}
+		_ = json.Unmarshal([]byte(payOSDocData), &m)
+		return m
+	}
+	for name, mut := range map[string]func(m map[string]any){
+		"orderCode as string": func(m map[string]any) { m["orderCode"] = "123" },
+		"amount as float":     func(m map[string]any) { m["amount"] = 1.5 },
+		"amount unsafe":       func(m map[string]any) { m["amount"] = json.Number("9007199254740993") },
+		"amount missing":      func(m map[string]any) { delete(m, "amount") },
+		"reference missing":   func(m map[string]any) { delete(m, "reference") },
+		"reference as number": func(m map[string]any) { m["reference"] = 5 },
+		"bool value":          func(m map[string]any) { m["extra"] = true },
+		"object value":        func(m map[string]any) { m["extra"] = map[string]any{} },
+		"optional as number":  func(m map[string]any) { m["counterAccountName"] = 7 },
+		"= in an optional":    func(m map[string]any) { m["counterAccountName"] = "A=B" },
+		"bad key":             func(m map[string]any) { m["a.b"] = "x" },
+	} {
+		m := base()
+		mut(m)
+		d, _ := json.Marshal(m)
+		if err := ValidatePayOSWebhookData(d); err == nil {
+			t.Errorf("%s: passed", name)
+		}
+	}
+	if err := ValidatePayOSWebhookData(json.RawMessage(payOSDocData)); err != nil {
+		t.Fatalf("docs sample: %v", err)
+	}
+	m := base()
+	m["counterAccountName"] = nil
+	d, _ := json.Marshal(m)
+	if err := ValidatePayOSWebhookData(d); err != nil {
+		t.Fatalf("null optional: %v", err)
+	}
+}
+
+// The stored webhook payload never keeps the signature (and the bad-call trace hides it).
+func TestWebhookPayloadDropsSignature(t *testing.T) {
+	body := WebhookBody("k", 123456789012, 149000, "FT-SIG", true)
+	ev, err := parsePayOSWebhook("k", body)
+	if err != nil || !ev.SignatureOK {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(ev.Payload), "signature") {
+		t.Fatalf("payload keeps the signature: %s", ev.Payload)
+	}
+	tr := webhookTrace(body, "invalid")
+	var m map[string]any
+	_ = json.Unmarshal(tr, &m)
+	var env struct{ Signature string }
+	_ = json.Unmarshal(body, &env)
+	if env.Signature == "" || strings.Contains(m["trace"].(string), env.Signature) {
+		t.Fatalf("trace keeps the signature: %s", tr)
 	}
 }

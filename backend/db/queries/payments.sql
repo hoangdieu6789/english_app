@@ -96,6 +96,24 @@ RETURNING id;
 -- name: ListOrderTransactions :many
 SELECT * FROM payment_transactions WHERE order_id = $1 ORDER BY created_at, id;
 
+-- name: GetTransactionByRef :one
+-- Who a bank reference was recorded for (one transfer belongs to one order).
+SELECT order_id, provider_order_code, amount_vnd FROM payment_transactions
+WHERE provider = sqlc.arg(provider) AND reference = sqlc.arg(reference);
+
+-- name: ListPaidCodesToWatch :many
+-- Polling-only mode must still see money that arrives AFTER a grant (a second transfer on the
+-- paid link or on a replaced one): every code of a paid payOS order of the window is asked
+-- again until the order's link expiry + $grace_secs, with one last check after that (a code
+-- whose last check is at or after expiry + grace is done), not checked since $before.
+SELECT c.provider_order_code, c.order_id, c.created_at FROM order_provider_codes c
+JOIN payment_orders o ON o.id = c.order_id
+WHERE o.status = 'paid' AND o.provider = 'payos' AND o.created_at > sqlc.arg(since)::timestamptz
+  AND (c.checked_at IS NULL OR c.checked_at < o.expires_at + sqlc.arg(grace_secs)::int * interval '1 second')
+  AND (c.checked_at IS NULL OR c.checked_at <= sqlc.arg(before)::timestamptz)
+ORDER BY c.checked_at NULLS FIRST, c.created_at
+LIMIT 200;
+
 -- name: InsertWebhookEvent :one
 INSERT INTO payment_webhook_events (provider, provider_order_code, reference, amount_vnd, payload, signature_ok, remote_ip, received_at)
 VALUES (sqlc.arg(provider), sqlc.narg(provider_order_code), sqlc.narg(reference), sqlc.narg(amount_vnd), sqlc.arg(payload),

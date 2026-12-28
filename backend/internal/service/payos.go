@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,12 +41,20 @@ var (
 	// ErrProviderUnavailable: the provider did not answer, answered 5xx/429, or the answer
 	// could not be read or trusted. The order stays as it is; a later poll retries.
 	ErrProviderUnavailable = errors.New("payment provider unavailable")
-	// ErrProviderRejected: the provider answered with an error code (bad request, unknown
-	// order code, duplicate order code …).
+	// ErrProviderRejected: the request was refused before or by the provider for a reason that
+	// retrying will not fix (an invalid link request; ErrProviderNotFound below).
 	ErrProviderRejected = errors.New("payment provider refused the request")
+	// ErrProviderNotFound: payOS answered "payment link not found" (code 101) for an orderCode.
+	// It is the ONLY answer that counts as "payOS does not know this code" (an order may then be
+	// expired). Every other error code, HTTP 401/403 (wrong keys), 5xx … is
+	// ErrProviderUnavailable: the order stays pending and is asked again.
+	ErrProviderNotFound = fmt.Errorf("%w: payment link not found", ErrProviderRejected)
 	// ErrWebhookInvalid: the body is not a webhook of this provider.
 	ErrWebhookInvalid = errors.New("invalid webhook body")
 )
+
+// PayOSCodeNotFound is payOS's error code for an unknown payment link (orderCode).
+const PayOSCodeNotFound = "101"
 
 // payOS link statuses (payos-lib-golang PaymentLinkStatus).
 const (
@@ -190,6 +200,168 @@ func PayOSSignatureData(data json.RawMessage) (string, error) {
 	return strings.Join(parts, "&"), nil
 }
 
+// ---------- data checks before the signature (payos-lib-golang v2.0.2) ----------
+//
+// The signed string joins "key=value" pairs with "&" without encoding, so a value that holds
+// "&key=" (or "=" in a webhook) can be split differently: a genuine signature over a payer memo
+// such as "SPKX&orderCode=2&paymentLinkId=z" also matches another body that names a different
+// orderCode (GHSA-ghjh-8q98-fg8g, GHSA-5g54-84rc-7p87). Like the official SDK we refuse such
+// data BEFORE the HMAC check.
+
+// payOSMaxSafe is the largest JS safe integer (payOS numbers must fit it).
+const payOSMaxSafe = 1<<53 - 1
+
+var (
+	payOSWebhookIntKeys    = []string{"orderCode", "amount"}
+	payOSWebhookStringKeys = []string{"description", "accountNumber", "reference", "transactionDateTime",
+		"currency", "paymentLinkId", "code", "desc"}
+	payOSWebhookOptionalStringKeys = []string{"counterAccountBankId", "counterAccountBankName", "counterAccountName",
+		"counterAccountNumber", "virtualAccountName", "virtualAccountNumber"}
+	// payOSKeyDelimiter: a "&key=" sequence inside an API answer value.
+	payOSKeyDelimiter = regexp.MustCompile(`&[A-Za-z0-9_]+=`)
+)
+
+// payOSValidKey: keys are [A-Za-z0-9_]+ (not __proto__).
+func payOSValidKey(k string) bool {
+	if k == "" || k == "__proto__" {
+		return false
+	}
+	for i := 0; i < len(k); i++ {
+		c := k[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// payOSSafeInt: a JSON integer within the JS safe range.
+func payOSSafeInt(v any) bool {
+	n, ok := v.(json.Number)
+	if !ok {
+		return false
+	}
+	i, err := strconv.ParseInt(string(n), 10, 64)
+	return err == nil && -payOSMaxSafe <= i && i <= payOSMaxSafe
+}
+
+func decodeObject(data json.RawMessage) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, errors.New("data must be an object")
+	}
+	return m, nil
+}
+
+// ValidatePayOSWebhookData is the SDK's webhook data check: every value is null, a string
+// without "=", or a safe integer; orderCode and amount are safe integers; the core text
+// fields are strings; the optional ones strings or null.
+func ValidatePayOSWebhookData(data json.RawMessage) error {
+	m, err := decodeObject(data)
+	if err != nil {
+		return err
+	}
+	for k, v := range m {
+		if !payOSValidKey(k) {
+			return fmt.Errorf("invalid key %q", k)
+		}
+		switch x := v.(type) {
+		case nil:
+		case string:
+			if strings.Contains(x, "=") {
+				return fmt.Errorf("%s must not contain '='", k)
+			}
+		default:
+			if !payOSSafeInt(v) {
+				return fmt.Errorf("%s has an unsupported type", k)
+			}
+		}
+	}
+	for _, k := range payOSWebhookIntKeys {
+		if !payOSSafeInt(m[k]) {
+			return fmt.Errorf("%s must be a safe integer", k)
+		}
+	}
+	for _, k := range payOSWebhookStringKeys {
+		if _, ok := m[k].(string); !ok {
+			return fmt.Errorf("%s must be a string", k)
+		}
+	}
+	for _, k := range payOSWebhookOptionalStringKeys {
+		if v, ok := m[k]; ok && v != nil {
+			if _, ok := v.(string); !ok {
+				return fmt.Errorf("%s must be a string or null", k)
+			}
+		}
+	}
+	return nil
+}
+
+// ValidatePayOSResponseData is the SDK's API answer check: data is an object whose values are
+// scalars or lists; list items are scalars or flat objects of scalars; no string holds a
+// "&key=" sequence; numbers are finite and integers within the safe range.
+func ValidatePayOSResponseData(data json.RawMessage) error {
+	m, err := decodeObject(data)
+	if err != nil {
+		return err
+	}
+	for k, v := range m {
+		if !payOSValidKey(k) {
+			return fmt.Errorf("unsupported key %q", k)
+		}
+		list, isList := v.([]any)
+		if !isList {
+			if err := payOSResponseScalar(k, v); err != nil {
+				return err
+			}
+			continue
+		}
+		for i, item := range list {
+			path := fmt.Sprintf("%s[%d]", k, i)
+			entry, isObj := item.(map[string]any)
+			if !isObj {
+				if err := payOSResponseScalar(path, item); err != nil {
+					return err
+				}
+				continue
+			}
+			for f, fv := range entry {
+				if !payOSValidKey(f) {
+					return fmt.Errorf("unsupported key %q", path+"."+f)
+				}
+				if err := payOSResponseScalar(path+"."+f, fv); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func payOSResponseScalar(path string, v any) error {
+	switch x := v.(type) {
+	case nil, bool:
+	case string:
+		if payOSKeyDelimiter.MatchString(x) {
+			return fmt.Errorf("%q must not contain a \"&key=\" sequence", path)
+		}
+	case json.Number:
+		f, err := x.Float64()
+		if err != nil || math.IsInf(f, 0) || math.IsNaN(f) || (f == math.Trunc(f) && math.Abs(f) > payOSMaxSafe) {
+			return fmt.Errorf("%q must be a finite number within the safe integer range", path)
+		}
+	default:
+		return fmt.Errorf("%q has an unsupported type", path)
+	}
+	return nil
+}
+
 // PayOSSign signs a data object (see PayOSSignatureData).
 func PayOSSign(checksumKey string, data json.RawMessage) (string, error) {
 	s, err := PayOSSignatureData(data)
@@ -248,14 +420,20 @@ type PayOS struct {
 	http *http.Client
 }
 
-// NewPayOS returns the client (10 s per call).
+// NewPayOS returns the client (10 s per call). Redirects are refused: the request carries
+// x-client-id / x-api-key, and a redirect could send them to another host (the 3xx answer
+// itself is then treated as unavailable).
 func NewPayOS(cfg PayOSConfig) *PayOS {
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = PayOSDefaultBaseURL
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
-	return &PayOS{cfg: cfg, http: &http.Client{Timeout: 10 * time.Second}}
+	return &PayOS{cfg: cfg, http: &http.Client{Timeout: 10 * time.Second, CheckRedirect: refuseRedirect}}
 }
+
+// refuseRedirect stops at the first redirect (http.ErrUseLastResponse returns the 3xx answer
+// without following it, so no header is sent anywhere else).
+func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // Name is "payos".
 func (p *PayOS) Name() string { return ProviderPayOS }
@@ -297,24 +475,38 @@ func (p *PayOS) call(ctx context.Context, method, path string, body any) (json.R
 	if err != nil {
 		return nil, fmt.Errorf("%w: read answer: %v", ErrProviderUnavailable, err)
 	}
-	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-		return nil, fmt.Errorf("%w: %s %s: HTTP %d", ErrProviderUnavailable, method, path, resp.StatusCode)
-	}
 	var env payOSEnvelope
-	if err := json.Unmarshal(raw, &env); err != nil {
+	jsonErr := json.Unmarshal(raw, &env)
+	// payOS "payment link not found" (code 101) is the only refusal that means the code is
+	// unknown. Anything else that is not HTTP 200 + code "00" (401/403 wrong keys, 3xx, 4xx,
+	// 5xx, 429, other codes) is an outage for us: the order stays pending, a later call retries.
+	if jsonErr == nil && env.Code == PayOSCodeNotFound {
+		return nil, fmt.Errorf("%w: %s %s: HTTP %d code %q %s", ErrProviderNotFound, method, path, resp.StatusCode, env.Code, clipUTF8(env.Desc, 120))
+	}
+	if resp.StatusCode != http.StatusOK {
+		code := ""
+		if jsonErr == nil {
+			code = env.Code
+		}
+		return nil, fmt.Errorf("%w: %s %s: HTTP %d code %q", ErrProviderUnavailable, method, path, resp.StatusCode, code)
+	}
+	if jsonErr != nil {
 		return nil, fmt.Errorf("%w: %s %s: HTTP %d, answer is not JSON", ErrProviderUnavailable, method, path, resp.StatusCode)
 	}
-	if resp.StatusCode != http.StatusOK || env.Code != "00" {
-		return nil, fmt.Errorf("%w: %s %s: HTTP %d code %q %s", ErrProviderRejected, method, path, resp.StatusCode, env.Code, clipUTF8(env.Desc, 120))
+	if env.Code != "00" {
+		return nil, fmt.Errorf("%w: %s %s: HTTP %d code %q %s", ErrProviderUnavailable, method, path, resp.StatusCode, env.Code, clipUTF8(env.Desc, 120))
 	}
 	if len(env.Data) == 0 || string(env.Data) == "null" {
 		return nil, fmt.Errorf("%w: %s %s: empty data", ErrProviderUnavailable, method, path)
 	}
 	// payOS signs the data of its answers with the checksum key (the official SDKs verify every
 	// answer). A missing or wrong signature is not trusted: the order stays pending and the
-	// error shows to admins.
+	// error shows to admins. The data shape is checked first (see ValidatePayOSResponseData).
 	if env.Signature == "" {
 		return nil, fmt.Errorf("%w: %s %s: answer is not signed", ErrProviderUnavailable, method, path)
+	}
+	if err := ValidatePayOSResponseData(env.Data); err != nil {
+		return nil, fmt.Errorf("%w: %s %s: answer data refused: %v", ErrProviderUnavailable, method, path, err)
 	}
 	if !PayOSVerify(p.cfg.ChecksumKey, env.Data, env.Signature) {
 		return nil, fmt.Errorf("%w: %s %s: answer signature does not match", ErrProviderUnavailable, method, path)
@@ -483,6 +675,11 @@ func parsePayOSWebhook(checksumKey string, body []byte) (*WebhookEvent, error) {
 	if err := json.Unmarshal(body, &env); err != nil || len(env.Data) == 0 || env.Data[0] != '{' {
 		return nil, ErrWebhookInvalid
 	}
+	// The SDK's data checks run before the signature (a memo with "=" could re-split the
+	// signed string into another orderCode).
+	if err := ValidatePayOSWebhookData(env.Data); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrWebhookInvalid, err)
+	}
 	ev := &WebhookEvent{SignatureOK: PayOSVerify(checksumKey, env.Data, env.Signature)}
 	var d struct {
 		payOSTxn
@@ -502,7 +699,8 @@ func parsePayOSWebhook(checksumKey string, body []byte) (*WebhookEvent, error) {
 }
 
 // maskWebhookPayload keeps the body but replaces the payer's account numbers with their last
-// 4 characters (plan §7: no full bank data stored).
+// 4 characters (plan §7: no full bank data stored) and drops the signature (it is checked
+// once, never needed again, and must not be shown to admins).
 func maskWebhookPayload(body []byte) []byte {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
@@ -510,6 +708,7 @@ func maskWebhookPayload(body []byte) []byte {
 	if err := dec.Decode(&m); err != nil {
 		return []byte(`{}`)
 	}
+	delete(m, "signature")
 	if d, ok := m["data"].(map[string]any); ok {
 		for _, k := range []string{"counterAccountNumber"} {
 			if s, ok := d[k].(string); ok && s != "" {

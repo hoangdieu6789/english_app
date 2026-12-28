@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"englishapp/backend/internal/repository"
 	"englishapp/backend/internal/repository/sqlcgen"
 )
@@ -41,14 +43,21 @@ type PaymentOptions struct {
 	ReconcileWindow time.Duration
 	// CallTimeout bounds one provider call made for a request.
 	CallTimeout time.Duration
+	// PaidWatchGrace: after a grant, the codes of a paid order are asked again (reconcile job)
+	// until the link's expiry + this grace, so a second transfer is seen without a webhook.
+	PaidWatchGrace time.Duration
 }
 
 // DefaultPaymentOptions: poll payOS at most every 5 s per order, 15-minute links (plan §6),
-// 24 h reconcile window.
+// 24 h reconcile window, paid orders watched until 30 minutes after their link expired.
 func DefaultPaymentOptions() PaymentOptions {
 	return PaymentOptions{FrontendOrigin: "http://localhost:3000", PollEvery: 5 * time.Second, LinkTTL: 15 * time.Minute,
-		ReconcileWindow: 24 * time.Hour, CallTimeout: 8 * time.Second}
+		ReconcileWindow: 24 * time.Hour, CallTimeout: 8 * time.Second, PaidWatchGrace: 30 * time.Minute}
 }
+
+// ProviderAlertAfter: payOS status calls still failing this long after an order's link
+// expired (wrong keys, outage) raise an owner alert; the order stays pending meanwhile.
+const ProviderAlertAfter = time.Hour
 
 // ReconcileEvery is the reconcile job interval (plan: every 10 minutes).
 const ReconcileEvery = 10 * time.Minute
@@ -73,6 +82,9 @@ func (s *BillingService) UsePayments(p PaymentProvider, o PaymentOptions) {
 	}
 	if o.CallTimeout <= 0 {
 		o.CallTimeout = d.CallTimeout
+	}
+	if o.PaidWatchGrace <= 0 {
+		o.PaidWatchGrace = d.PaidWatchGrace
 	}
 	if o.FrontendOrigin == "" {
 		o.FrontendOrigin = d.FrontendOrigin
@@ -135,8 +147,16 @@ func (s *BillingService) ensureLink(ctx context.Context, o sqlcgen.PaymentOrder)
 	}
 	var claimed sqlcgen.PaymentOrder
 	won := false
-	oldCode := o.ProviderOrderCode
+	// The previous code comes from the row itself, read under the row lock in the claim's
+	// transaction (the caller's copy may be minutes old: two takeovers later it would name a
+	// code that is no longer the one being replaced).
+	var oldCode pgtype.Int8
 	err = s.db.InTx(ctx, func(tx *repository.Billing) error {
+		cur, err := tx.LockOrder(ctx, o.ID)
+		if err != nil {
+			return err
+		}
+		oldCode = cur.ProviderOrderCode
 		c, err := tx.ClaimLinkCreation(ctx, sqlcgen.ClaimLinkCreationParams{
 			ID: o.ID, Now: repository.TS(now), NewCode: newCode, Stale: repository.TS(now.Add(-s.linkStaleAfter())),
 		})

@@ -183,5 +183,5 @@ func (h *BillingHandler) CheckOrder(c echo.Context) error {
 		email = d.Email
 	}
 	return c.JSON(http.StatusOK, checkNowJSON{Order: toAdminOrderJSON(r.Order, email, h.ent.Now()), Checked: r.Checked, Throttled: r.Throttle,
-		Status: r.Status, Outcome: r.Outcome, Error: r.Error})
+		Status: r.Status, Outcome: r.Outcome, Error: r.Error, AmountPaid: r.AmountPaid})
 }

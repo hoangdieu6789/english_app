@@ -385,6 +385,30 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (PaymentOrder, err
 	return i, err
 }
 
+const getTransactionByRef = `-- name: GetTransactionByRef :one
+SELECT order_id, provider_order_code, amount_vnd FROM payment_transactions
+WHERE provider = $1 AND reference = $2
+`
+
+type GetTransactionByRefParams struct {
+	Provider  string `json:"provider"`
+	Reference string `json:"reference"`
+}
+
+type GetTransactionByRefRow struct {
+	OrderID           pgtype.UUID `json:"order_id"`
+	ProviderOrderCode pgtype.Int8 `json:"provider_order_code"`
+	AmountVnd         int64       `json:"amount_vnd"`
+}
+
+// Who a bank reference was recorded for (one transfer belongs to one order).
+func (q *Queries) GetTransactionByRef(ctx context.Context, arg GetTransactionByRefParams) (GetTransactionByRefRow, error) {
+	row := q.db.QueryRow(ctx, getTransactionByRef, arg.Provider, arg.Reference)
+	var i GetTransactionByRefRow
+	err := row.Scan(&i.OrderID, &i.ProviderOrderCode, &i.AmountVnd)
+	return i, err
+}
+
 const getUserOrder = `-- name: GetUserOrder :one
 SELECT id, code, user_id, price_id, plan_code, months, amount_vnd, provider, status, payment_ref, paid_at, paid_by, expires_at, created_at, provider_order_code, provider_ref, provider_status, checkout_url, qr_code, pay_to, provider_checked_at, provider_checks, provider_error, closed_at, link_state, link_claimed_at FROM payment_orders WHERE id = $1 AND user_id = $2
 `
@@ -694,6 +718,52 @@ func (q *Queries) ListOrderTransactions(ctx context.Context, orderID pgtype.UUID
 			&i.Source,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPaidCodesToWatch = `-- name: ListPaidCodesToWatch :many
+SELECT c.provider_order_code, c.order_id, c.created_at FROM order_provider_codes c
+JOIN payment_orders o ON o.id = c.order_id
+WHERE o.status = 'paid' AND o.provider = 'payos' AND o.created_at > $1::timestamptz
+  AND (c.checked_at IS NULL OR c.checked_at < o.expires_at + $2::int * interval '1 second')
+  AND (c.checked_at IS NULL OR c.checked_at <= $3::timestamptz)
+ORDER BY c.checked_at NULLS FIRST, c.created_at
+LIMIT 200
+`
+
+type ListPaidCodesToWatchParams struct {
+	Since     pgtype.Timestamptz `json:"since"`
+	GraceSecs int32              `json:"grace_secs"`
+	Before    pgtype.Timestamptz `json:"before"`
+}
+
+type ListPaidCodesToWatchRow struct {
+	ProviderOrderCode int64              `json:"provider_order_code"`
+	OrderID           uuid.UUID          `json:"order_id"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+// Polling-only mode must still see money that arrives AFTER a grant (a second transfer on the
+// paid link or on a replaced one): every code of a paid payOS order of the window is asked
+// again until the order's link expiry + $grace_secs, with one last check after that (a code
+// whose last check is at or after expiry + grace is done), not checked since $before.
+func (q *Queries) ListPaidCodesToWatch(ctx context.Context, arg ListPaidCodesToWatchParams) ([]ListPaidCodesToWatchRow, error) {
+	rows, err := q.db.Query(ctx, listPaidCodesToWatch, arg.Since, arg.GraceSecs, arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPaidCodesToWatchRow
+	for rows.Next() {
+		var i ListPaidCodesToWatchRow
+		if err := rows.Scan(&i.ProviderOrderCode, &i.OrderID, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

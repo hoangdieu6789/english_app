@@ -147,7 +147,7 @@ func (f *FakeProvider) GetStatus(_ context.Context, orderCode int64) (*ProviderS
 	}
 	defer f.mu.Unlock()
 	if l == nil {
-		return nil, fmt.Errorf("%w: unknown order code", ErrProviderRejected)
+		return nil, fmt.Errorf("%w: unknown order code", ErrProviderNotFound)
 	}
 	st := &ProviderStatus{PaymentLinkID: l.linkID, OrderCode: orderCode, Status: l.status, Amount: l.amount}
 	for _, t := range l.txns {
@@ -167,7 +167,7 @@ func (f *FakeProvider) Cancel(_ context.Context, orderCode int64, _ string) erro
 	defer f.mu.Unlock()
 	l := f.links[orderCode]
 	if l == nil {
-		return fmt.Errorf("%w: unknown order code", ErrProviderRejected)
+		return fmt.Errorf("%w: unknown order code", ErrProviderNotFound)
 	}
 	if l.status == PayOSPending {
 		l.status = PayOSCancelled

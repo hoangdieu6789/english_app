@@ -348,13 +348,31 @@ func toAdminOrderDetailJSON(d *service.OrderDetail, now time.Time, payosOn bool)
 			Source: t.Source, CreatedAt: t.CreatedAt.Time.UTC()})
 	}
 	for _, w := range d.Webhooks {
-		payload := json.RawMessage(w.Payload)
-		if len(payload) == 0 {
-			payload = json.RawMessage(`{}`)
-		}
+		payload := withoutSignature(w.Payload)
 		out.Webhooks = append(out.Webhooks, webhookEventJSON{ID: w.ID, Reference: textPtr(w.Reference.String, w.Reference.Valid),
 			AmountVND: repository.Int8Ptr(w.AmountVnd), SignatureOK: w.SignatureOk, Outcome: textPtr(w.Outcome.String, w.Outcome.Valid),
 			Error: textPtr(w.Error.String, w.Error.Valid), ReceivedAt: w.ReceivedAt.Time.UTC(), ProcessedAt: repository.TimePtr(w.ProcessedAt), Payload: payload})
+	}
+	return out
+}
+
+// withoutSignature is a stored webhook payload without any top-level "signature" (new rows
+// never store it; this keeps it out of the admin API for any row that has one).
+func withoutSignature(raw []byte) json.RawMessage {
+	if len(raw) == 0 {
+		return json.RawMessage(`{}`)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return json.RawMessage(`{}`)
+	}
+	if _, ok := m["signature"]; !ok {
+		return json.RawMessage(raw)
+	}
+	delete(m, "signature")
+	out, err := json.Marshal(m)
+	if err != nil {
+		return json.RawMessage(`{}`)
 	}
 	return out
 }
@@ -367,6 +385,8 @@ type checkNowJSON struct {
 	Status    string         `json:"providerStatus"`
 	Outcome   string         `json:"outcome"`
 	Error     string         `json:"error"`
+	// AmountPaid: what payOS reports as paid (read-only check of a mismatch order).
+	AmountPaid int64 `json:"amountPaid"`
 }
 
 // learnerOrderJSON: GET /api/billing/orders/:id (the order page polls it).
