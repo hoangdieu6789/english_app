@@ -2,8 +2,8 @@
 // summary (components/band-result.tsx, lib/ielts-result.ts). Key prefix: "ielts.result.".
 // Placeholders: {name}.
 export const ieltsResult = {
-  "ielts.result.kicker.practice": "Band của câu trả lời này",
-  "ielts.result.kicker.live": "Band của bộ câu hỏi này",
+  "ielts.result.kicker.practice": "Kết quả câu trả lời này",
+  "ielts.result.kicker.live": "Kết quả bộ câu hỏi này",
   "ielts.result.headline": "Band {band}: {level}",
   "ielts.result.level.9.title": "Thành thạo",
   "ielts.result.level.9.text": "Bạn nói trôi chảy, chính xác và tự nhiên về mọi chủ đề.",
@@ -47,7 +47,6 @@ export const ieltsResult = {
   // Criteria
   "ielts.result.crit.title": "Bốn điểm thành phần",
   "ielts.result.crit.hint": "IELTS chấm phần nói theo bốn tiêu chí, mỗi tiêu chí từ 0 đến 9.",
-  "ielts.result.crit.noScore": "Chưa có điểm",
   "ielts.result.crit.notScored": "Chưa chấm được",
   "ielts.result.crit.scoring": "Đang chấm...",
   "ielts.result.crit.details": "Chi tiết",

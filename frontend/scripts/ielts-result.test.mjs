@@ -319,6 +319,8 @@ test("bestExample: a 'You said' quote must appear in that answer's transcript (n
   assert.equal(R.quoteInText("it’s very good", "Yes, it's VERY good!"), true);
   assert.equal(R.quoteInText("good", "goodness"), false); // whole words only
   assert.equal(R.quoteInText("", "anything"), false);
+  // the same accented words in decomposed (NFD) vs composed (NFC) form still match
+  assert.equal(R.quoteInText("I live in Hà Nội".normalize("NFD"), "I live in Hà Nội now".normalize("NFC")), true);
   // nextSteps uses it too: no example from a quote that is not in the answer.
   const steps = R.nextSteps([{ rubric: rubric({ fc: 6, lr: 6, gra: 5, pron: 6, issues: { gra: [issue("he go", "he goes")] } }), text: "They go home." }], { fluency_coherence: 6, lexical_resource: 6, grammatical_range_accuracy: 5, pronunciation: 6 });
   assert.equal(steps[0].criterion, "grammatical_range_accuracy");

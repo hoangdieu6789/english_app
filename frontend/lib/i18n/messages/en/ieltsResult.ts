@@ -1,8 +1,8 @@
 import type { ieltsResult as source } from "../vi/ieltsResult";
 
 export const ieltsResult: Record<keyof typeof source, string> = {
-  "ielts.result.kicker.practice": "Your band for this answer",
-  "ielts.result.kicker.live": "Your band for this set",
+  "ielts.result.kicker.practice": "Result for this answer",
+  "ielts.result.kicker.live": "Result for this set",
   "ielts.result.headline": "Band {band}: {level}",
   "ielts.result.level.9.title": "Expert",
   "ielts.result.level.9.text": "You speak fluently, precisely and naturally on any topic.",
@@ -44,7 +44,6 @@ export const ieltsResult: Record<keyof typeof source, string> = {
   "ielts.result.tip.pronunciation": "Practise the words that were hard to understand, and say the last sound of each word clearly.",
   "ielts.result.crit.title": "Your four scores",
   "ielts.result.crit.hint": "IELTS scores speaking on these four criteria, each from 0 to 9.",
-  "ielts.result.crit.noScore": "No score yet",
   "ielts.result.crit.notScored": "Not scored",
   "ielts.result.crit.scoring": "Being scored...",
   "ielts.result.crit.details": "Details",

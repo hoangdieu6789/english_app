@@ -89,9 +89,10 @@ function usable(is: RubricIssue): boolean {
  * single spaces ("I like... my major" = "i like my major"). */
 export function normaliseSpeech(s: string): string {
   return s
+    .normalize("NFC")
     .toLowerCase()
     .replace(/[\u2018\u2019\u02bc]/g, "'")
-    .replace(/[^\p{L}\p{N}']+/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}']+/gu, " ")
     .trim();
 }
 

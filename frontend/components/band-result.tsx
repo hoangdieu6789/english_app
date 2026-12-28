@@ -327,7 +327,7 @@ function CriterionLine({ row, focus }: { row: CriterionRow; focus: boolean }) {
           {focus && <span className="br-chip">{t("ielts.result.next.focusLabel")}</span>}
         </span>
         <span style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)" }}>
-          {band != null ? t(criterionSentenceKey(id, band)) : pending ? t("ielts.result.crit.scoring") : (row.noScore ?? t("ielts.result.crit.noScore"))}
+          {band != null ? t(criterionSentenceKey(id, band)) : pending ? t("ielts.result.crit.scoring") : (row.noScore ?? t("ielts.result.crit.notScored"))}
         </span>
       </span>
       <span style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end" }}>
