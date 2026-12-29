@@ -57,6 +57,9 @@ type QuotaBody struct {
 	// Cap: the daily AI limit for every account (AI_DAILY_LIMIT_PER_USER) refused it, not the
 	// plan: no plan has more, the paywall names that limit.
 	Cap bool `json:"cap"`
+	// Reason (homework, CLS-002): class_pool_empty / class_pool_daily when the learner holds a
+	// class seat and the class pool was the cause (no upgrade offer then).
+	Reason string `json:"reason,omitempty"`
 }
 
 // SetMetering turns on Meter. Without it the meter lets every call through (as the old

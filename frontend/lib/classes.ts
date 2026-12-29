@@ -3,12 +3,13 @@
 
 /** Version of the consent text shown before joining (backend service.ClassConsentVersion).
  * Bump both when the text (classes.consent.*) changes. */
-export const CLASS_CONSENT_VERSION = "2026-12-class-v2";
+export const CLASS_CONSENT_VERSION = "2026-12-class-v3";
 
 /** What a teacher sees about a member (the API answers the same list in `shares`): every field
- * of the teacher's member list and progress table, e-mail and join date included (v2). Never
- * audio, transcripts or single answers. */
-export const CLASS_SHARED = ["email", "joined", "streak", "attempts", "scores", "bandEstimate", "lastActive"] as const;
+ * of the teacher's member list and progress table, e-mail and join date included (v2), and
+ * class homework (v3, CLS-002): done or not / when / tries, the AI band and the 4 criteria
+ * bands of each homework answer, the score of each homework word. Never audio or transcripts. */
+export const CLASS_SHARED = ["email", "joined", "streak", "attempts", "scores", "bandEstimate", "lastActive", "homeworkDone", "homeworkBands", "homeworkWords"] as const;
 
 const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
 

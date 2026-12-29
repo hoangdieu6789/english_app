@@ -34,6 +34,8 @@ type adminEnv struct {
 	pool *pgxpool.Pool
 	cfg  *config.Config
 	tag  string // unique e-mail domain of this test's users
+	// tryKey: HomeworkService.TryKey (class_assignment_tries is keyed by an HMAC, not the user).
+	tryKey func(userID, assignmentID uuid.UUID) []byte
 }
 
 const dbTestPassword = "Passw0rd!long"
@@ -56,6 +58,7 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	h.Auth = NewAuthHandler(authSvc, cfg)
 	h.Admin = NewAdminHandler(service.NewAdminService(adminRepo, adminTx, cfg))
 	h.Classes = NewClassHandler(service.NewClassService(repository.NewClassRepository(pool), repository.NewClassTxRunner(pool), cfg))
+	h.Homework = NewHomeworkHandler(service.NewHomeworkService(repository.NewBilling(pool), nil, cfg))
 	e := echo.New()
 	e.HTTPErrorHandler = middleware.ErrorHandler(e, nil)
 	RegisterRoutes(e, jwtAuth, nil, h)

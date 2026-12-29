@@ -21,6 +21,7 @@ import { fetchPronunciationAttempt, submitPronunciationAttempt, type Pronunciati
 import { speakEnglish } from "@/lib/text-to-speech";
 import { MAX_ANSWER_SECONDS, formatSecs, useRecorder } from "@/lib/use-recorder";
 import { useI18n } from "@/lib/i18n";
+import { ApiError } from "@/lib/http";
 import { Icon } from "@/components/icon";
 import { ErrorState } from "@/components/error-state";
 import { queryView } from "@/lib/query-state";
@@ -32,7 +33,25 @@ const PREP_SECONDS = 60; // Part 2 preparation time, as in the real test
 
 type Phase = "ready" | "prep" | "recording" | "processing" | "result" | "error";
 
-export function IeltsPractice({ part }: { part: IeltsPart }) {
+/** Class homework (CLS-002): the set is fixed to the assignment's frozen items of this part;
+ * no other topic, done sets, live mode or AI follow-ups. Each answer carries the assignment id
+ * and the item's position (the server checks both and keeps the band for the teacher). */
+export type HomeworkMode = {
+  assignmentId: string;
+  set: QuestionSet;
+  /** The item position of each question (Part 2: one). */
+  positions: number[];
+  /** Graded tries left per question (same order as positions), when the part opened; the
+   * screen counts down itself after each graded answer. 0: no "Answer again". */
+  triesLeft: number[];
+  startIndex: number;
+  badge: string;
+  finishLabel: string;
+  onFinish: () => void;
+  onAnswered: () => void;
+};
+
+export function IeltsPractice({ part, homework }: { part: IeltsPart; homework?: HomeworkMode }) {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   // Each request asks the backend for a set this learner has not done (exclude = set on screen).
@@ -45,20 +64,34 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
+    enabled: !homework,
   });
   const doneSets = useQuery({
     queryKey: queryKeys.ieltsSetsByPart(part),
     queryFn: () => listQuestionSets(part),
     enabled: showDone,
   });
-  const set = picked ?? next.data?.set ?? null;
-  const [qIndex, setQIndex] = useState(0);
+  const set = homework ? homework.set : (picked ?? next.data?.set ?? null);
+  const [qIndex, setQIndex] = useState(homework?.startIndex ?? 0);
   const [phase, setPhase] = useState<Phase>("ready");
   const [prepLeft, setPrepLeft] = useState(PREP_SECONDS);
   const [notes, setNotes] = useState("");
   const [waitSecs, setWaitSecs] = useState(0);
   const [result, setResult] = useState<PronunciationAttempt | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Homework: graded tries left per question, and the result shown before "Answer again" (kept
+  // on screen when the server says no try is left).
+  const [hwTries, setHwTries] = useState<number[]>(() => homework?.triesLeft ?? []);
+  const lastResultRef = useRef<PronunciationAttempt | null>(null);
+  // Focus after "Answer again" (the Record button) and after a refused try (the alert, scrolled
+  // into view: it sits above the result the view is scrolled to).
+  const recordBtnRef = useRef<HTMLButtonElement>(null);
+  const refusalRef = useRef<HTMLDivElement>(null);
+  const noTriesRef = useRef<HTMLParagraphElement>(null);
+  const [focusTarget, setFocusTarget] = useState<"record" | "refusal" | null>(null);
+  const refusalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hwIndex = part === "part2" ? 0 : qIndex;
+  const triesHere = homework ? (hwTries[hwIndex] ?? 0) : Infinity;
   const prepRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const waitRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Examiner mode (Part 1 / 3): earlier turns of the conversation and the follow-up on screen.
@@ -70,7 +103,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   const [askGuard] = useState(createRequestGuard);
   // Live mode (Part 1 / 3): the hands-free examiner goes through the set (components/live-practice.tsx).
   const [live, setLive] = useState(false);
-  const liveOn = live && part !== "part2";
+  const liveOn = live && part !== "part2" && !homework;
   const setQuestion = !set ? "" : part === "part2" ? set.prompt : (set.questions[qIndex] ?? "");
   const question = followup?.question ?? setQuestion;
   const taskPrompt = set && part === "part2" ? cueCardText(set) : question;
@@ -135,7 +168,19 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
     const startedAt = Date.now();
     waitRef.current = setInterval(() => setWaitSecs(Math.floor((Date.now() - startedAt) / 1000)), 500);
     try {
-      const attempt = await submitPronunciationAttempt(wav, "", { type: part, prompt: taskPrompt, questionSetId: set?.id });
+      const index = part === "part2" ? 0 : qIndex;
+      const position = homework ? homework.positions[index] : undefined;
+      const attempt = await submitPronunciationAttempt(wav, "", {
+        type: part,
+        prompt: taskPrompt,
+        questionSetId: set?.id,
+        ...(homework && position !== undefined ? { assignmentId: homework.assignmentId, position } : {}),
+      });
+      if (homework) {
+        spendTry(index);
+        homework.onAnswered();
+      }
+      lastResultRef.current = null;
       setResult(attempt);
       setPhase("result");
       queryClient.invalidateQueries({ queryKey: queryKeys.ieltsSetsByPart(part) });
@@ -144,10 +189,53 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
       // The AI grades FC/LR/GRA in the background: keep the timer running until it is done.
       if (attempt.gradingStatus !== "pending") stopWaitTimer();
     } catch (err) {
+      stopWaitTimer();
+      const code = err instanceof ApiError ? err.code : "";
+      const status = err instanceof ApiError ? err.status : 0;
+      if (homework && status === 422) spendTry(part === "part2" ? 0 : qIndex); // Azure answered: the try is used
+      if (homework && code === "assignment_no_tries") {
+        // No graded try left (e.g. used in another tab): keep the last result and go on.
+        setHwTries((tries) => tries.map((n, i) => (i === (part === "part2" ? 0 : qIndex) ? 0 : n)));
+        setError(err instanceof Error ? err.message : t("common.scoringFailed"));
+        setFocusTarget("refusal");
+        if (lastResultRef.current) {
+          setResult(lastResultRef.current);
+          setPhase("result");
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : t("common.scoringFailed"));
       setPhase("error");
-      stopWaitTimer();
     }
+  }
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (focusTarget === "record") {
+      if (phase !== "ready") return;
+      recordBtnRef.current?.focus();
+    } else {
+      const el = phase === "result" ? refusalRef.current : noTriesRef.current;
+      if (!el) return;
+      // After the kept result's arrival focus and scroll (band-result FADE_MS), so the alert
+      // above it ends up in view and focused.
+      if (refusalTimer.current) clearTimeout(refusalTimer.current);
+      refusalTimer.current = setTimeout(() => {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.focus({ preventScroll: true });
+      }, 400);
+    }
+    setFocusTarget(null);
+  }, [focusTarget, phase]);
+  useEffect(
+    () => () => {
+      if (refusalTimer.current) clearTimeout(refusalTimer.current);
+    },
+    [],
+  );
+
+  function spendTry(index: number) {
+    setHwTries((tries) => tries.map((n, i) => (i === index ? Math.max(0, n - 1) : n)));
   }
 
   function stopWaitTimer() {
@@ -231,6 +319,11 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
   }
 
   function nextQuestion() {
+    if (homework && (part === "part2" || !set || qIndex + 1 >= set.questions.length)) {
+      reset();
+      homework.onFinish();
+      return;
+    }
     if (set && part !== "part2" && qIndex + 1 < set.questions.length) {
       reset();
       exitFollowup();
@@ -265,7 +358,9 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
     );
   }
 
-  const badge = picked
+  const badge = homework
+    ? { text: homework.badge, bg: "var(--ds-primary-50)", fg: "var(--ds-primary)" }
+    : picked
     ? { text: t("ielts.badge.redo"), bg: "var(--ds-warning-bg)", fg: "var(--ds-warning)" }
     : next.data?.seen
       ? { text: t("ielts.badge.review"), bg: "var(--ds-warning-bg)", fg: "var(--ds-warning)" }
@@ -310,7 +405,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
               </span>
             )}
           </div>
-          <div style={{ display: "flex", gap: 4 }}>
+          {!homework && <div style={{ display: "flex", gap: 4 }}>
             <button onClick={() => setShowDone((v) => !v)} disabled={busy || asking} className="ds-btn ds-btn-text ds-btn-sm" aria-expanded={showDone}>
               <Icon name="history" />
               <span>{t("ielts.doneSets")}</span>
@@ -319,10 +414,10 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
               <span>{t("ielts.otherTopic")}</span>
               <Icon name="refresh" />
             </button>
-          </div>
+          </div>}
         </div>
 
-        {next.data && !picked && (
+        {next.data && !picked && !homework && (
           <div style={{ fontSize: "var(--text-xs)", color: "var(--ds-text-muted)", marginTop: -10, marginBottom: 14 }}>
             {next.data.seen
               ? t("ielts.findingMore")
@@ -375,7 +470,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
           </div>
         )}
 
-        {part !== "part2" && (
+        {part !== "part2" && !homework && (
           <div style={{ marginBottom: 14 }}>
             <Toggle
               checked={live}
@@ -508,7 +603,19 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
             <Waveform active={phase === "recording"} />
           </div>
 
-          {(phase === "ready" || phase === "error") && (
+          {(phase === "ready" || phase === "error") && homework && triesHere <= 0 && (
+            // Homework: no graded try left for this question (the last result is kept).
+            <>
+              <p ref={noTriesRef} tabIndex={-1} role="status" style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-text-secondary)", textAlign: "center", maxWidth: 460 }}>
+                {t("hw.noTriesQuestion")}
+              </p>
+              <button onClick={nextQuestion} className="ds-btn ds-btn-lg" style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}>
+                <span>{part === "part2" || !set || qIndex + 1 >= set.questions.length ? homework.finishLabel : t("ielts.nextQuestion")}</span>
+                <Icon name="next" />
+              </button>
+            </>
+          )}
+          {(phase === "ready" || phase === "error") && !(homework && triesHere <= 0) && (
             <>
               <div style={{ display: "flex", gap: 10 }}>
                 {part === "part2" && (
@@ -517,13 +624,15 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
                     <span>{t("ielts.prepOneMinute")}</span>
                   </button>
                 )}
-                <button onClick={startRecording} className="ds-btn ds-btn-lg" style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}>
+                <button ref={recordBtnRef} onClick={startRecording} className="ds-btn ds-btn-lg" style={{ borderRadius: "var(--ds-radius-full)", padding: "0 30px", height: 56 }}>
                   <Icon name="record" size="lg" />
                   <span>{t("ielts.tapToAnswer")}</span>
                 </button>
               </div>
               {error ? (
-                <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>{error}</div>
+                <div role="alert" style={{ fontSize: "var(--text-sm)", color: "var(--ds-danger)" }}>
+                  {error}
+                </div>
               ) : (
                 <div style={{ fontSize: "var(--text-sm)", color: "var(--ds-text-muted)" }}>{t("ielts.maxSeconds", { s: MAX_ANSWER_SECONDS })}</div>
               )}
@@ -584,7 +693,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
 
       {!liveOn && phase === "result" && shown && (() => {
         const inConversation = followup !== null;
-        const canAsk = canAskFollowup(part, thread, shown.recognizedText);
+        const canAsk = !homework && canAskFollowup(part, thread, shown.recognizedText);
         const atLimit = inConversation && !canAsk && (part === "part1" || part === "part3") && thread.length + 1 >= MAX_FOLLOWUP_TURNS;
         // In a conversation "Next" ends it and goes on with the set: the next set question after
         // the one that started it, or a new set after the last one.
@@ -593,14 +702,30 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
             ? t("ielts.followup.continueSet")
             : t("ielts.followup.continueQuestion")
           : part === "part2" || qIndex + 1 >= set.questions.length
-            ? t("ielts.nextSet")
+            ? homework
+              ? homework.finishLabel
+              : t("ielts.nextSet")
             : t("ielts.nextQuestion");
         return (
+          <>
+          {homework && error && (
+            <div ref={refusalRef} tabIndex={-1} role="alert" className="ds-card" style={{ padding: "var(--ds-card-pad-sm) var(--ds-card-pad)", fontSize: "var(--text-sm)", color: "var(--ds-danger)", scrollMarginTop: 80 }}>
+              {error}
+            </div>
+          )}
           <IeltsAnswerResult
             key={shown.id}
             attempt={shown}
             pendingSecs={pendingSecs}
-            onAgain={reset}
+            onAgain={
+              homework && triesHere <= 0
+                ? undefined
+                : () => {
+                    lastResultRef.current = shown;
+                    reset();
+                    setFocusTarget("record");
+                  }
+            }
             onNext={nextQuestion}
             nextLabel={nextLabel}
             disabled={asking}
@@ -627,6 +752,7 @@ export function IeltsPractice({ part }: { part: IeltsPart }) {
               )
             }
           />
+          </>
         );
       })()}
     </div>

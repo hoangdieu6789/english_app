@@ -71,9 +71,10 @@ test("a join code opened while signed out survives sign-in once, for an hour", (
   assert.equal(takePendingJoinPath(broken, now), null, "blocked storage never throws");
 });
 
-test("consent v2 lists the e-mail and the join date (the teacher's member list shows both)", () => {
-  assert.equal(CLASS_CONSENT_VERSION, "2026-12-class-v2");
+test("consent v3 lists the e-mail, the join date (v2) and class homework results (CLS-002)", () => {
+  assert.equal(CLASS_CONSENT_VERSION, "2026-12-class-v3");
   assert.ok(CLASS_SHARED.includes("email") && CLASS_SHARED.includes("joined"));
+  for (const k of ["homeworkDone", "homeworkBands", "homeworkWords"]) assert.ok(CLASS_SHARED.includes(k), k);
 });
 
 test("consent version and shared fields match the backend", () => {

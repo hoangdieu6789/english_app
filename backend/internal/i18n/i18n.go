@@ -129,6 +129,33 @@ const (
 	MsgClassMemberAbsent    = "class_member_absent"
 	MsgClassRemoved         = "class_removed"
 	MsgClassCodeDays        = "class_code_days"
+
+	// CLS-002 class assignments and seats.
+	MsgHwNotFound         = "assignment_not_found"
+	MsgHwClosed           = "assignment_closed"
+	MsgHwItemMismatch     = "assignment_item_mismatch"
+	MsgHwNoTries          = "assignment_no_tries"
+	MsgHwTooMany          = "assignment_too_many"
+	MsgHwHasResults       = "assignment_has_results"
+	MsgHwInvalid          = "assignment_invalid"
+	MsgHwNote             = "assignment_note"
+	MsgHwDue              = "assignment_due"
+	MsgHwTitle            = "assignment_title_invalid"
+	MsgHwTitleHidden      = "assignment_title_hidden"
+	MsgHwTitleBlank       = "assignment_title_blank"
+	MsgHwClassArchived    = "assignment_class_archived"
+	MsgHwReopenDue        = "assignment_reopen_due"
+	MsgClassHasPaidSeats  = "class_has_paid_seats"
+	MsgHwPoolEmpty        = "homework_pool_empty"
+	MsgHwPoolDaily        = "homework_pool_daily"
+	MsgWordCount          = "word_count"
+	MsgWordUnknown        = "word_unknown"
+	MsgSeatInvalid        = "seat_invalid"
+	MsgSeatAmount         = "seat_amount"
+	MsgSeatTrialUsed      = "seat_trial_used"
+	MsgSeatFoundingClosed = "seat_founding_closed"
+	MsgSeatNotTeacher     = "seat_not_teacher"
+	MsgSeatNotFound       = "seat_not_found"
 )
 
 var backendMessages = map[string]map[string]string{
@@ -178,6 +205,31 @@ var backendMessages = map[string]map[string]string{
 		MsgClassMemberAbsent:     "Học viên này không còn trong lớp.",
 		MsgClassRemoved:          "Giáo viên đã cho bạn rời lớp này. Hãy xin giáo viên mã mới nếu muốn vào lại.",
 		MsgClassCodeDays:         "Mã tham gia dùng được từ 1 đến 90 ngày.",
+		MsgHwNotFound:            "Bài tập này không còn (bạn đã rời lớp hoặc giáo viên đã xoá).",
+		MsgHwClosed:              "Giáo viên đã đóng bài tập này nên không nộp thêm được.",
+		MsgHwItemMismatch:        "Câu này không thuộc bài tập. Hãy mở lại bài tập từ danh sách Bài tập.",
+		MsgHwNoTries:             "Bạn đã dùng hết %d lần chấm của câu này. Kết quả lần cuối được giữ lại.",
+		MsgHwTooMany:             "Lớp đã có quá nhiều bài tập (tối đa %d bài đang mở và %d bài mới mỗi ngày). Hãy đóng bớt bài cũ.",
+		MsgHwHasResults:          "Đã có học viên nộp bài nên không xoá được. Hãy đóng bài tập thay vì xoá.",
+		MsgHwInvalid:             "Bài tập chưa hợp lệ. Kiểm tra loại bài, chủ đề và tiêu đề (1–80 ký tự).",
+		MsgHwNote:                "Lời nhắn tối đa 500 ký tự và không được chứa ký tự ẩn.",
+		MsgHwDue:                 "Hạn nộp phải sau thời điểm hiện tại và trong vòng 180 ngày.",
+		MsgHwTitle:               "Tiêu đề bài tập cần từ 1 đến 80 ký tự.",
+		MsgHwTitleHidden:         "Tiêu đề bài tập không được chứa ký tự ẩn (ký tự điều khiển hoặc định dạng).",
+		MsgHwTitleBlank:          "Tiêu đề bài tập cần ít nhất một chữ, số, biểu tượng hoặc emoji nhìn thấy được.",
+		MsgHwClassArchived:       "Lớp đã được lưu trữ nên không mở lại bài tập được. Hãy mở lại lớp trước.",
+		MsgHwReopenDue:           "Hạn nộp đã qua hơn 30 ngày. Hãy đặt hạn nộp mới rồi mở lại bài tập.",
+		MsgHwPoolEmpty:           "Lớp đã dùng hết lượt chấm AI của tháng này; giáo viên có thể thêm lượt.",
+		MsgHwPoolDaily:           "Hôm nay bạn đã dùng hết %d lượt chấm do lớp trả. Hãy thử lại vào ngày mai.",
+		MsgClassHasPaidSeats:     "Lớp còn chỗ đã thanh toán đang dùng nên không xoá được. Hãy lưu trữ lớp, hoặc liên hệ quản trị viên để chuyển hay huỷ chỗ trước.",
+		MsgWordCount:             "Danh sách cần từ %d đến %d từ khác nhau.",
+		MsgWordUnknown:           "Các từ này chưa có trong danh sách từ của ứng dụng: %s.",
+		MsgSeatInvalid:           "Thông tin cấp chỗ chưa hợp lệ. Kiểm tra số chỗ, số tháng, nguồn và mã giao dịch.",
+		MsgSeatAmount:            "Số tiền phải đúng %d ₫ cho gói này.",
+		MsgSeatTrialUsed:         "Giáo viên này đã dùng gói dùng thử 30 ngày.",
+		MsgSeatFoundingClosed:    "Giá sáng lập chỉ dành cho 10 giáo viên đầu tiên, trong 12 tháng kể từ lần đầu.",
+		MsgSeatNotTeacher:        "Lớp này không thuộc một giáo viên đang hoạt động.",
+		MsgSeatNotFound:          "Không tìm thấy lượt cấp chỗ này.",
 		"feature_speech_scoring": "chấm phát âm",
 		"feature_ielts_grading":  "báo cáo band AI đầy đủ",
 		"feature_mock_tests":     "thi thử",
@@ -242,6 +294,31 @@ var backendMessages = map[string]map[string]string{
 		MsgClassMemberAbsent:     "This learner is no longer in the class.",
 		MsgClassRemoved:          "Your teacher removed you from this class. Ask them for a new code to join again.",
 		MsgClassCodeDays:         "A join code can work for 1 to 90 days.",
+		MsgHwNotFound:            "This assignment is not available (you left the class or the teacher removed it).",
+		MsgHwClosed:              "Your teacher closed this assignment, so it takes no more answers.",
+		MsgHwItemMismatch:        "This question is not part of the assignment. Open the assignment again from your homework list.",
+		MsgHwNoTries:             "You have used all %d graded tries for this question. Your last result is kept.",
+		MsgHwTooMany:             "This class has too many assignments (at most %d open and %d new a day). Close an old one first.",
+		MsgHwHasResults:          "Learners have already answered, so it can't be deleted. Close the assignment instead.",
+		MsgHwInvalid:             "The assignment is not valid. Check the type, the topic and the title (1-80 characters).",
+		MsgHwNote:                "A note can have at most 500 characters and no hidden characters.",
+		MsgHwDue:                 "The due date must be in the future and within 180 days.",
+		MsgHwTitle:               "An assignment title needs 1 to 80 characters.",
+		MsgHwTitleHidden:         "An assignment title can't contain hidden characters (control or formatting marks).",
+		MsgHwTitleBlank:          "An assignment title needs at least one letter, digit, symbol or emoji that you can see.",
+		MsgHwClassArchived:       "The class is archived, so the assignment can't be reopened. Reopen the class first.",
+		MsgHwReopenDue:           "The due date was more than 30 days ago. Set a new due date, then reopen the assignment.",
+		MsgHwPoolEmpty:           "Your class has used this month's AI grading; your teacher can add more.",
+		MsgHwPoolDaily:           "You have used today's %d class-paid answers. Try again tomorrow.",
+		MsgClassHasPaidSeats:     "This class still has paid seats in use, so it can't be deleted. Archive the class, or ask an admin to move or cancel the seats first.",
+		MsgWordCount:             "A word list needs %d to %d different words.",
+		MsgWordUnknown:           "These words are not in the app word list yet: %s.",
+		MsgSeatInvalid:           "The seat grant is not valid. Check the seats, months, source and payment reference.",
+		MsgSeatAmount:            "The amount must be exactly %d VND for this grant.",
+		MsgSeatTrialUsed:         "This teacher already had the 30-day trial.",
+		MsgSeatFoundingClosed:    "The founding price is only for the first 10 teachers, for 12 months from their first grant.",
+		MsgSeatNotTeacher:        "This class does not belong to an active teacher.",
+		MsgSeatNotFound:          "Seat grant not found.",
 		"feature_speech_scoring": "pronunciation scorings",
 		"feature_ielts_grading":  "full AI band reports",
 		"feature_mock_tests":     "mock tests",

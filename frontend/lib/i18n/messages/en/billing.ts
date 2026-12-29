@@ -96,6 +96,8 @@ export const billing: Record<keyof typeof source, string> = {
   "upgrade.err": "Couldn't load the prices.",
 
   "rubric.reason.plan_limit": "your plan's AI reports are used up",
+  "rubric.reason.class_pool_empty": "your class's AI grading for this month is used up",
+  "rubric.reason.class_pool_daily": "today's class grading limit is reached",
   "rubric.locked.title": "Unlock with Premium",
   "rubric.locked.body": "Your plan's full AI band reports are used up. Pronunciation and fluency are still scored above.",
   "rubric.locked.cta": "See Premium",

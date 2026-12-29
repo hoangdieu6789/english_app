@@ -27,6 +27,10 @@ import (
 // class.progress.read); the class service filters every query by teacher_id. The class
 // join-code routes (POST /api/classes/preview, /join) have RequireAuth + a per-IP limit
 // (authRateLimit=true in the table) + a per-learner limit of wrong codes in Postgres.
+// CLS-002: POST /api/pronunciation/attempts and /word also take homework answers
+// (MeterHomework: shown as meter=<metric>|class_pool in the table): the class pool is billed
+// before the learner's plan. /api/assignments/* are the learner's homework (current members
+// only); /api/teacher/... assignment routes follow the P4 guards.
 
 // RouteMiddleware is the route middleware handlers put on their routes.
 type RouteMiddleware struct {
@@ -36,6 +40,10 @@ type RouteMiddleware struct {
 	// mock test (X-Mock-Test-Id) instead of a unit.
 	Meter       func(metric string) echo.MiddlewareFunc
 	MeterOrMock func(metric string) echo.MiddlewareFunc
+	// MeterHomework is Meter (mock: MeterOrMock) for routes that also take homework answers
+	// (CLS-002: assignmentId + position checked first, the class pool billed first);
+	// wordRoute: the item must be a word.
+	MeterHomework func(metric string, mock, wordRoute bool) echo.MiddlewareFunc
 	// AuthLimit guards the routes that take a password or an e-mail (per client IP);
 	// nil = no limit.
 	AuthLimit echo.MiddlewareFunc
@@ -80,13 +88,14 @@ type Handlers struct {
 	Admin         *AdminHandler       // /api/admin/* (SUB-001 P1)
 	Billing       *BillingHandler     // /api/me/entitlements, /api/billing/*, /api/events, /api/admin billing (P2)
 	Classes       *ClassHandler       // /api/teacher/*, /api/classes/*, /api/admin/classes (P4)
+	Homework      *HomeworkHandler    // assignments, class seats and pools (CLS-002)
 }
 
 // newRouteMiddleware is the route middleware of the real API: jwtAuth's guards and the auth
 // rate limit (may be nil).
 func newRouteMiddleware(jwtAuth *middleware.JWTAuth, authLimit echo.MiddlewareFunc) RouteMiddleware {
 	return RouteMiddleware{
-		RequireAuth: jwtAuth.RequireAuth, Meter: jwtAuth.Meter, MeterOrMock: jwtAuth.MeterOrMock, AuthLimit: authLimit,
+		RequireAuth: jwtAuth.RequireAuth, Meter: jwtAuth.Meter, MeterOrMock: jwtAuth.MeterOrMock, MeterHomework: jwtAuth.MeterHomework, AuthLimit: authLimit,
 		OptionalAuth:     jwtAuth.OptionalAuth,
 		ClientErrorLimit: middleware.NewAuthRateLimit(ClientErrorsPerMinute),
 		WebhookLimit:     middleware.NewAuthRateLimit(WebhooksPerMinute),
@@ -119,4 +128,5 @@ func registerRoutes(e *echo.Echo, mw RouteMiddleware, h Handlers) {
 	h.Admin.Routes(api, mw)
 	h.Billing.Routes(api, mw)
 	h.Classes.Routes(api, mw)
+	h.Homework.Routes(api, mw)
 }

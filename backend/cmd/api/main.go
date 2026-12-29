@@ -232,6 +232,11 @@ func main() {
 	)
 	pronunciationHandler := handler.NewPronunciationHandler(pronunciationService, ieltsQuestionService)
 	// Finish the background LLM step of attempts left pending by a restart.
+	// CLS-002: class assignments and seats. Homework answers are checked and billed (class
+	// pool first) in the meter; finished background grading copies the bands into results.
+	homeworkService := service.NewHomeworkService(billingDB, entitlements, cfg)
+	jwtAuth.SetHomework(homeworkService)
+	pronunciationService.SetGradedHook(homeworkService.AttemptGraded)
 	if n, err := pronunciationService.ResumePending(context.Background()); err != nil {
 		log.Printf("speaking rubric: resume pending grading: %v", err)
 	} else if n > 0 {
@@ -299,9 +304,23 @@ func main() {
 	listeningHandler := handler.NewListeningHandler(lessonService, notebookService, ttsCache, cfg.AudioPublicURLPrefix)
 	listeningHandler.LimitTTSMisses(entitlements) // tts_clips per plan (cache misses only)
 	pronunciationHandler.UseEntitlements(entitlements)
+	pronunciationHandler.UseHomework(homeworkService)
 	ieltsHandler.UseMockSessions(entitlements)
 	// Usage counters older than 90 days and usage events older than 180 days: once a day.
 	safego.Go(nil, "usage clean-up", func() { entitlements.RunCleanup(bgCtx, time.Hour) })
+	// Homework results of closed assignments past 180 days, old class pool counters: daily.
+	safego.Go(nil, "homework clean-up", func() {
+		t := time.NewTicker(24 * time.Hour)
+		defer t.Stop()
+		for {
+			homeworkService.Cleanup(bgCtx)
+			select {
+			case <-bgCtx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	})
 	// payOS: reconcile pending orders every 10 minutes (lost webhooks, closed tabs); bad
 	// webhook calls are deleted after 30 days.
 	if billingService.Provider() != nil {
@@ -342,7 +361,7 @@ func main() {
 	e.Use(requestBodyLimit())
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
 		AllowOrigins:     []string{cfg.FrontendOrigin},
-		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete},
+		AllowMethods:     []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
 		AllowCredentials: true,
 	}))
 	e.Use(gzipResponses(cfg.AudioPublicURLPrefix))
@@ -369,7 +388,8 @@ func main() {
 		Admin:        adminHandler,
 		Billing:      handler.NewBillingHandler(entitlements, billingService).WithReminders(reminders),
 		// SUB-001 P4: teachers, classes, join codes, summary-only class progress.
-		Classes: handler.NewClassHandler(service.NewClassService(repository.NewClassRepository(pool), repository.NewClassTxRunner(pool), cfg)),
+		Classes:  handler.NewClassHandler(service.NewClassService(repository.NewClassRepository(pool), repository.NewClassTxRunner(pool), cfg)),
+		Homework: handler.NewHomeworkHandler(homeworkService),
 	})
 
 	// Liveness: no DB (a DB outage must not restart the pod). Readiness with a DB ping is

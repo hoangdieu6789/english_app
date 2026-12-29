@@ -10,6 +10,7 @@
 
 import { mockTestHeader } from "@/lib/billing";
 import { getCurrentLang } from "@/lib/i18n/current";
+import { authPathWithNext, keepAsNext } from "@/lib/next-path";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080/api";
 
@@ -63,8 +64,10 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (typeof window !== "undefined" && !onAuthPage) {
     // A full page load on purpose: the session is gone, so drop all in-memory state (React Query
     // cache, stores). This plain module has no router to call.
+    // A homework link opened while signed out (CLS-002, Zalo) comes back after sign-in.
+    const path = window.location.pathname;
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/login");
+    window.location.assign(keepAsNext(path) ? authPathWithNext("/login", path) : "/login");
   }
   return res;
 }

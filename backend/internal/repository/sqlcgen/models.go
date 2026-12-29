@@ -64,6 +64,59 @@ type Class struct {
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ClassAssignment struct {
+	ID            uuid.UUID          `json:"id"`
+	ClassID       uuid.UUID          `json:"class_id"`
+	CreatedBy     uuid.UUID          `json:"created_by"`
+	Kind          string             `json:"kind"`
+	Title         string             `json:"title"`
+	Note          string             `json:"note"`
+	QuestionSetID pgtype.UUID        `json:"question_set_id"`
+	DueAt         pgtype.Timestamptz `json:"due_at"`
+	ClosedAt      pgtype.Timestamptz `json:"closed_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ClassAssignmentAttempt struct {
+	AttemptID    uuid.UUID          `json:"attempt_id"`
+	AssignmentID uuid.UUID          `json:"assignment_id"`
+	Position     int32              `json:"position"`
+	UserID       uuid.UUID          `json:"user_id"`
+	GradedBy     string             `json:"graded_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type ClassAssignmentItem struct {
+	AssignmentID uuid.UUID   `json:"assignment_id"`
+	Position     int32       `json:"position"`
+	TaskType     string      `json:"task_type"`
+	Prompt       string      `json:"prompt"`
+	Points       []string    `json:"points"`
+	VocabWordID  pgtype.UUID `json:"vocab_word_id"`
+}
+
+type ClassAssignmentResult struct {
+	AssignmentID uuid.UUID          `json:"assignment_id"`
+	Position     int32              `json:"position"`
+	UserID       uuid.UUID          `json:"user_id"`
+	AttemptID    pgtype.UUID        `json:"attempt_id"`
+	Tries        int32              `json:"tries"`
+	Band         pgtype.Numeric     `json:"band"`
+	Criteria     []byte             `json:"criteria"`
+	Score        pgtype.Float4      `json:"score"`
+	GradedBy     pgtype.Text        `json:"graded_by"`
+	FirstAt      pgtype.Timestamptz `json:"first_at"`
+	LastAt       pgtype.Timestamptz `json:"last_at"`
+}
+
+type ClassAssignmentTry struct {
+	AssignmentID uuid.UUID `json:"assignment_id"`
+	Position     int32     `json:"position"`
+	UserKey      []byte    `json:"user_key"`
+	Tries        int32     `json:"tries"`
+}
+
 type ClassJoinAttempt struct {
 	UserID      uuid.UUID          `json:"user_id"`
 	WindowStart pgtype.Timestamptz `json:"window_start"`
@@ -79,6 +132,40 @@ type ClassMember struct {
 	ConsentedAt    pgtype.Timestamptz `json:"consented_at"`
 	LeftAt         pgtype.Timestamptz `json:"left_at"`
 	LeftReason     pgtype.Text        `json:"left_reason"`
+}
+
+type ClassPoolDaily struct {
+	UserID    uuid.UUID          `json:"user_id"`
+	Metric    string             `json:"metric"`
+	Day       pgtype.Date        `json:"day"`
+	Used      int32              `json:"used"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ClassPoolUsage struct {
+	ClassID     uuid.UUID          `json:"class_id"`
+	Metric      string             `json:"metric"`
+	PeriodStart pgtype.Date        `json:"period_start"`
+	Used        int32              `json:"used"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ClassSeatGrant struct {
+	ID         uuid.UUID          `json:"id"`
+	ClassID    pgtype.UUID        `json:"class_id"`
+	TeacherID  uuid.UUID          `json:"teacher_id"`
+	Seats      int32              `json:"seats"`
+	Source     string             `json:"source"`
+	Months     int32              `json:"months"`
+	StartsAt   pgtype.Timestamptz `json:"starts_at"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
+	AmountVnd  pgtype.Int8        `json:"amount_vnd"`
+	PaymentRef pgtype.Text        `json:"payment_ref"`
+	Reason     pgtype.Text        `json:"reason"`
+	CreatedBy  pgtype.UUID        `json:"created_by"`
+	CanceledAt pgtype.Timestamptz `json:"canceled_at"`
+	CanceledBy pgtype.UUID        `json:"canceled_by"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type DictationAttempt struct {
@@ -435,14 +522,15 @@ type UsageCounter struct {
 }
 
 type UsageEvent struct {
-	ID        int64              `json:"id"`
-	UserID    pgtype.UUID        `json:"user_id"`
-	Metric    string             `json:"metric"`
-	Provider  string             `json:"provider"`
-	Unit      string             `json:"unit"`
-	Units     pgtype.Numeric     `json:"units"`
-	CoveredBy pgtype.Text        `json:"covered_by"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ID           int64              `json:"id"`
+	UserID       pgtype.UUID        `json:"user_id"`
+	Metric       string             `json:"metric"`
+	Provider     string             `json:"provider"`
+	Unit         string             `json:"unit"`
+	Units        pgtype.Numeric     `json:"units"`
+	CoveredBy    pgtype.Text        `json:"covered_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	AssignmentID pgtype.UUID        `json:"assignment_id"`
 }
 
 type User struct {

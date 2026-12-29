@@ -48,6 +48,14 @@ type ClassRepository interface {
 	AddMember(ctx context.Context, classID, userID uuid.UUID, consentVersion string) (joinedAt time.Time, created, reconsented bool, err error)
 	ListForLearner(ctx context.Context, userID uuid.UUID) ([]domain.LearnerClass, error)
 	Leave(ctx context.Context, classID, userID uuid.UUID) error // ErrNotFound when not a current member
+	// DeleteHomeworkResults deletes a learner's homework results of a class with their
+	// attempt links and unlinks their homework usage events (CLS-002: on leave / remove, and
+	// on a re-join); returns how many results. The try counts stay. Call inside InTx.
+	DeleteHomeworkResults(ctx context.Context, classID, userID uuid.UUID) (int64, error)
+	// ActivePaidSeats: paid seats (VietQR transfer, founding price) of the class active at now.
+	ActivePaidSeats(ctx context.Context, classID uuid.UUID, now time.Time) (int, error)
+	// UnlinkClassUsage removes the class's assignments from usage events (class delete).
+	UnlinkClassUsage(ctx context.Context, classID uuid.UUID) error
 
 	AdminList(ctx context.Context, f domain.ClassFilter) ([]domain.AdminClass, int64, error)
 	InsertAudit(ctx context.Context, rec domain.AuditRecord) error
@@ -304,6 +312,30 @@ func (r *classRepository) ListForLearner(ctx context.Context, userID uuid.UUID) 
 func (r *classRepository) Leave(ctx context.Context, classID, userID uuid.UUID) error {
 	_, err := r.q.ClassLeave(ctx, sqlcgen.ClassLeaveParams{ClassID: classID, UserID: userID})
 	return notFound(err)
+}
+
+func (r *classRepository) DeleteHomeworkResults(ctx context.Context, classID, userID uuid.UUID) (int64, error) {
+	n, err := r.q.HwDeleteMemberResults(ctx, sqlcgen.HwDeleteMemberResultsParams{ClassID: classID, UserID: userID})
+	if err != nil {
+		return 0, err
+	}
+	if _, err := r.q.HwDeleteMemberLinks(ctx, sqlcgen.HwDeleteMemberLinksParams{ClassID: classID, UserID: userID}); err != nil {
+		return 0, err
+	}
+	if _, err := r.q.HwUnlinkMemberUsage(ctx, sqlcgen.HwUnlinkMemberUsageParams{ClassID: classID, UserID: pgtype.UUID{Bytes: userID, Valid: true}}); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func (r *classRepository) ActivePaidSeats(ctx context.Context, classID uuid.UUID, now time.Time) (int, error) {
+	n, err := r.q.ClassActivePaidSeats(ctx, sqlcgen.ClassActivePaidSeatsParams{ClassID: pgtype.UUID{Bytes: classID, Valid: true}, Now: TS(now)})
+	return int(n), err
+}
+
+func (r *classRepository) UnlinkClassUsage(ctx context.Context, classID uuid.UUID) error {
+	_, err := r.q.HwUnlinkClassUsage(ctx, classID)
+	return err
 }
 
 func (r *classRepository) AdminList(ctx context.Context, f domain.ClassFilter) ([]domain.AdminClass, int64, error) {
