@@ -9,6 +9,7 @@
 // import() when a page is shown in it (lib/i18n/index.tsx waits for it before the first render,
 // on the server and in the browser, so no text shows in the wrong language).
 import { vi } from "./messages/vi";
+import { bootStep, createMessageStore, type BootEnv } from "./loader";
 
 export type MessageKey = keyof typeof vi;
 export type Messages = Record<MessageKey, string>;
@@ -31,41 +32,81 @@ const LOADERS: Record<Exclude<Lang, "vi">, () => Promise<Messages>> = {
   en: () => import("./messages/en").then((m) => m.en),
 };
 
-const loaded: Partial<Record<Lang, Messages>> = { vi };
+// sessionStorage flag of the first-render fallback (lib/i18n/loader.ts → bootStep).
+const BOOT_FLAG = "speakup.langBoot";
+
+function bootEnv(): BootEnv {
+  return {
+    getFlag: () => window.sessionStorage.getItem(BOOT_FLAG),
+    setFlag: (v) => window.sessionStorage.setItem(BOOT_FLAG, v),
+    saveDefaultLang: () => {
+      try {
+        document.cookie = `${LANG_COOKIE}=${DEFAULT_LANG}; path=/; max-age=31536000; samesite=lax`;
+        window.localStorage.setItem("speakup.lang", DEFAULT_LANG);
+      } catch {
+        // localStorage may be blocked; the cookie is what the server reads
+      }
+      return document.cookie.split("; ").includes(`${LANG_COOKIE}=${DEFAULT_LANG}`);
+    },
+    reload: () => window.location.reload(),
+  };
+}
 
 // One promise per language, marked fulfilled once loaded (React's thenable fields), so React's
 // use() returns the messages at once, with no suspend, after the first load.
-type MessagesPromise = Promise<Messages> & { status?: "fulfilled"; value?: Messages };
-function settle(p: MessagesPromise, m: Messages): Messages {
-  p.status = "fulfilled";
-  p.value = m;
-  return m;
-}
-const promises: Partial<Record<Lang, MessagesPromise>> = {};
-const viPromise: MessagesPromise = Promise.resolve(vi);
-settle(viPromise, vi);
-promises.vi = viPromise;
+const store = createMessageStore<Lang, Messages>({
+  preloaded: { vi },
+  loader: (lang) => LOADERS[lang as Exclude<Lang, "vi">](),
+  onBootOk: (lang) => {
+    try {
+      const f = window.sessionStorage.getItem(BOOT_FLAG);
+      if (f === lang || f === `${lang}:fallback`) window.sessionStorage.removeItem(BOOT_FLAG);
+    } catch {
+      // no storage: nothing to clear
+    }
+  },
+  onBootFail: (lang, err) => {
+    if (typeof window === "undefined") return Promise.reject(err); // server: an error page, never mixed texts
+    const step = bootStep(lang, bootEnv());
+    // A reload is coming: keep the server's HTML on screen (never hydrate it with other texts).
+    if (step !== "render-default") return new Promise<Messages>(() => {});
+    return Promise.resolve(DEFAULT_MESSAGES);
+  },
+});
 
 /** The messages of lang when they are already loaded (always for the default language). */
 export function loadedMessages(lang: Lang): Messages | undefined {
-  return loaded[lang];
+  return store.loaded(lang);
 }
 
 /**
  * Loads the messages of lang: one shared promise per language, fulfilled in place, for React's
- * use(). A chunk that cannot load gives the default language's messages: the page stays usable
- * (in Vietnamese) until the next page load.
+ * use(). It rejects when the chunk cannot load, and that failure is not kept: the next call tries
+ * again (lib/i18n/index.tsx keeps the current language and shows an error).
  */
 export function loadMessages(lang: Lang): Promise<Messages> {
-  let p = promises[lang];
-  if (!p) {
-    const next: MessagesPromise = LOADERS[lang as Exclude<Lang, "vi">]().then(
-      (m) => settle(next, (loaded[lang] = m)),
-      () => settle(next, DEFAULT_MESSAGES),
-    );
-    p = promises[lang] = next;
+  return store.load(lang);
+}
+
+/**
+ * The messages for the first render of a page the server sent in lang: one retry, then a guarded
+ * reload, then the default language (lib/i18n/loader.ts → bootStep). Never rejects in the browser.
+ */
+export function bootMessages(lang: Lang): Promise<Messages> {
+  return store.boot(lang);
+}
+
+/** True once, on the page after the first-render fallback switched to the default language
+ *  because lang could not load (the language picker shows why). */
+export function takeBootFallback(): boolean {
+  try {
+    const f = window.sessionStorage.getItem(BOOT_FLAG);
+    if (!f?.endsWith(":fallback")) return false;
+    window.sessionStorage.removeItem(BOOT_FLAG);
+    return true;
+  } catch {
+    return false;
   }
-  return p;
 }
 
 export function isLang(v: unknown): v is Lang {

@@ -18,6 +18,7 @@ export const common: Record<keyof typeof source, string> = {
   "common.later": "Later",
   "common.language": "Language",
   "common.languageHint": "The interface, AI feedback, pronunciation tips, model answers and word meanings use this language.",
+  "common.languageLoadFailed": "Could not load this language. Check your connection and try again.",
   "common.micDenied": "Cannot use the microphone. Check the browser permission.",
   "common.noAudio": "No audio was recorded.",
   "common.scoringFailed": "Scoring failed. Try again.",

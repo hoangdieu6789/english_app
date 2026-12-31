@@ -1,20 +1,23 @@
 "use client";
 
 import { createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { LANGUAGES, DEFAULT_LANG, DEFAULT_MESSAGES, LANG_COOKIE, isLang, loadMessages, loadedMessages, type Lang, type MessageKey, type Messages } from "./languages";
+import { LANGUAGES, DEFAULT_LANG, DEFAULT_MESSAGES, LANG_COOKIE, bootMessages, isLang, loadMessages, loadedMessages, type Lang, type MessageKey, type Messages } from "./languages";
+import { switchLanguage, type SwitchResult } from "./loader";
 import { apiFetch } from "@/lib/http";
 import { getCurrentLang, setCurrentLang } from "./current";
 import { formatMessage, type Params } from "./format";
 
-export { LANGUAGES, DEFAULT_LANG, isLang, type Lang, type MessageKey } from "./languages";
+export { LANGUAGES, DEFAULT_LANG, isLang, takeBootFallback, type Lang, type MessageKey } from "./languages";
+export type { SwitchResult } from "./loader";
 
 const STORAGE_KEY = "speakup.lang";
 
 // A page served in another language than the default (<html lang> from the root layout): start
 // loading its messages now, while React is still starting, so hydration waits as little as possible.
+// bootMessages never rejects in the browser (retry, guarded reload, see lib/i18n/loader.ts).
 if (typeof document !== "undefined") {
   const l = document.documentElement.lang;
-  if (isLang(l) && l !== DEFAULT_LANG) void loadMessages(l);
+  if (isLang(l) && l !== DEFAULT_LANG) void bootMessages(l);
 }
 
 export function getLang(): Lang {
@@ -49,8 +52,9 @@ type I18n = {
   locale: string; // for dates and numbers (vi-VN, en-US, ...)
   t: (key: MessageKey, params?: Params) => string;
   /** Changes the language (after its messages are loaded); sync=true also saves it on the server
-   *  (signed-in pages). */
-  setLang: (lang: Lang, sync?: boolean) => Promise<void>;
+   *  (signed-in pages). "failed": the messages could not load, the language stays as it was and
+   *  nothing is saved (show common.languageLoadFailed); "stale": a newer choice came meanwhile. */
+  setLang: (lang: Lang, sync?: boolean) => Promise<SwitchResult>;
 };
 
 const I18nContext = createContext<I18n | null>(null);
@@ -65,10 +69,13 @@ export function I18nProvider({ initialLang, children }: { initialLang: Lang; chi
   const [lang, setLangState] = useState<Lang>(initialLang);
   // The latest language asked for: a slower load of an older choice must not win.
   const wanted = useRef<Lang>(initialLang);
+  const shown = useRef<Lang>(initialLang);
   setCurrentLang(lang);
   // Always one use() call (React needs the same calls on every render): the promise of a loaded
   // language is already fulfilled, so only the first render of a language that is not loaded waits.
-  const messages = use(loadMessages(lang));
+  // The server's language goes through bootMessages (retry, then a guarded reload instead of
+  // hydrating its HTML with other texts); a language picked later is loaded before setLang shows it.
+  const messages = use(lang === initialLang ? bootMessages(lang) : loadMessages(lang));
 
   useEffect(() => {
     setCurrentLang(lang);
@@ -77,14 +84,21 @@ export function I18nProvider({ initialLang, children }: { initialLang: Lang; chi
     window.localStorage.setItem(STORAGE_KEY, lang);
   }, [lang]);
 
-  const setLang = useCallback(async (next: Lang, sync = false) => {
-    wanted.current = next;
-    await loadMessages(next);
-    if (wanted.current !== next) return;
-    setCurrentLang(next);
-    setLangState(next);
-    if (sync) await saveLang(next);
-  }, []);
+  const setLang = useCallback(
+    (next: Lang, sync = false) =>
+      switchLanguage(next, {
+        load: loadMessages,
+        wanted,
+        current: () => shown.current,
+        apply: (l) => {
+          shown.current = l;
+          setCurrentLang(l);
+          setLangState(l);
+        },
+        save: sync ? saveLang : undefined,
+      }),
+    [],
+  );
 
   const value = useMemo<I18n>(
     () => ({ lang, locale: localeOf(lang), t: (key, params) => format(messages, lang, key, params), setLang }),

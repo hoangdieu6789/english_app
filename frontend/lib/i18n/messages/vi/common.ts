@@ -17,6 +17,7 @@ export const common = {
   "common.later": "Để sau",
   "common.language": "Ngôn ngữ",
   "common.languageHint": "Giao diện, nhận xét của AI, gợi ý phát âm, câu trả lời mẫu và nghĩa từ vựng dùng ngôn ngữ này.",
+  "common.languageLoadFailed": "Không tải được ngôn ngữ này. Kiểm tra mạng rồi thử lại.",
   "common.micDenied": "Không truy cập được microphone. Kiểm tra quyền trình duyệt.",
   "common.noAudio": "Không thu được âm thanh.",
   "common.scoringFailed": "Chấm điểm thất bại. Thử lại.",
