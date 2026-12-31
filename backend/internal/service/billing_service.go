@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -157,6 +158,8 @@ type BillingService struct {
 	// answeredAt: when payOS last answered a status call in this process (UnixNano, 0 = never);
 	// the end of a reconcile run resolves a quiet outage alert only after such an answer.
 	answeredAt atomic.Int64
+	// bg: background payOS cancels after a webhook answer (cancelOpenCodesLater; Wait).
+	bg sync.WaitGroup
 }
 
 // NewBillingService returns the service.

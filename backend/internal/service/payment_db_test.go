@@ -43,6 +43,7 @@ func newPayEnv(t *testing.T, poll time.Duration) *payEnv {
 			(SELECT id FROM payment_orders WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1))
 			OR reference LIKE 'FT-TEST-%' OR kind = 'provider_unavailable'`, "%@"+env.tag)
 	})
+	t.Cleanup(env.bill.Wait) // runs first: background payOS cancels after webhooks (CODE-36)
 	return pe
 }
 

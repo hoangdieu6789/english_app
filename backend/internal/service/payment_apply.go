@@ -22,6 +22,7 @@ import (
 	"englishapp/backend/internal/rbac"
 	"englishapp/backend/internal/repository"
 	"englishapp/backend/internal/repository/sqlcgen"
+	"englishapp/backend/internal/safego"
 )
 
 // SUB-001 P3: applying what payOS reports (polling, the reconcile job, the webhook, check
@@ -1144,8 +1145,9 @@ func (s *BillingService) HandleWebhook(ctx context.Context, body []byte, remoteI
 	finish(outcome, nil)
 	if outcome == "paid" {
 		// Paid (maybe on a replaced link): close every other link of the order that could still
-		// take money, the current one and replaced ones whose earlier cancel failed.
-		s.cancelOpenCodes(ctx, paidOn, ev.OrderCode, "paid on another link")
+		// take money, the current one and replaced ones whose earlier cancel failed. In the
+		// background, after the answer (CODE-36).
+		s.cancelOpenCodesLater(ctx, paidOn, ev.OrderCode, "paid on another link")
 	}
 	return res, nil
 }
@@ -1324,21 +1326,62 @@ func (s *BillingService) cancelOpenCodes(ctx context.Context, o sqlcgen.PaymentO
 	if s.provider == nil || o.Provider != ProviderPayOS {
 		return
 	}
-	ctx = context.WithoutCancel(ctx)
+	s.cancelCodes(context.WithoutCancel(ctx), o, paidCode, reason)
+}
+
+// cancelLinksTimeout bounds one background run of cancelOpenCodesLater (each payOS call also
+// has CallTimeout).
+const cancelLinksTimeout = 2 * time.Minute
+
+// cancelOpenCodesLater is cancelOpenCodes in the background (CODE-36): the payOS webhook
+// answers first instead of waiting N x CallTimeout for the cancels of replaced links (a slow
+// answer makes payOS retry: duplicate webhook rows, log noise). The grant is already
+// committed and cancelOpenCodes never changes the DB, so nothing waits on it; each failure and
+// the run's result are logged. Wait waits for these runs (tests, shutdown).
+func (s *BillingService) cancelOpenCodesLater(ctx context.Context, o sqlcgen.PaymentOrder, paidCode int64, reason string) {
+	if s.provider == nil || o.Provider != ProviderPayOS {
+		return
+	}
+	ctx = context.WithoutCancel(ctx) // the request ends with the answer
+	s.bg.Add(1)
+	safego.Go(nil, "payos cancel open links", func() {
+		defer s.bg.Done()
+		cctx, cancel := context.WithTimeout(ctx, cancelLinksTimeout)
+		defer cancel()
+		if tried, failed := s.cancelCodes(cctx, o, paidCode, reason); tried > 0 {
+			log.Printf("payos: order %s paid via %d: canceled %d other open link(s) after the answer, %d failed", o.ID, paidCode, tried-failed, failed)
+		}
+	})
+}
+
+// Wait blocks until the background payOS cancels have finished.
+func (s *BillingService) Wait() { s.bg.Wait() }
+
+// cancelCodes cancels the open links of o except paidCode; tried/failed count the cancels
+// (each failure is logged).
+func (s *BillingService) cancelCodes(ctx context.Context, o sqlcgen.PaymentOrder, paidCode int64, reason string) (tried, failed int) {
 	codes, err := s.db.ListOrderCodes(ctx, o.ID)
 	if err != nil {
 		log.Printf("payos: codes of order %s: %v", o.ID, err)
-		return
+		return 0, 0
 	}
 	for _, c := range codes {
 		if c.ProviderOrderCode == paidCode || finalCodeStatus(c.LastStatus.String) {
+			continue
+		}
+		tried++
+		if ctx.Err() != nil {
+			failed++
+			log.Printf("payos: cancel link %d of order %s: not tried (%v)", c.ProviderOrderCode, o.ID, ctx.Err())
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, s.pay.CallTimeout)
 		err := s.provider.Cancel(cctx, c.ProviderOrderCode, reason)
 		cancel()
 		if err != nil {
+			failed++
 			log.Printf("payos: cancel link %d of order %s: %v", c.ProviderOrderCode, o.ID, err)
 		}
 	}
+	return tried, failed
 }

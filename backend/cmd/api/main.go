@@ -432,7 +432,7 @@ func main() {
 	waitCtx, cancelWait := context.WithDeadline(context.Background(), deadline)
 	defer cancelWait()
 	if !waitFor(waitCtx, pronunciationService.Wait, lessonService.Wait, vocabService.Wait,
-		ieltsQuestionService.Wait, practiceSentenceService.Wait) {
+		ieltsQuestionService.Wait, practiceSentenceService.Wait, billingService.Wait) {
 		log.Printf("shutdown: background work still running; pending grading is resumed at the next start, unfinished question/sentence refills are dropped")
 		return // a goroutine may still hold a DB connection, and pool.Close would wait for it
 	}
