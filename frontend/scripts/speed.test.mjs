@@ -21,6 +21,8 @@ test("only the default language is imported statically; others load with import(
 test("query defaults: 30 s for every query, 5 min for /auth/me", () => {
   assert.match(src("lib/react-query-provider.tsx"), /staleTime: 30_000/);
   assert.match(src("lib/auth-api.ts"), /queryFn: authApi\.me,\s*retry: false,\s*staleTime: 5 \* 60_000,/);
+  // ...but a focus always refetches it (sign-in or role change in another tab).
+  assert.match(src("lib/auth-api.ts"), /refetchOnWindowFocus: "always",/);
 });
 
 test("the app header uses the small endpoints and does not wait for /auth/me", () => {

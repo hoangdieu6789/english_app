@@ -33,6 +33,8 @@ export const meQuery = {
   queryFn: authApi.me,
   retry: false,
   staleTime: 5 * 60_000,
+  // Focus refetches it even while fresh: a sign-in or role change in another tab shows on return.
+  refetchOnWindowFocus: "always",
 } as const;
 
 /** GET /auth/invite/:token (public). */
