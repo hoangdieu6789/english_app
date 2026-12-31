@@ -20,6 +20,22 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Checks
+
+CI runs `npx tsc --noEmit -p tsconfig.json`, `npm run lint`, `npm run check-ui` and `npm test`.
+
+First-load JS budget (not in CI: CI does not run `next build`, which takes a few minutes). After
+`npx next build`, run:
+
+```bash
+npm run size:check              # fails when a route's first-load JS (gzip) is over its budget,
+                                # or when three.js is in the server build
+npm run size:check -- --update  # writes scripts/size-budget.json from this build (+5%)
+```
+
+The budgets are in `scripts/size-budget.json` (KB gzip per route, `*` for a new route). Raise
+them only on purpose: most growth can be a lazy chunk (`import()`).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
