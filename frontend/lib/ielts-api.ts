@@ -54,13 +54,15 @@ export type Followup = {
   lang: string;
 };
 
-/** The AI examiner's follow-up to the learner's last answer (Part 1 / Part 3). */
-export async function fetchFollowup(taskType: "part1" | "part3", topic: string, turns: FollowupTurn[]): Promise<Followup> {
+/** The AI examiner's follow-up to the learner's last answer (Part 1 / Part 3). `signal` aborts
+ * the request (the live flows stop waiting after 20 s; the server then stops the AI call). */
+export async function fetchFollowup(taskType: "part1" | "part3", topic: string, turns: FollowupTurn[], signal?: AbortSignal): Promise<Followup> {
   const lang = getLang();
   const res = await apiFetch("/ielts/followup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ taskType, topic, turns, lang }),
+    signal,
   });
   if (!res.ok) throw await errorFrom(res, translate(lang, "ielts.followup.failed"));
   return res.json();

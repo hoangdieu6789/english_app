@@ -29,6 +29,25 @@ type GeminiCompleter struct {
 	temperature float64
 	baseURL     string // overridable in tests
 	client      *http.Client
+	// maxOutputTokens caps one answer, thinking tokens included (0 = model default);
+	// thinkingLevel is sent as thinkingConfig.thinkingLevel ("" = model default). See
+	// SetGeneration.
+	maxOutputTokens int
+	thinkingLevel   string
+}
+
+// SetGeneration sets the token cap of one answer (thinking included; 0 = model default) and
+// the thinking level (minimal, low, medium, high; "" or "default" = the model's own). Output
+// price includes thinking tokens, and the grading JSON needs no deep reasoning, so a low level
+// saves money (optimize H2). Field names: generationConfig.maxOutputTokens and
+// generationConfig.thinkingConfig.thinkingLevel
+// (https://ai.google.dev/gemini-api/docs/thinking, https://ai.google.dev/api/generate-content).
+func (g *GeminiCompleter) SetGeneration(maxOutputTokens int, thinkingLevel string) {
+	g.maxOutputTokens = max(0, maxOutputTokens)
+	g.thinkingLevel = strings.ToLower(strings.TrimSpace(thinkingLevel))
+	if g.thinkingLevel == "default" {
+		g.thinkingLevel = ""
+	}
 }
 
 // NewGeminiCompleter takes a comma-separated model list; empty = DefaultGeminiModels.
@@ -88,10 +107,27 @@ func (g *GeminiCompleter) Complete(ctx context.Context, system, user string) (_ 
 	return "", errors.Join(errs...)
 }
 
+// generationConfig is the request's generationConfig for model.
+func (g *GeminiCompleter) generationConfig(model string) map[string]any {
+	gc := map[string]any{"temperature": g.temperature}
+	if g.maxOutputTokens > 0 {
+		gc["maxOutputTokens"] = g.maxOutputTokens
+	}
+	// Gemini 2.x models do not take thinkingLevel (they use thinkingBudget): leave them at their
+	// default rather than send a field they refuse.
+	if g.thinkingLevel != "" && !strings.HasPrefix(model, "gemini-2") {
+		gc["thinkingConfig"] = map[string]any{"thinkingLevel": g.thinkingLevel}
+	}
+	return gc
+}
+
 func (g *GeminiCompleter) completeWith(ctx context.Context, model, system, user string) (string, error) {
+	// The system prompt goes in systemInstruction, before the user turn: the rubric prompt is
+	// the same on every grading call, so it is a stable prefix Gemini's implicit cache can
+	// reuse (usageMetadata.cachedContentTokenCount in the log shows the hits).
 	reqBody := map[string]any{
 		"contents":         []geminiContent{{Role: "user", Parts: []geminiPart{{Text: user}}}},
-		"generationConfig": map[string]any{"temperature": g.temperature},
+		"generationConfig": g.generationConfig(model),
 	}
 	if system != "" {
 		reqBody["systemInstruction"] = geminiContent{Parts: []geminiPart{{Text: system}}}
@@ -126,6 +162,12 @@ func (g *GeminiCompleter) completeWith(ctx context.Context, model, system, user 
 		PromptFeedback struct {
 			BlockReason string `json:"blockReason"`
 		} `json:"promptFeedback"`
+		UsageMetadata struct {
+			PromptTokenCount        int `json:"promptTokenCount"`
+			CachedContentTokenCount int `json:"cachedContentTokenCount"`
+			CandidatesTokenCount    int `json:"candidatesTokenCount"`
+			ThoughtsTokenCount      int `json:"thoughtsTokenCount"`
+		} `json:"usageMetadata"`
 		Error struct {
 			Code    int    `json:"code"`
 			Status  string `json:"status"`
@@ -152,11 +194,18 @@ func (g *GeminiCompleter) completeWith(ctx context.Context, model, system, user 
 		}
 	}
 	text := sb.String()
+	finish := out.Candidates[0].FinishReason
 	if strings.TrimSpace(text) == "" {
-		return "", fmt.Errorf("gemini %s: empty answer (finish reason %s)", model, out.Candidates[0].FinishReason)
+		return "", fmt.Errorf("gemini %s: empty answer (finish reason %s)", model, finish)
+	}
+	if finish == "MAX_TOKENS" {
+		// Cut at maxOutputTokens: the JSON would not parse; let the chain try the next provider.
+		return "", fmt.Errorf("gemini %s: answer cut at %d output tokens (finish reason %s)", model, g.maxOutputTokens, finish)
 	}
 	reportLLMSource(ctx, "gemini", model)
-	log.Printf("gemini: model=%s took=%s", model, time.Since(started).Round(time.Millisecond))
+	u := out.UsageMetadata
+	log.Printf("gemini: model=%s took=%s tokens: prompt=%d cached=%d out=%d thoughts=%d", model, time.Since(started).Round(time.Millisecond),
+		u.PromptTokenCount, u.CachedContentTokenCount, u.CandidatesTokenCount, u.ThoughtsTokenCount)
 	return text, nil
 }
 

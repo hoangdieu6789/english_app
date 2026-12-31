@@ -202,6 +202,7 @@ func TestDBPayOSPaidOnReplacedLink(t *testing.T) {
 		if err != nil || res.Outcome != "paid" || env.blocks(uid) != 1 || env.paidAudits(oid) != 1 {
 			t.Fatalf("webhook on code A: %+v %v", res, err)
 		}
+		env.bill.Wait() // the cancels run after the answer (CODE-36)
 		// Granted on the replaced code: the current link B is closed at payOS.
 		if st, err := env.fake.GetStatus(ctx, codeB); err != nil || st.Status != PayOSCancelled {
 			t.Fatalf("current link B after a grant on code A: %+v %v", st, err)

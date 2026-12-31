@@ -81,7 +81,7 @@ Form fields: `audio`, `referenceText`, `taskType` (default `shadowing`), `taskPr
 
 A failure in the rubric step (LLM error, too little data) does not lose the attempt: it is still saved, and the criteria that could not be scored are listed in `not_assessed`.
 
-Environment variables (see `backend/env.example`): `LLM_PROVIDERS`, `LLM_BRIDGE_URL`, `LLM_BRIDGE_TOKEN`, `CLAUDE_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODELS`, `ALLOW_PAID_MODELS`, `AZURE_SPEECH_CONCURRENCY`, `GRADER_MODEL`, `PITCH_PYTHON`, `PITCH_SCRIPT`.
+Environment variables (see `backend/env.example`): `LLM_PROVIDERS`, `LLM_BRIDGE_URL`, `LLM_BRIDGE_TOKEN`, `CLAUDE_MODEL`, `GEMINI_MODEL`, `GEMINI_MAX_OUTPUT_TOKENS`, `GEMINI_THINKING_LEVEL`, `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODELS`, `ALLOW_PAID_MODELS`, `AZURE_SPEECH_CONCURRENCY`, `GRADER_MODEL`, `PITCH_PYTHON`, `PITCH_SCRIPT`.
 
 LLM providers: `LLM_PROVIDERS` lists them in order (`claude`, `gemini`, `openrouter`); a failing provider falls back to the next. `claude` runs the Claude Code CLI logged in on your Mac (your own subscription, for your own local use) through the LLM bridge in `tools/llm-bridge/` (see its README). `gemini` calls the Gemini API with `GEMINI_API_KEY` (free tier key from Google AI Studio; a Google AI Pro subscription does not raise API limits). Default: `openrouter` only.
 

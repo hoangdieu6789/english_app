@@ -79,6 +79,7 @@ const (
 	MsgNoSpeech        = "no_speech"
 	MsgNoSpeechStatus  = "no_speech_status" // %s: Azure recognition status
 	MsgScoringFailed   = "scoring_failed"
+	MsgAudioTooLong    = "audio_too_long" // %d: the longest recording allowed, in seconds
 	MsgNoWordsLeft     = "no_words_left"
 	MsgVocabUnenriched = "vocab_unenriched"
 	MsgDeckTooSmall    = "deck_too_small"
@@ -163,6 +164,7 @@ var backendMessages = map[string]map[string]string{
 		MsgNoSpeech:              "Không nhận ra lời nói trong bản ghi. Kiểm tra micro, nói to và rõ hơn rồi thử lại.",
 		MsgNoSpeechStatus:        "Không nhận ra lời nói trong bản ghi (Azure: %s). Kiểm tra micro, nói to và rõ hơn rồi thử lại.",
 		MsgScoringFailed:         "Chấm điểm thất bại. Thử lại sau ít phút.",
+		MsgAudioTooLong:          "Bản ghi quá dài (tối đa %d giây lời nói). Hãy ghi lại ngắn hơn.",
 		MsgNoWordsLeft:           "Đã hết từ mới trong khoảng band này. Hãy nâng band mục tiêu.",
 		MsgVocabUnenriched:       "AI chưa soạn được nghĩa cho từ mới. Thử lại sau ít phút.",
 		MsgDeckTooSmall:          "Chưa đủ từ có nghĩa để chơi bộ này. Thử lại sau ít phút hoặc chọn bộ khác.",
@@ -248,6 +250,7 @@ var backendMessages = map[string]map[string]string{
 		MsgNoSpeech:              "No speech was recognised in the recording. Check the microphone, speak louder and more clearly, then try again.",
 		MsgNoSpeechStatus:        "No speech was recognised in the recording (Azure: %s). Check the microphone, speak louder and more clearly, then try again.",
 		MsgScoringFailed:         "Scoring failed. Try again in a few minutes.",
+		MsgAudioTooLong:          "The recording is too long (at most %d seconds of speech). Record it again, shorter.",
 		MsgNoWordsLeft:           "There are no new words left in this band range. Raise your target band.",
 		MsgVocabUnenriched:       "The AI could not write the new words yet. Try again in a few minutes.",
 		MsgDeckTooSmall:          "Not enough words with a meaning for this deck yet. Try again in a few minutes or pick another deck.",

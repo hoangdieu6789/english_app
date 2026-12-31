@@ -131,6 +131,7 @@ func main() {
 	// Background jobs stop when bgCtx is cancelled (shutdown).
 	bgCtx, stopBackground := context.WithCancel(context.Background())
 	defer stopBackground()
+	billingService.UseBackground(bgCtx) // background payOS cancels stop at shutdown (CODE-36)
 	// Expired/revoked refresh tokens (7 days after) and used/expired reset links (1 day after)
 	// are deleted every hour.
 	tokenCleanup := service.NewTokenCleanup(repository.NewTokenCleanupRepository(pool))
@@ -165,7 +166,9 @@ func main() {
 					log.Printf("llm providers: skipping gemini, GEMINI_API_KEY is empty")
 					continue
 				}
-				chain.Add(p, service.NewGeminiCompleter(cfg.GeminiAPIKey, cfg.GeminiModel, temperature, timeout))
+				gem := service.NewGeminiCompleter(cfg.GeminiAPIKey, cfg.GeminiModel, temperature, timeout)
+				gem.SetGeneration(cfg.GeminiMaxOutputTokens, cfg.GeminiThinkingLevel)
+				chain.Add(p, gem)
 			case "openrouter":
 				if cfg.OpenRouterAPIKey == "" {
 					continue
@@ -430,7 +433,7 @@ func main() {
 	waitCtx, cancelWait := context.WithDeadline(context.Background(), deadline)
 	defer cancelWait()
 	if !waitFor(waitCtx, pronunciationService.Wait, lessonService.Wait, vocabService.Wait,
-		ieltsQuestionService.Wait, practiceSentenceService.Wait) {
+		ieltsQuestionService.Wait, practiceSentenceService.Wait, billingService.Wait) {
 		log.Printf("shutdown: background work still running; pending grading is resumed at the next start, unfinished question/sentence refills are dropped")
 		return // a goroutine may still hold a DB connection, and pool.Close would wait for it
 	}

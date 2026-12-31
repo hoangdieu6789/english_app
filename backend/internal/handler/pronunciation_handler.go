@@ -130,6 +130,9 @@ func (h *PronunciationHandler) SubmitAttempt(c echo.Context) error {
 	attempt, err := h.svc.SubmitAttempt(c.Request().Context(), uid, audioBytes, referenceText, task)
 	if err != nil {
 		grading.giveBack()
+		if r := audioTooLong(c, middleware.RequestLang(c), err); r != nil {
+			return r
+		}
 		log.Printf("submit attempt: user=%s task=%s: %v", uid, taskType, err)
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {
@@ -401,6 +404,9 @@ func (h *PronunciationHandler) ScoreWord(c echo.Context) error {
 	middleware.MarkProviderCall(c) // a homework unit is billed from here unless Azure fails
 	res, err := h.svc.ScoreWord(c.Request().Context(), audio, word)
 	if err != nil {
+		if r := audioTooLong(c, middleware.RequestLang(c), err); r != nil {
+			return r
+		}
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(middleware.RequestLang(c), i18n.MsgNoSpeech))
@@ -429,4 +435,15 @@ func attemptLang(c echo.Context) string {
 		return i18n.Normalize(l)
 	}
 	return middleware.RequestLang(c)
+}
+
+// audioTooLong is the 400 for a recording over its task's length cap (service.AudioTooLongError),
+// nil for any other error. The cause stays the internal error: it wraps ErrNotDelivered, so
+// the meter gives the unit back (nothing was sent to Azure).
+func audioTooLong(c echo.Context, lang string, err error) *echo.HTTPError {
+	var e *service.AudioTooLongError
+	if !errors.As(err, &e) {
+		return nil
+	}
+	return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf(i18n.T(lang, i18n.MsgAudioTooLong), int(e.Max))).SetInternal(err)
 }
