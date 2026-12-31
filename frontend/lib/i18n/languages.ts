@@ -9,7 +9,7 @@
 // import() when a page is shown in it (lib/i18n/index.tsx waits for it before the first render,
 // on the server and in the browser, so no text shows in the wrong language).
 import { vi } from "./messages/vi";
-import { bootStep, createMessageStore, type BootEnv } from "./loader";
+import { bootStep, createMessageStore, endBootFallback, type BootEnv } from "./loader";
 
 export type MessageKey = keyof typeof vi;
 export type Messages = Record<MessageKey, string>;
@@ -97,16 +97,25 @@ export function bootMessages(lang: Lang): Promise<Messages> {
 }
 
 /** True once, on the page after the first-render fallback switched to the default language
- *  because lang could not load (the language picker shows why). */
+ *  because lang could not load (the language picker shows why). The sessionStorage flag itself is
+ *  cleared as soon as the default language boots (noteDefaultBoot), so it never goes stale. */
 export function takeBootFallback(): boolean {
-  try {
-    const f = window.sessionStorage.getItem(BOOT_FLAG);
-    if (!f?.endsWith(":fallback")) return false;
-    window.sessionStorage.removeItem(BOOT_FLAG);
-    return true;
-  } catch {
-    return false;
-  }
+  const n = fallbackNotice;
+  fallbackNotice = false;
+  return n;
+}
+
+// Set by noteDefaultBoot, read once by takeBootFallback (memory only: one page load).
+let fallbackNotice = false;
+
+/** The page booted in the default language (lib/i18n/index.tsx, in the browser): ends a
+ *  first-render fallback (lib/i18n/loader.ts → endBootFallback) and keeps its notice in memory. */
+export function noteDefaultBoot(): void {
+  const ended = endBootFallback({
+    getFlag: () => window.sessionStorage.getItem(BOOT_FLAG),
+    clearFlag: () => window.sessionStorage.removeItem(BOOT_FLAG),
+  });
+  if (ended) fallbackNotice = true;
 }
 
 export function isLang(v: unknown): v is Lang {

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { LANGUAGES, DEFAULT_LANG, DEFAULT_MESSAGES, LANG_COOKIE, bootMessages, isLang, loadMessages, loadedMessages, type Lang, type MessageKey, type Messages } from "./languages";
+import { LANGUAGES, DEFAULT_LANG, DEFAULT_MESSAGES, LANG_COOKIE, bootMessages, isLang, loadMessages, loadedMessages, noteDefaultBoot, type Lang, type MessageKey, type Messages } from "./languages";
 import { switchLanguage, type SwitchResult } from "./loader";
 import { apiFetch } from "@/lib/http";
 import { getCurrentLang, setCurrentLang } from "./current";
@@ -15,9 +15,11 @@ const STORAGE_KEY = "speakup.lang";
 // A page served in another language than the default (<html lang> from the root layout): start
 // loading its messages now, while React is still starting, so hydration waits as little as possible.
 // bootMessages never rejects in the browser (retry, guarded reload, see lib/i18n/loader.ts).
+// A page in the default language ends an earlier first-render fallback (clears its flag).
 if (typeof document !== "undefined") {
   const l = document.documentElement.lang;
   if (isLang(l) && l !== DEFAULT_LANG) void bootMessages(l);
+  else if (l === DEFAULT_LANG) noteDefaultBoot();
 }
 
 export function getLang(): Lang {

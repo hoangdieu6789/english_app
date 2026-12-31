@@ -4,7 +4,7 @@
 // Run: node --experimental-strip-types --test scripts/i18n-loader.test.mjs (or npm test)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bootStep, createMessageStore, switchLanguage } from "../lib/i18n/loader.ts";
+import { bootStep, createMessageStore, endBootFallback, switchLanguage } from "../lib/i18n/loader.ts";
 
 const VI = { hi: "Xin chào" };
 const EN = { hi: "Hello" };
@@ -223,4 +223,40 @@ test("bootStep without storage nor cookies: never reloads (no loop)", () => {
   const e = env({ storage: false, cookie: false });
   assert.equal(bootStep("en", e), "render-default");
   assert.equal(e.reloads, 0);
+});
+
+test("endBootFallback: the default-language page clears the fallback flag, so a later en failure reloads again", () => {
+  const e = env();
+  const flags = { getFlag: () => e.getFlag(), clearFlag: () => (e.flag = null) };
+  bootStep("en", e);
+  assert.equal(bootStep("en", e), "fallback-reload");
+  assert.equal(e.flag, "en:fallback");
+  // The reloaded page is in vi and boots: the flag has done its job.
+  assert.equal(endBootFallback(flags), true, "the picker may say why, once");
+  assert.equal(e.flag, null);
+  assert.equal(endBootFallback(flags), false);
+  // Later the learner is back on en and one chunk load fails twice (a short network blip):
+  // the full ladder runs again (reload first), not the last-resort render in the default language.
+  e.cookieLang = "en";
+  assert.equal(bootStep("en", e), "reload");
+  assert.equal(e.cookieLang, "en", "the learner's choice is kept on the first reload");
+});
+
+test("bootStep with a stale fallback flag left over (the old bug) skips to render-default: endBootFallback prevents it", () => {
+  const e = env();
+  e.flag = "en:fallback";
+  assert.equal(bootStep("en", e), "render-default", "why the flag must not outlive the fallback page");
+  const e2 = env();
+  e2.flag = "en:fallback";
+  endBootFallback({ getFlag: () => e2.getFlag(), clearFlag: () => (e2.flag = null) });
+  assert.equal(bootStep("en", e2), "reload");
+});
+
+test("endBootFallback keeps a plain retry flag and survives blocked storage", () => {
+  const e = env();
+  e.flag = "en";
+  assert.equal(endBootFallback({ getFlag: () => e.getFlag(), clearFlag: () => (e.flag = null) }), false);
+  assert.equal(e.flag, "en");
+  const blocked = env({ storage: false });
+  assert.equal(endBootFallback({ getFlag: () => blocked.getFlag(), clearFlag: () => blocked.setFlag(null) }), false);
 });

@@ -171,3 +171,20 @@ export function bootStep(lang: string, env: BootEnv): BootStep {
   }
   return "render-default";
 }
+
+/**
+ * A page booted in the default language. A "<lang>:fallback" flag has then done its job (stopped
+ * the reload loop): clear it, or it would stay for the tab's life and make a later single failure
+ * of lang skip the reload and cookie steps of bootStep. True when the flag was set, so the
+ * language picker can say once why the page is in the default language.
+ */
+export function endBootFallback(env: { getFlag: () => string | null; clearFlag: () => void }): boolean {
+  try {
+    const flag = env.getFlag();
+    if (!flag?.endsWith(":fallback")) return false;
+    env.clearFlag();
+    return true;
+  } catch {
+    return false; // no storage: no flag
+  }
+}
