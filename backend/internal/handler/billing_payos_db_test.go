@@ -69,6 +69,7 @@ func newPayOSAPIEnvBill(t *testing.T, payos bool) (*adminEnv, *service.FakeProvi
 		_, _ = pool.Exec(bg, `DELETE FROM app_events WHERE user_id IN (SELECT id FROM users WHERE email LIKE $1)`, like)
 		_, _ = pool.Exec(bg, `DELETE FROM admin_alerts WHERE kind = 'provider_unavailable'`)
 	})
+	t.Cleanup(bill.Wait) // runs first: background payOS cancels after webhooks (CODE-36)
 	return env, fake, bill
 }
 

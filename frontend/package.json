@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "check-ui": "node scripts/check-ui.mjs",
+    "size:check": "node scripts/size-check.mjs",
     "test": "node --experimental-strip-types --no-warnings --test \"scripts/*.test.mjs\"",
     "test:band": "node --experimental-strip-types --no-warnings --test scripts/band.test.mjs",
     "test:password": "node --experimental-strip-types --no-warnings --test scripts/password.test.mjs",

@@ -192,6 +192,15 @@ func (s *ReviewService) Queue(ctx context.Context, userID uuid.UUID, lang string
 	return &ReviewQueue{Due: due, Upcoming: upcoming, DueCount: dueCount, Total: total}, nil
 }
 
+// DueCount is the Queue's DueCount alone (the header badge): one COUNT query.
+func (s *ReviewService) DueCount(ctx context.Context, userID uuid.UUID) (int, error) {
+	n, err := s.repo.CountDue(ctx, userID)
+	if err != nil {
+		return 0, fmt.Errorf("count due words: %w", err)
+	}
+	return n, nil
+}
+
 type ReviewResult struct {
 	Word     *domain.ReviewWord
 	Score    float32
@@ -250,7 +259,11 @@ func (s *ReviewService) Review(ctx context.Context, userID, wordID uuid.UUID, au
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.scorer.Score(ctx, TrimSilenceWAV(audioWAV), w.Word)
+	audioWAV = TrimSilenceWAV(audioWAV)
+	if err := checkAudioLength(audioWAV, MaxWordAudioSeconds); err != nil {
+		return nil, err
+	}
+	res, err := scoreSingleWord(ctx, s.scorer, audioWAV, w.Word) // no prosody: nothing reads it here
 	if err != nil {
 		return nil, fmt.Errorf("score word: %w", err)
 	}

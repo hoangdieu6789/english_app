@@ -124,8 +124,10 @@ export function BroomFlight({ deck }: { deck: GameDeck }) {
   const swipe = useRef<number | null>(null);
   const round = s.round;
 
-  // Load three.js and build the scene once (only this page downloads it).
+  // Load three.js and build the scene once (only this page downloads it). The `typeof window`
+  // guard (replaced at build time) keeps three.js out of the server build.
   useEffect(() => {
+    if (typeof window === "undefined") return;
     let gone = false;
     let ro: ResizeObserver | undefined;
     void import("./broom-scene").then(({ BroomScene, webglAvailable }) => {

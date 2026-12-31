@@ -50,6 +50,11 @@ type Config struct {
 	ClaudeModel    string // Claude Code model alias (sonnet, haiku, opus); empty = CLI default
 	GeminiAPIKey   string
 	GeminiModel    string // comma-separated Gemini API models, tried in order
+	// Gemini generation limits (optimize H2): the most tokens one answer may use, thinking
+	// included (0 = model default), and the thinking level (low by default; "default" = the
+	// model's own level). The largest answer (IELTS grading) is ~1,000-2,000 tokens.
+	GeminiMaxOutputTokens int
+	GeminiThinkingLevel   string
 	// Transcriber for free speech (IELTS parts): whisper (whisper.cpp through the LLM bridge,
 	// default when LLM_BRIDGE_TOKEN is set) or azure (Azure's own recognition).
 	Transcriber string
@@ -169,22 +174,24 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 
 		GraderModel: getEnv("GRADER_MODEL", ""),
 
-		LLMProviders:       getEnv("LLM_PROVIDERS", "openrouter"),
-		LLMBridgeURL:       getEnv("LLM_BRIDGE_URL", "http://host.docker.internal:8765"),
-		LLMBridgeToken:     getEnv("LLM_BRIDGE_TOKEN", ""),
-		Transcriber:        getEnv("TRANSCRIBER", "whisper"),
-		SMTPHost:           getEnv("SMTP_HOST", ""),
-		SMTPPort:           getEnvInt("SMTP_PORT", 587),
-		SMTPUsername:       getEnv("SMTP_USERNAME", ""),
-		SMTPPassword:       getEnv("SMTP_PASSWORD", ""),
-		SMTPFrom:           getEnv("SMTP_FROM", ""),
-		ClaudeModel:        getEnv("CLAUDE_MODEL", "sonnet"),
-		GeminiAPIKey:       getEnv("GEMINI_API_KEY", ""),
-		GeminiModel:        getEnv("GEMINI_MODEL", "gemini-flash-latest,gemini-3-flash-preview"),
-		PitchPython:        getEnv("PITCH_PYTHON", ""),
-		PitchScript:        getEnv("PITCH_SCRIPT", "internal/rubric/pitch/pitch_direction.py"),
-		VocabBackfill:      getEnv("VOCAB_BACKFILL", "on") != "off",
-		VocabBackfillPause: getEnvInt("VOCAB_BACKFILL_PAUSE_SECONDS", 20),
+		LLMProviders:          getEnv("LLM_PROVIDERS", "openrouter"),
+		LLMBridgeURL:          getEnv("LLM_BRIDGE_URL", "http://host.docker.internal:8765"),
+		LLMBridgeToken:        getEnv("LLM_BRIDGE_TOKEN", ""),
+		Transcriber:           getEnv("TRANSCRIBER", "whisper"),
+		SMTPHost:              getEnv("SMTP_HOST", ""),
+		SMTPPort:              getEnvInt("SMTP_PORT", 587),
+		SMTPUsername:          getEnv("SMTP_USERNAME", ""),
+		SMTPPassword:          getEnv("SMTP_PASSWORD", ""),
+		SMTPFrom:              getEnv("SMTP_FROM", ""),
+		ClaudeModel:           getEnv("CLAUDE_MODEL", "sonnet"),
+		GeminiAPIKey:          getEnv("GEMINI_API_KEY", ""),
+		GeminiModel:           getEnv("GEMINI_MODEL", "gemini-flash-latest,gemini-3-flash-preview"),
+		GeminiMaxOutputTokens: getEnvInt("GEMINI_MAX_OUTPUT_TOKENS", 8192),
+		GeminiThinkingLevel:   getEnv("GEMINI_THINKING_LEVEL", "low"),
+		PitchPython:           getEnv("PITCH_PYTHON", ""),
+		PitchScript:           getEnv("PITCH_SCRIPT", "internal/rubric/pitch/pitch_direction.py"),
+		VocabBackfill:         getEnv("VOCAB_BACKFILL", "on") != "off",
+		VocabBackfillPause:    getEnvInt("VOCAB_BACKFILL_PAUSE_SECONDS", 20),
 
 		SignupAllowedEmails:    getEnv("SIGNUP_ALLOWED_EMAILS", ""),
 		AIDailyLimitPerUser:    getEnvInt("AI_DAILY_LIMIT_PER_USER", 0),

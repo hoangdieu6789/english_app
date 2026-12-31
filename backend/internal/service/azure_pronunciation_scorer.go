@@ -59,7 +59,8 @@ type azurePronAssessmentConfig struct {
 	EnableMiscue  bool   `json:"EnableMiscue"`
 	// Prosody (stress, intonation, rhythm) feeds the speaking rubric's Pronunciation criterion
 	// (P-02…P-04). Written as the string "True", like the REST docs sample. en-US only.
-	EnableProsodyAssessment string `json:"EnableProsodyAssessment"`
+	// Empty (left out) for single words: nothing reads prosody there (optimize H2).
+	EnableProsodyAssessment string `json:"EnableProsodyAssessment,omitempty"`
 }
 
 type azureRecognitionResponse struct {
@@ -97,24 +98,36 @@ type azurePhoneme struct {
 func (s *AzurePronunciationScorer) Score(ctx context.Context, audioWAV []byte, referenceText string) (_ *ScoreResult, err error) {
 	defer func() { err = asUpstream(err) }()
 	// Miscue (omitted / inserted words) needs a reference text.
-	return s.score(ctx, audioWAV, referenceText, referenceText != "")
+	return s.score(ctx, audioWAV, referenceText, referenceText != "", true)
+}
+
+// ScoreWord scores one word (the word as reference text) WITHOUT prosody assessment: the
+// single-word results (POST /pronunciation/word, review attempts, homework words) only use
+// the word's accuracy, its phonemes and the recognised text, and store nothing else, so the
+// prosody add-on would be paid for nothing (optimize H2). Accuracy and phoneme scores do not
+// depend on prosody.
+func (s *AzurePronunciationScorer) ScoreWord(ctx context.Context, audioWAV []byte, word string) (_ *ScoreResult, err error) {
+	defer func() { err = asUpstream(err) }()
+	return s.score(ctx, audioWAV, word, word != "", false)
 }
 
 // ScoreTranscribed scores free speech against a transcript of the same audio (from the
 // Transcriber). Miscue is off: the transcript is what was said, so Azure only has to align
 // it and score each word; with miscue on it reported false insertions.
 func (s *AzurePronunciationScorer) ScoreTranscribed(ctx context.Context, audioWAV []byte, transcript string) (*ScoreResult, error) {
-	return s.score(ctx, audioWAV, transcript, false)
+	return s.score(ctx, audioWAV, transcript, false, true)
 }
 
-func (s *AzurePronunciationScorer) score(ctx context.Context, audioWAV []byte, referenceText string, miscue bool) (*ScoreResult, error) {
+func (s *AzurePronunciationScorer) score(ctx context.Context, audioWAV []byte, referenceText string, miscue, prosody bool) (*ScoreResult, error) {
 	cfg := azurePronAssessmentConfig{
-		ReferenceText:           referenceText,
-		GradingSystem:           "HundredMark",
-		Granularity:             "Phoneme",
-		Dimension:               "Comprehensive",
-		EnableMiscue:            miscue,
-		EnableProsodyAssessment: "True",
+		ReferenceText: referenceText,
+		GradingSystem: "HundredMark",
+		Granularity:   "Phoneme",
+		Dimension:     "Comprehensive",
+		EnableMiscue:  miscue,
+	}
+	if prosody {
+		cfg.EnableProsodyAssessment = "True"
 	}
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {

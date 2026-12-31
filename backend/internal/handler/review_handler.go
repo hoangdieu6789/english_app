@@ -27,6 +27,7 @@ func NewReviewHandler(svc *service.ReviewService, vocab *service.VocabService) *
 func (h *ReviewHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	r := api.Group("/review")
 	r.GET("", h.Queue, mw.RequireAuth)
+	r.GET("/count", h.Count, mw.RequireAuth)
 	r.POST("/words/:id/attempt", h.Attempt, mw.RequireAuth, mw.Meter(service.MetricSpeech))
 	r.POST("/words/:id/grade", h.Grade, mw.RequireAuth)
 	r.DELETE("/words/:id", h.Remove, mw.RequireAuth)
@@ -108,6 +109,20 @@ func (h *ReviewHandler) Queue(c echo.Context) error {
 	return c.JSON(http.StatusOK, toReviewQueueJSON(q))
 }
 
+// Count returns only the number of due cards (the header badge): one COUNT query, no card
+// rows and no meaning translation.
+func (h *ReviewHandler) Count(c echo.Context) error {
+	uid, err := requireUserID(c)
+	if err != nil {
+		return err
+	}
+	n, err := h.svc.DueCount(c.Request().Context(), uid)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load review words").SetInternal(err)
+	}
+	return c.JSON(http.StatusOK, reviewCountJSON{DueCount: n})
+}
+
 func (h *ReviewHandler) wordID(c echo.Context) (uuid.UUID, uuid.UUID, error) {
 	uid, err := requireUserID(c)
 	if err != nil {
@@ -148,6 +163,9 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return echo.NewHTTPError(http.StatusNotFound, "word not found")
+		}
+		if r := audioTooLong(c, lang, err); r != nil {
+			return r
 		}
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {

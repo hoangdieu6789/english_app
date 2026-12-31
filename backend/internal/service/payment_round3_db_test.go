@@ -182,6 +182,7 @@ func TestDBPayOSGrantCancelsOpenReplacedLinks(t *testing.T) {
 				if res, err := env.bill.HandleWebhook(ctx, WebhookBody(testHookKey, codeB, 149000, "FT-R3-CB-"+via, true), ""); err != nil || res.Outcome != "paid" {
 					t.Fatalf("webhook: %+v %v", res, err)
 				}
+				env.bill.Wait() // the cancels run after the answer (CODE-36)
 			} else {
 				env.fake.Pay(codeB, 149000, "FT-R3-CB-"+via)
 				env.set(env.now.Add(time.Second))

@@ -63,6 +63,39 @@ func (s *ProgressService) Summary(ctx context.Context, userID uuid.UUID, loc *ti
 	return sum, nil
 }
 
+// ProgressHeader is the header's part of the summary: the same Streak and Last30Days band.
+type ProgressHeader struct {
+	Streak int
+	Band   float32 // 30-day IELTS band, 0 when none
+	Banded int     // IELTS attempts behind Band
+}
+
+// Header returns the streak and the 30-day band of Summary with two cheap reads (run at the
+// same time) instead of the whole summary: the app header shows them on every page.
+func (s *ProgressService) Header(ctx context.Context, userID uuid.UUID, loc *time.Location) (*ProgressHeader, error) {
+	today := dateIn(s.now(), loc)
+	var days []time.Time
+	h := &ProgressHeader{}
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() (err error) {
+		if days, err = s.repo.ActiveDayList(gctx, userID, loc.String()); err != nil {
+			return fmt.Errorf("progress active days: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() (err error) {
+		if h.Band, h.Banded, err = s.repo.Band30(gctx, userID); err != nil {
+			return fmt.Errorf("progress band: %w", err)
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	h.Streak = Streak(days, today)
+	return h, nil
+}
+
 // Streak counts consecutive days with practice, newest first. It ends today, or yesterday
 // when the learner has not practised yet today (the streak is not lost until the day ends).
 func Streak(daysDesc []time.Time, today time.Time) int {

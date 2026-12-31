@@ -104,7 +104,6 @@ function Prices({ data }: { data: BillingPlans }) {
                   className={isHero ? "ds-btn" : "ds-btn ds-btn-outline"}
                   style={{ marginTop: "auto" }}
                   disabled={!data.paymentsEnabled || order.isPending}
-                  aria-pressed={chosen === p.id}
                   onClick={() => {
                     if (needTerms && !consent) {
                       setConsentErr(true);

@@ -20,6 +20,8 @@ type ReviewRepository interface {
 	ListDue(ctx context.Context, userID uuid.UUID, lang string, limit int) ([]*domain.ReviewWord, error)
 	ListUpcoming(ctx context.Context, userID uuid.UUID, lang string, limit int) ([]*domain.ReviewWord, error)
 	Count(ctx context.Context, userID uuid.UUID) (due, total int, err error)
+	// CountDue is Count's due alone (the header badge), one COUNT query.
+	CountDue(ctx context.Context, userID uuid.UUID) (int, error)
 	// Get returns ErrNotFound when the word does not exist or belongs to another user.
 	Get(ctx context.Context, id, userID uuid.UUID, lang string) (*domain.ReviewWord, error)
 	UpdateSchedule(ctx context.Context, w *domain.ReviewWord) error
@@ -85,6 +87,11 @@ func (r *reviewRepository) ListUpcoming(ctx context.Context, userID uuid.UUID, l
 func (r *reviewRepository) Count(ctx context.Context, userID uuid.UUID) (int, int, error) {
 	row, err := r.q.CountReviewWords(ctx, userID)
 	return int(row.Due), int(row.Total), err
+}
+
+func (r *reviewRepository) CountDue(ctx context.Context, userID uuid.UUID) (int, error) {
+	n, err := r.q.CountDueReviewWords(ctx, userID)
+	return int(n), err
 }
 
 func (r *reviewRepository) Get(ctx context.Context, id, userID uuid.UUID, lang string) (*domain.ReviewWord, error) {

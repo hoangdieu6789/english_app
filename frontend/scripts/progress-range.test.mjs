@@ -42,7 +42,7 @@ test("months of practice: at most 10 latest weeks", () => {
 });
 
 // Header streak chip / account band line (lib/load-state.ts, used by components/app-shell.tsx).
-import { loadState, NO_DATA } from "../lib/load-state.ts";
+import { loadState, NO_DATA, shellState } from "../lib/load-state.ts";
 
 test("streak/band: a failed request is 'failed', never 'empty' (no 'No streak yet')", () => {
   assert.equal(loadState(undefined, true, 0), "failed");
@@ -52,4 +52,15 @@ test("streak/band: a failed request is 'failed', never 'empty' (no 'No streak ye
   // Data from an earlier success still wins over a failed refetch.
   assert.equal(loadState({ streak: 30 }, true, 30), "value");
   assert.equal(NO_DATA, "—");
+});
+
+test("app shell: a failed /auth/me refetch keeps the signed-in user (no /login on a focus refetch after sleep)", () => {
+  const me = { id: "u1", email: "a@b.c", lang: "vi" };
+  assert.equal(shellState(undefined, false), "loading");
+  assert.equal(shellState(me, false), "ready");
+  // React Query keeps data with isError after a failed background refetch.
+  assert.equal(shellState(me, true), "ready", "never signed out by a network blip");
+  // No user yet and the first load failed: the shell sends to /login (a 401 is also sent there by lib/http.ts).
+  assert.equal(shellState(undefined, true), "signed-out");
+  assert.equal(shellState(null, true), "signed-out");
 });

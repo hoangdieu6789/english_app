@@ -908,6 +908,24 @@ func toReviewQueueJSON(q *service.ReviewQueue) reviewQueueJSON {
 	return reviewQueueJSON{Due: toReviewWordsJSON(q.Due), Upcoming: toReviewWordsJSON(q.Upcoming), DueCount: q.DueCount, Total: q.Total}
 }
 
+// reviewCountJSON: GET /review/count (the same dueCount as GET /review).
+type reviewCountJSON struct {
+	DueCount int `json:"dueCount"`
+}
+
+// progressHeaderJSON: GET /progress/header (the same streak and last30Days band as GET
+// /progress/summary).
+type progressHeaderJSON struct {
+	TZ       string  `json:"tz"`
+	Streak   int     `json:"streak"`
+	Band30   float32 `json:"band30"`
+	Banded30 int     `json:"banded30"`
+}
+
+func toProgressHeaderJSON(h *service.ProgressHeader, tz string) progressHeaderJSON {
+	return progressHeaderJSON{TZ: tz, Streak: h.Streak, Band30: h.Band, Banded30: h.Banded}
+}
+
 type phonemeScoreJSON struct {
 	Phoneme string  `json:"phoneme"`
 	Score   float32 `json:"score"`

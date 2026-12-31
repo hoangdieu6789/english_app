@@ -83,6 +83,7 @@ export const billing: Record<keyof typeof source, string> = {
   "upgrade.pay.contentNote": "Use exactly this reference so we can activate it quickly.",
   "upgrade.pay.copy": "Copy {what}",
   "upgrade.pay.copied": "Copied",
+  "upgrade.pay.copyFailed": "Couldn't copy. Select the text and copy it.",
   "upgrade.pay.after": "Premium turns on once the order is confirmed (usually the same day). The order is kept until {date}.",
   "upgrade.pay.refund": "7-day refund on your first order if you are not happy.",
   "upgrade.orders": "Your orders",
