@@ -152,3 +152,13 @@ LEFT JOIN LATERAL (
 WHERE a.user_id = sqlc.arg(user_id)
   AND a.created_at >= sqlc.arg(last_start)::timestamptz
   AND (a.created_at >= sqlc.arg(this_start)::timestamptz OR a.created_at < sqlc.arg(last_end)::timestamptz);
+
+-- name: ProgressBand30 :one
+-- The header's band chip: band_30d / banded_30d of ProgressTotals (same filter), but read only
+-- through the last 30 days of the learner's attempts (idx_pronunciation_attempts_user_created).
+SELECT
+  COALESCE(avg(a.rubric_score), 0)::real AS band_30d,
+  count(*)::int AS banded_30d
+FROM pronunciation_attempts a
+WHERE a.user_id = sqlc.arg(user_id) AND a.created_at > now() - interval '30 days'
+  AND a.task_type <> 'shadowing' AND a.rubric_version LIKE '2.%' AND a.rubric_score > 0;

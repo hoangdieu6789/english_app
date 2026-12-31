@@ -23,6 +23,7 @@ func NewProgressHandler(svc *service.ProgressService, weeks *service.WeekCompare
 
 func (h *ProgressHandler) Routes(api *echo.Group, mw RouteMiddleware) {
 	api.GET("/progress/summary", h.Summary, mw.RequireAuth)
+	api.GET("/progress/header", h.Header, mw.RequireAuth)
 	api.GET("/progress/week", h.Week, mw.RequireAuth)
 }
 
@@ -73,4 +74,22 @@ func (h *ProgressHandler) Summary(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load progress").SetInternal(err)
 	}
 	return c.JSON(http.StatusOK, toProgressJSON(sum, tz))
+}
+
+// Header returns only the streak and the 30-day band of Summary (the app header on every
+// page): the same numbers from two cheap queries. ?tz= as for Summary.
+func (h *ProgressHandler) Header(c echo.Context) error {
+	userID, err := requireUserID(c)
+	if err != nil {
+		return err
+	}
+	tz, loc, err := progressTZ(c)
+	if err != nil {
+		return err
+	}
+	head, err := h.svc.Header(c.Request().Context(), userID, loc)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to load progress").SetInternal(err)
+	}
+	return c.JSON(http.StatusOK, toProgressHeaderJSON(head, tz))
 }

@@ -133,6 +133,10 @@ func (m *memReviews) Count(_ context.Context, uid uuid.UUID) (int, int, error) {
 	return due, due + len(m.list(uid, false)), nil
 }
 
+func (m *memReviews) CountDue(_ context.Context, uid uuid.UUID) (int, error) {
+	return len(m.list(uid, true)), nil
+}
+
 func (m *memReviews) Get(_ context.Context, id, uid uuid.UUID, _ string) (*domain.ReviewWord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

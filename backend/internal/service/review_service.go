@@ -192,6 +192,15 @@ func (s *ReviewService) Queue(ctx context.Context, userID uuid.UUID, lang string
 	return &ReviewQueue{Due: due, Upcoming: upcoming, DueCount: dueCount, Total: total}, nil
 }
 
+// DueCount is the Queue's DueCount alone (the header badge): one COUNT query.
+func (s *ReviewService) DueCount(ctx context.Context, userID uuid.UUID) (int, error) {
+	n, err := s.repo.CountDue(ctx, userID)
+	if err != nil {
+		return 0, fmt.Errorf("count due words: %w", err)
+	}
+	return n, nil
+}
+
 type ReviewResult struct {
 	Word     *domain.ReviewWord
 	Score    float32
