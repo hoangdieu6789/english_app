@@ -66,7 +66,9 @@ export function I18nProvider({ initialLang, children }: { initialLang: Lang; chi
   // The latest language asked for: a slower load of an older choice must not win.
   const wanted = useRef<Lang>(initialLang);
   setCurrentLang(lang);
-  const messages = loadedMessages(lang) ?? use(loadMessages(lang));
+  // Always one use() call (React needs the same calls on every render): the promise of a loaded
+  // language is already fulfilled, so only the first render of a language that is not loaded waits.
+  const messages = use(loadMessages(lang));
 
   useEffect(() => {
     setCurrentLang(lang);

@@ -32,7 +32,19 @@ const LOADERS: Record<Exclude<Lang, "vi">, () => Promise<Messages>> = {
 };
 
 const loaded: Partial<Record<Lang, Messages>> = { vi };
-const loading: Partial<Record<Lang, Promise<Messages>>> = {};
+
+// One promise per language, marked fulfilled once loaded (React's thenable fields), so React's
+// use() returns the messages at once, with no suspend, after the first load.
+type MessagesPromise = Promise<Messages> & { status?: "fulfilled"; value?: Messages };
+function settle(p: MessagesPromise, m: Messages): Messages {
+  p.status = "fulfilled";
+  p.value = m;
+  return m;
+}
+const promises: Partial<Record<Lang, MessagesPromise>> = {};
+const viPromise: MessagesPromise = Promise.resolve(vi);
+settle(viPromise, vi);
+promises.vi = viPromise;
 
 /** The messages of lang when they are already loaded (always for the default language). */
 export function loadedMessages(lang: Lang): Messages | undefined {
@@ -40,18 +52,20 @@ export function loadedMessages(lang: Lang): Messages | undefined {
 }
 
 /**
- * Loads the messages of lang: one shared promise per language, so React's use() can wait for it.
- * A chunk that cannot load gives the default language's messages: the page stays usable (in
- * Vietnamese) until the next page load.
+ * Loads the messages of lang: one shared promise per language, fulfilled in place, for React's
+ * use(). A chunk that cannot load gives the default language's messages: the page stays usable
+ * (in Vietnamese) until the next page load.
  */
 export function loadMessages(lang: Lang): Promise<Messages> {
-  const ready = loaded[lang];
-  if (ready) return Promise.resolve(ready);
-  loading[lang] ??= LOADERS[lang as Exclude<Lang, "vi">]().then(
-    (m) => (loaded[lang] = m),
-    () => DEFAULT_MESSAGES,
-  );
-  return loading[lang];
+  let p = promises[lang];
+  if (!p) {
+    const next: MessagesPromise = LOADERS[lang as Exclude<Lang, "vi">]().then(
+      (m) => settle(next, (loaded[lang] = m)),
+      () => settle(next, DEFAULT_MESSAGES),
+    );
+    p = promises[lang] = next;
+  }
+  return p;
 }
 
 export function isLang(v: unknown): v is Lang {
