@@ -73,7 +73,11 @@ func (s *PronunciationService) Get(ctx context.Context, id, userID uuid.UUID) (*
 // ScoreWord scores the learner saying one word (Azure, the word as reference); nothing is
 // saved. Used to practise a word again from the pronunciation tips.
 func (s *PronunciationService) ScoreWord(ctx context.Context, audioWAV []byte, word string) (*WordResult, error) {
-	res, err := s.scorer.Score(ctx, TrimSilenceWAV(audioWAV), word)
+	audioWAV = TrimSilenceWAV(audioWAV)
+	if err := checkAudioLength(audioWAV, MaxWordAudioSeconds); err != nil {
+		return nil, err
+	}
+	res, err := s.scorer.Score(ctx, audioWAV, word)
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +162,11 @@ func (s *PronunciationService) SubmitAttempt(ctx context.Context, userID uuid.UU
 	// Cut leading/trailing silence once; Azure, storage and pitch analysis all use the trimmed
 	// audio, so word offsets stay consistent.
 	audioWAV = TrimSilenceWAV(audioWAV)
+	if limit := MaxAudioSeconds(task.Type); limit > 0 {
+		if err := checkAudioLength(audioWAV, limit); err != nil {
+			return nil, err // before any provider call; the handler gives the units back
+		}
+	}
 
 	result, source, err := s.score(ctx, audioWAV, referenceText)
 	if err != nil {

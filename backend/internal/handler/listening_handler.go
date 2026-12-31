@@ -354,6 +354,9 @@ func (h *ListeningHandler) notebookErr(c echo.Context, err error, what string) e
 	if errors.As(err, &noSpeech) {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(lang, i18n.MsgNoSpeech))
 	}
+	if r := audioTooLong(c, lang, err); r != nil {
+		return r
+	}
 	log.Printf("notebook: %s: %v", what, err)
 	if errors.Is(err, service.ErrSentenceGrading) {
 		return echo.NewHTTPError(http.StatusBadGateway, i18n.T(lang, i18n.MsgLLMFailed)).SetInternal(err)

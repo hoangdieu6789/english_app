@@ -149,6 +149,9 @@ func (h *ReviewHandler) Attempt(c echo.Context) error {
 		if errors.Is(err, repository.ErrNotFound) {
 			return echo.NewHTTPError(http.StatusNotFound, "word not found")
 		}
+		if r := audioTooLong(c, lang, err); r != nil {
+			return r
+		}
 		var noSpeech *service.NoSpeechError
 		if errors.As(err, &noSpeech) {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity, i18n.T(lang, i18n.MsgNoSpeech))

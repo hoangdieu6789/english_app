@@ -293,7 +293,11 @@ func (s *NotebookService) Speak(ctx context.Context, userID, sentenceID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.scorer.Score(ctx, TrimSilenceWAV(wav), sent.Text)
+	wav = TrimSilenceWAV(wav)
+	if err := checkAudioLength(wav, MaxSentenceAudioSeconds); err != nil {
+		return nil, err
+	}
+	res, err := s.scorer.Score(ctx, wav, sent.Text)
 	if err != nil {
 		return nil, fmt.Errorf("score sentence: %w", err)
 	}
