@@ -254,7 +254,7 @@ func (s *ReviewService) Review(ctx context.Context, userID, wordID uuid.UUID, au
 	if err := checkAudioLength(audioWAV, MaxWordAudioSeconds); err != nil {
 		return nil, err
 	}
-	res, err := s.scorer.Score(ctx, audioWAV, w.Word)
+	res, err := scoreSingleWord(ctx, s.scorer, audioWAV, w.Word) // no prosody: nothing reads it here
 	if err != nil {
 		return nil, fmt.Errorf("score word: %w", err)
 	}

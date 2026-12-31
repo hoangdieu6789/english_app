@@ -31,3 +31,17 @@ type PronunciationScorer interface {
 	// ScoreTranscribed scores free speech against a transcript of the same audio.
 	ScoreTranscribed(ctx context.Context, audioWAV []byte, transcript string) (*ScoreResult, error)
 }
+
+// WordScorer is a PronunciationScorer that can score one word without the parts single-word
+// results never read (Azure: no prosody assessment, optimize H2).
+type WordScorer interface {
+	ScoreWord(ctx context.Context, audioWAV []byte, word string) (*ScoreResult, error)
+}
+
+// scoreSingleWord scores one word: ScoreWord when the scorer has it, else Score.
+func scoreSingleWord(ctx context.Context, sc PronunciationScorer, audioWAV []byte, word string) (*ScoreResult, error) {
+	if ws, ok := sc.(WordScorer); ok {
+		return ws.ScoreWord(ctx, audioWAV, word)
+	}
+	return sc.Score(ctx, audioWAV, word)
+}

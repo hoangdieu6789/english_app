@@ -77,7 +77,7 @@ func (s *PronunciationService) ScoreWord(ctx context.Context, audioWAV []byte, w
 	if err := checkAudioLength(audioWAV, MaxWordAudioSeconds); err != nil {
 		return nil, err
 	}
-	res, err := s.scorer.Score(ctx, audioWAV, word)
+	res, err := scoreSingleWord(ctx, s.scorer, audioWAV, word) // no prosody: nothing reads it here
 	if err != nil {
 		return nil, err
 	}

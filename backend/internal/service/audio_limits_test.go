@@ -65,6 +65,8 @@ func (oneWordReviewRepo) Get(context.Context, uuid.UUID, uuid.UUID, string) (*do
 	return &domain.ReviewWord{Word: "good", Kind: domain.ReviewPronunciation}, nil
 }
 
+func (oneWordReviewRepo) UpdateSchedule(context.Context, *domain.ReviewWord) error { return nil }
+
 type oneSentenceRepo struct{ repository.NotebookRepository }
 
 func (oneSentenceRepo) Sentence(context.Context, uuid.UUID, uuid.UUID) (*domain.NotebookSentence, error) {
