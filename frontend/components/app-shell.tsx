@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { APP_NAME } from "@/lib/brand";
 import { progressHeaderQuery } from "@/lib/progress-api";
-import { loadState, NO_DATA } from "@/lib/load-state";
+import { loadState, NO_DATA, shellState } from "@/lib/load-state";
 import { reviewCountQuery } from "@/lib/review-api";
 import { meQuery } from "@/lib/auth-api";
 import { useSessionStore } from "@/lib/session-store";
@@ -236,6 +236,8 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   const setUser = useSessionStore((s) => s.setUser);
   const { t, lang, setLang } = useI18n();
   const [menu, setMenu] = useState<"" | "up" | "down" | "more">("");
+  // The language saved on the server could not load (its chunk failed): say why the page is not in it.
+  const [langFailed, setLangFailed] = useState(false);
   const sideRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -259,7 +261,9 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
     return () => mq.removeEventListener("change", onChange);
   }, [menu]);
 
-  const { data, isLoading, isError } = useQuery(meQuery);
+  const { data, isError } = useQuery(meQuery);
+  // A failed refetch (focus after sleep, network not back yet) keeps the last good user.
+  const shell = shellState(data, isError);
   // The header chips and badge start with /auth/me, not after it (no waterfall): each answers
   // with a small endpoint. A signed-out visitor gets 401s; lib/http.ts refreshes once (shared by
   // the parallel calls) and then sends them to /login, and the shell shows its skeleton until
@@ -276,18 +280,19 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   useEffect(() => {
     if (data) setUser(data);
     // A homework link opened while signed out (CLS-002, Zalo) comes back after sign-in.
-    if (isError) router.replace(keepAsNext(window.location.pathname) ? authPathWithNext("/login", window.location.pathname) : "/login");
-  }, [data, isError, router, setUser]);
+    if (shell === "signed-out") router.replace(keepAsNext(window.location.pathname) ? authPathWithNext("/login", window.location.pathname) : "/login");
+  }, [data, shell, router, setUser]);
 
   // The language saved on the server wins (set on another device or at sign-up).
   const serverLang = data?.lang;
   useEffect(() => {
-    if (isLang(serverLang) && serverLang !== lang) setLang(serverLang);
+    if (!isLang(serverLang) || serverLang === lang) return;
+    void setLang(serverLang).then((r) => setLangFailed(r === "failed"));
     // Only when the server value arrives or changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverLang]);
 
-  if (isLoading || isError) {
+  if (shell !== "ready") {
     return <ShellSkeleton width={width} />;
   }
 
@@ -446,6 +451,11 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
                   </h1>
                   <p>{pageSubtitle}</p>
                 </div>
+              )}
+              {langFailed && lang !== serverLang && (
+                <p role="alert" style={{ margin: 0, fontSize: "var(--text-sm)", color: "var(--ds-danger)", lineHeight: 1.5 }}>
+                  {t("common.languageLoadFailed")}
+                </p>
               )}
               {data && page !== "upgrade" && <RenewalBanner />}
               {children}
