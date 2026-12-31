@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { authApi, authErrorMessage } from "@/lib/auth-api";
 import { takePendingJoinPath } from "@/lib/classes";
 import { authPathWithNext, nextFromSearch } from "@/lib/next-path";
@@ -22,6 +23,7 @@ function ResetNotice() {
 
 export default function LoginPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { t, lang } = useI18n();
   const setUser = useSessionStore((s) => s.setUser);
   const [email, setEmail] = useState("");
@@ -41,6 +43,8 @@ export default function LoginPage() {
       setUser(user);
       // Store the language picked on this page on the account.
       await saveLang(lang);
+      // Nothing cached before sign-in belongs to this account (`me` is kept for 5 min).
+      queryClient.clear();
       // A class join link opened while signed out goes on after sign-in (SUB-001 P4); so does
       // a homework link (?next=, same-origin paths only: CLS-002).
       router.replace(takePendingJoinPath(window.sessionStorage) ?? nextFromSearch(window.location.search) ?? "/dashboard");

@@ -23,11 +23,16 @@ export const authApi = {
   resetPassword: (token: string, password: string) => postJSON<void>("/auth/reset-password", { token, password }),
 };
 
-/** GET /auth/me as a shared query: the app shell, the dashboard (daily goal) and Settings read it. */
+/** GET /auth/me as a shared query: the app shell, the dashboard (daily goal) and Settings read it.
+ * staleTime 5 min: the shell is mounted on every page, and the user changes rarely. Every change
+ * updates or refetches it right away: sign-in and sign-up clear the cache (login/register pages),
+ * sign-out clears it (lib/use-logout.ts), the language switch invalidates every query, the daily
+ * goal and sample voice pickers set it, the band goal form invalidates it. */
 export const meQuery = {
   queryKey: queryKeys.me(),
   queryFn: authApi.me,
   retry: false,
+  staleTime: 5 * 60_000,
 } as const;
 
 /** GET /auth/invite/:token (public). */

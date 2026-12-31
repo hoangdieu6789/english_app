@@ -5,9 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { APP_NAME } from "@/lib/brand";
-import { progressQuery } from "@/lib/progress-api";
+import { progressHeaderQuery } from "@/lib/progress-api";
 import { loadState, NO_DATA } from "@/lib/load-state";
-import { reviewQuery } from "@/lib/review-api";
+import { reviewCountQuery } from "@/lib/review-api";
 import { meQuery } from "@/lib/auth-api";
 import { useSessionStore } from "@/lib/session-store";
 import { useLogout } from "@/lib/use-logout";
@@ -260,14 +260,17 @@ export function AppShell({ children, width = 1120 }: { children: React.ReactNode
   }, [menu]);
 
   const { data, isLoading, isError } = useQuery(meQuery);
-  // Real streak from the learner's attempts (same request as the Progress page).
-  const progress = useQuery({ ...progressQuery, enabled: !!data });
+  // The header chips and badge start with /auth/me, not after it (no waterfall): each answers
+  // with a small endpoint. A signed-out visitor gets 401s; lib/http.ts refreshes once (shared by
+  // the parallel calls) and then sends them to /login, and the shell shows its skeleton until
+  // `me` arrives, so these errors never show.
+  const progress = useQuery(progressHeaderQuery);
   const streak = progress.data?.streak ?? 0;
-  const band = progress.data?.last30Days.band ?? 0;
+  const band = progress.data?.band30 ?? 0;
   // A failed request shows "—", never "No streak yet" (that would read as lost progress).
   const streakState = loadState(progress.data, progress.isError, streak);
   const bandState = loadState(progress.data, progress.isError, band);
-  const review = useQuery({ ...reviewQuery, enabled: !!data });
+  const review = useQuery(reviewCountQuery);
   const reviewDue = review.data?.dueCount ?? 0;
 
   useEffect(() => {
