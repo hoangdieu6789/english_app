@@ -39,11 +39,13 @@ test("invalidation prefixes still match the full keys", () => {
   const query = (queryKey) => ({ queryKey, queryHash: hashKey(queryKey), isStale: () => false, isActive: () => true, isDisabled: () => false, state: { fetchStatus: "idle" } });
   const pairs = [
     [k.progressSummary(), k.progressWeek()],
+    [k.progressSummary(), k.progressHeader()],
     [k.progressSummary(), k.progressSummary()],
     [k.notebook(), k.notebookSentences("c1")],
     [k.lessons(), k.lessonsBySource("voa")],
     [k.ieltsSets(), k.ieltsSetsByPart("part3")],
     [k.review(), k.review()],
+    [k.review(), k.reviewCount()],
     [k.me(), k.me()],
   ];
   for (const [prefix, full] of pairs) {
@@ -52,4 +54,9 @@ test("invalidation prefixes still match the full keys", () => {
   }
   assert.ok(!partialMatchKey(k.lessonsBySource("voa"), k.lessonsBySource("ai")));
   assert.ok(!partialMatchKey(k.goals(), k.games()));
+  // The header queries are their own cache entries (not the full summary / queue).
+  assert.notEqual(hashKey(k.reviewCount()), hashKey(k.review()));
+  assert.notEqual(hashKey(k.progressHeader()), hashKey(k.progressSummary()));
+  assert.ok(!partialMatchKey(k.review(), k.reviewCount()));
+  assert.ok(!partialMatchKey(k.progressSummary(), k.progressHeader()));
 });

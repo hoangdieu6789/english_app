@@ -83,6 +83,7 @@ export const billing = {
   "upgrade.pay.contentNote": "Ghi đúng nội dung để được kích hoạt nhanh.",
   "upgrade.pay.copy": "Chép {what}",
   "upgrade.pay.copied": "Đã chép",
+  "upgrade.pay.copyFailed": "Không chép được. Hãy chọn chữ và chép.",
   "upgrade.pay.after": "Premium được bật sau khi đơn được xác nhận (thường trong ngày). Đơn giữ đến {date}.",
   "upgrade.pay.refund": "Hoàn tiền trong 7 ngày với đơn đầu tiên nếu bạn không hài lòng.",
   "upgrade.orders": "Đơn của bạn",

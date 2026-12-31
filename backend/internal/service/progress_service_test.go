@@ -46,18 +46,58 @@ func TestStreak(t *testing.T) {
 
 type fakeProgressRepo struct {
 	gotTZ     string
+	daysTZ    string
 	since     time.Time
 	days      []time.Time
 	daysSince time.Time
+	band      float32
+	banded    int
 }
 
 func (f *fakeProgressRepo) Summary(_ context.Context, _ uuid.UUID, tz string, since, daysSince time.Time, _ int) (*domain.ProgressSummary, error) {
 	f.gotTZ, f.since, f.daysSince = tz, since, daysSince
-	return &domain.ProgressSummary{Attempts: 3}, nil
+	return &domain.ProgressSummary{Attempts: 3, Last30Days: domain.PeriodStats{Band: f.band, Banded: f.banded}}, nil
 }
 
-func (f *fakeProgressRepo) ActiveDayList(context.Context, uuid.UUID, string) ([]time.Time, error) {
+func (f *fakeProgressRepo) ActiveDayList(_ context.Context, _ uuid.UUID, tz string) ([]time.Time, error) {
+	f.daysTZ = tz
 	return f.days, nil
+}
+
+func (f *fakeProgressRepo) Band30(context.Context, uuid.UUID) (float32, int, error) {
+	return f.band, f.banded, nil
+}
+
+// The header must show the same streak and band as the summary (the dashboard shows both).
+func TestProgressHeaderMatchesSummary(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Ho_Chi_Minh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, days := range [][]time.Time{
+		nil,
+		{day("2026-11-04"), day("2026-11-03"), day("2026-11-01")},
+		{day("2026-11-03"), day("2026-11-02")}, // not yet today: kept from yesterday
+		{day("2026-11-01")},                    // broken
+	} {
+		repo := &fakeProgressRepo{days: days, band: 6.25, banded: 4}
+		svc := NewProgressService(repo)
+		svc.now = func() time.Time { return time.Date(2026, 11, 3, 18, 30, 0, 0, time.UTC) }
+		sum, err := svc.Summary(context.Background(), uuid.New(), loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, err := svc.Header(context.Background(), uuid.New(), loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if head.Streak != sum.Streak || head.Band != sum.Last30Days.Band || head.Banded != sum.Last30Days.Banded {
+			t.Errorf("days %v: header %+v, summary streak %d band %v (%d)", days, head, sum.Streak, sum.Last30Days.Band, sum.Last30Days.Banded)
+		}
+		if repo.daysTZ != "Asia/Ho_Chi_Minh" {
+			t.Errorf("active days tz = %q", repo.daysTZ)
+		}
+	}
 }
 
 func TestProgressSummaryUsesLearnerDayAndChartRange(t *testing.T) {

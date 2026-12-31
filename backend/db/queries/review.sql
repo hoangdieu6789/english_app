@@ -50,6 +50,12 @@ SELECT count(*) FILTER (WHERE due_at <= now())::int AS due,
 FROM review_words
 WHERE user_id = $1 AND (kind <> 'pronunciation' OR misses >= 2 OR min_score < 40);
 
+-- name: CountDueReviewWords :one
+-- The header badge: only the due count of CountReviewWords (same filter; idx_review_words_due).
+SELECT count(*)::int AS due
+FROM review_words
+WHERE user_id = $1 AND due_at <= now() AND (kind <> 'pronunciation' OR misses >= 2 OR min_score < 40);
+
 -- name: GetReviewWord :one
 SELECT r.*, COALESCE(NULLIF(n.pos, ''), v.pos, '')::text AS pos, COALESCE(NULLIF(n.ipa, ''), v.ipa, '')::text AS ipa,
        COALESCE(NULLIF(n.example_en, ''), v.example_en, '')::text AS example_en,

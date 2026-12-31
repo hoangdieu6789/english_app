@@ -46,6 +46,29 @@ func (q *Queries) ProgressActiveDays(ctx context.Context, arg ProgressActiveDays
 	return items, nil
 }
 
+const progressBand30 = `-- name: ProgressBand30 :one
+SELECT
+  COALESCE(avg(a.rubric_score), 0)::real AS band_30d,
+  count(*)::int AS banded_30d
+FROM pronunciation_attempts a
+WHERE a.user_id = $1 AND a.created_at > now() - interval '30 days'
+  AND a.task_type <> 'shadowing' AND a.rubric_version LIKE '2.%' AND a.rubric_score > 0
+`
+
+type ProgressBand30Row struct {
+	Band30d   float32 `json:"band_30d"`
+	Banded30d int32   `json:"banded_30d"`
+}
+
+// The header's band chip: band_30d / banded_30d of ProgressTotals (same filter), but read only
+// through the last 30 days of the learner's attempts (idx_pronunciation_attempts_user_created).
+func (q *Queries) ProgressBand30(ctx context.Context, userID uuid.UUID) (ProgressBand30Row, error) {
+	row := q.db.QueryRow(ctx, progressBand30, userID)
+	var i ProgressBand30Row
+	err := row.Scan(&i.Band30d, &i.Banded30d)
+	return i, err
+}
+
 const progressByTask = `-- name: ProgressByTask :many
 SELECT a.task_type::text AS task_type, count(*)::int AS attempts,
   COALESCE(avg(a.rubric_score) FILTER (WHERE a.rubric_version LIKE '2.%' AND a.rubric_score > 0), 0)::real AS avg_band,

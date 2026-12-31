@@ -29,6 +29,20 @@ func (q *Queries) AddVocabReviewWord(ctx context.Context, arg AddVocabReviewWord
 	return err
 }
 
+const countDueReviewWords = `-- name: CountDueReviewWords :one
+SELECT count(*)::int AS due
+FROM review_words
+WHERE user_id = $1 AND due_at <= now() AND (kind <> 'pronunciation' OR misses >= 2 OR min_score < 40)
+`
+
+// The header badge: only the due count of CountReviewWords (same filter; idx_review_words_due).
+func (q *Queries) CountDueReviewWords(ctx context.Context, userID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countDueReviewWords, userID)
+	var due int32
+	err := row.Scan(&due)
+	return due, err
+}
+
 const countNewVocabWords = `-- name: CountNewVocabWords :one
 SELECT count(*)::int FROM vocab_words v
 WHERE v.band > $1::real AND v.band <= $2::real

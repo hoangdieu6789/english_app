@@ -16,3 +16,17 @@ export function loadState(data: unknown, isError: boolean, n: number | null | un
 
 /** Placeholder shown instead of a number when the request failed. */
 export const NO_DATA = "—";
+
+export type ShellState = "loading" | "ready" | "signed-out";
+
+/**
+ * What the app shell does with GET /auth/me (`data`, `isError` of the query). The user from an
+ * earlier success wins over a failed refetch: the refetch on window focus can fail because the
+ * network is not back yet after sleep, and that must not sign the learner out. A real end of the
+ * session (401 after the refresh) is sent to /login by lib/http.ts with a full page load. Only a
+ * first load that fails ("signed-out") goes to /login from the shell.
+ */
+export function shellState(data: unknown, isError: boolean): ShellState {
+  if (data !== undefined && data !== null) return "ready";
+  return isError ? "signed-out" : "loading";
+}

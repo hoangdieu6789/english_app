@@ -42,6 +42,17 @@ export const reviewQuery = {
   },
 };
 
+/** The header badge: GET /review/count (the queue's dueCount alone, one COUNT query). Its key is
+ * under ["review"], so invalidating the queue refreshes it too. */
+export const reviewCountQuery = {
+  queryKey: queryKeys.reviewCount(),
+  queryFn: async (): Promise<{ dueCount: number }> => {
+    const res = await apiFetch("/review/count");
+    if (!res.ok) throw await errorFrom(res, "Failed to load review words");
+    return res.json();
+  },
+};
+
 export async function submitReviewAttempt(id: string, wav: Blob): Promise<ReviewAttempt> {
   const form = new FormData();
   form.append("audio", wav, "word.wav");

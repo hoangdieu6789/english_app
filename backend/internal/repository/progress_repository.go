@@ -26,6 +26,8 @@ type ProgressRepository interface {
 	Summary(ctx context.Context, userID uuid.UUID, tz string, weeksSince, daysSince time.Time, maxRows int) (*domain.ProgressSummary, error)
 	// ActiveDayList returns the local dates with at least one attempt, newest first.
 	ActiveDayList(ctx context.Context, userID uuid.UUID, tz string) ([]time.Time, error)
+	// Band30 is Summary's Last30Days.Band and Banded alone (the header chip), one query.
+	Band30(ctx context.Context, userID uuid.UUID) (band float32, banded int, err error)
 }
 
 type progressRepository struct {
@@ -48,6 +50,14 @@ func (r *progressRepository) ActiveDayList(ctx context.Context, userID uuid.UUID
 		}
 	}
 	return out, nil
+}
+
+func (r *progressRepository) Band30(ctx context.Context, userID uuid.UUID) (float32, int, error) {
+	row, err := r.q.ProgressBand30(ctx, userID)
+	if err != nil {
+		return 0, 0, err
+	}
+	return row.Band30d, int(row.Banded30d), nil
 }
 
 // Summary runs its queries at the same time (independent reads, summaryParallelQueries at

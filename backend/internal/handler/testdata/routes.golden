@@ -38,11 +38,13 @@ GET /api/me/entitlements auth=true meter=- authRateLimit=false bodyLimit32M=fals
 GET /api/notebook auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/notebook/:id/sentences auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/practice/sentence auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/progress/header auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/progress/summary auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/progress/week auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/pronunciation/attempts auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/pronunciation/attempts/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/review auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
+GET /api/review/count auth=true meter=- authRateLimit=false bodyLimit32M=false perm=-
 GET /api/teacher/classes auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
 GET /api/teacher/classes/:id auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage
 GET /api/teacher/classes/:id/assignments auth=true meter=- authRateLimit=false bodyLimit32M=false perm=classes.manage

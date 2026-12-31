@@ -198,6 +198,9 @@ let loaded3d: View3D | null = null;
 let loading3d: Promise<View3D> | null = null;
 function load3d(): Promise<View3D> {
   if (loaded3d) return Promise.resolve(loaded3d);
+  // Browser only (it runs in an effect). The bundler replaces `typeof window` at build time, so the
+  // server build drops this import and three.js (~576 KB) is never in a server chunk.
+  if (typeof window === "undefined") return Promise.reject(new Error("the 3D view only runs in the browser"));
   loading3d ??= import("@/components/mouth-3d").then(
     (m) => (loaded3d = m.default),
     (err) => {

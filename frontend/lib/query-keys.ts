@@ -4,11 +4,15 @@
 export const queryKeys = {
   me: () => ["me"] as const,
   review: () => ["review"] as const,
+  /** The header badge (GET /review/count): under the review prefix, so every place that
+   * invalidates the review queue refreshes the badge too. */
+  reviewCount: () => ["review", "count"] as const,
   goals: () => ["goals"] as const,
   games: () => ["games"] as const,
-  /** Prefix of both progress queries (summary and week). */
+  /** Prefix of every progress query (summary, week and the header chips). */
   progressSummary: () => ["progress-summary"] as const,
   progressWeek: () => ["progress-summary", "week"] as const,
+  progressHeader: () => ["progress-summary", "header"] as const,
   /** Prefix of every notebook query. */
   notebook: () => ["notebook"] as const,
   notebookSentences: <T>(cardId: T) => ["notebook", cardId, "sentences"] as const,

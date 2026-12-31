@@ -2,7 +2,7 @@
 
 // The ways to pay an order (SUB-001): the manual VietQR transfer (P2, matched by hand) and the
 // payOS checkout (P3: the payOS QR and page; the order page polls until payOS confirms).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import { formatVnd, safeCheckoutUrl, type Order } from "@/lib/billing";
 import { sendEvent } from "@/lib/billing-api";
@@ -10,22 +10,46 @@ import { useI18n } from "@/lib/i18n";
 
 export function CopyButton({ value, what }: { value: string; what: string }) {
   const { t } = useI18n();
-  const [done, setDone] = useState(false);
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const show = (next: "done" | "failed") => {
+    clearTimeout(timer.current);
+    setState(next);
+    if (next === "done") timer.current = setTimeout(() => setState("idle"), 1500);
+  };
+  const done = state === "done";
   return (
-    <button
-      type="button"
-      className="ds-btn ds-btn-outline ds-btn-sm"
-      aria-label={t("upgrade.pay.copy", { what })}
-      onClick={() => {
-        void navigator.clipboard?.writeText(value).then(() => {
-          setDone(true);
-          setTimeout(() => setDone(false), 1500);
-        });
-      }}
-    >
-      <Icon name={done ? "check" : "copy"} />
-      <span aria-live="polite">{done ? t("upgrade.pay.copied") : t("upgrade.pay.copy", { what: "" }).trim()}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        className="ds-btn ds-btn-outline ds-btn-sm"
+        aria-label={t("upgrade.pay.copy", { what })}
+        onClick={() => {
+          // No clipboard (insecure page) or no permission (in-app browsers such as Zalo): say so,
+          // so the learner does not think the account number was copied.
+          let write: Promise<void> | undefined;
+          try {
+            write = navigator.clipboard?.writeText(value);
+          } catch {
+            write = undefined;
+          }
+          if (!write) return show("failed");
+          write.then(
+            () => show("done"),
+            () => show("failed"),
+          );
+        }}
+      >
+        <Icon name={done ? "check" : "copy"} />
+        <span aria-live="polite">{done ? t("upgrade.pay.copied") : t("upgrade.pay.copy", { what: "" }).trim()}</span>
+      </button>
+      {state === "failed" && (
+        <span role="alert" style={{ color: "var(--ds-danger)", fontSize: "var(--text-sm)" }}>
+          {t("upgrade.pay.copyFailed")}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -194,9 +218,14 @@ export function PayOSBox({ order, checking }: { order: Order; checking?: boolean
               <span className="ds-sr-only"> {t("upgrade.payos.newTab")}</span>
             </a>
           )}
-          <p className="pay-wait" role="status">
+          <p className="pay-wait">
             <span className="pay-wait-dot" aria-hidden />
-            <span>{checking ? t("upgrade.payos.lastCheck") : t("upgrade.payos.waiting")}</span>
+            {/* The visible line also shows each poll; screen readers hear only the order state
+                (this box is shown while the order waits), not a change every few seconds. */}
+            <span aria-hidden>{checking ? t("upgrade.payos.lastCheck") : t("upgrade.payos.waiting")}</span>
+            <span role="status" className="ds-sr-only">
+              {t("upgrade.payos.waiting")}
+            </span>
           </p>
           <p style={{ margin: 0, fontSize: "var(--text-sm)" }}>{t("upgrade.payos.auto")}</p>
           <p className="ds-hint" style={{ margin: 0 }}>

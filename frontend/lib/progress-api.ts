@@ -38,10 +38,28 @@ export async function fetchProgress(): Promise<ProgressSummary> {
   return res.json();
 }
 
-// Shared query options, so the header streak and the Progress page use one request.
+// Shared query options for the Progress page and the dashboard (the full summary).
 export const progressQuery = {
   queryKey: queryKeys.progressSummary(),
   queryFn: fetchProgress,
+  staleTime: 60_000,
+} as const;
+
+/** GET /api/progress/header: the summary's streak and last30Days band (and banded) alone. */
+export type ProgressHeader = { tz: string; streak: number; band30: number; banded30: number };
+
+export async function fetchProgressHeader(): Promise<ProgressHeader> {
+  const res = await apiFetch(`/progress/header?tz=${encodeURIComponent(learnerTimeZone())}`);
+  if (!res.ok) throw await errorFrom(res, "Failed to load progress");
+  return res.json();
+}
+
+/** The app header's streak and band chips: two cheap queries instead of the whole summary. The
+ * key is under "progress-summary", so pages that invalidate the summary after an attempt refresh
+ * the chips too. */
+export const progressHeaderQuery = {
+  queryKey: queryKeys.progressHeader(),
+  queryFn: fetchProgressHeader,
   staleTime: 60_000,
 } as const;
 
