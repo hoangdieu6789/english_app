@@ -132,15 +132,49 @@ test("boot retries once before giving up", async () => {
   assert.equal(store.boot("en").status, "fulfilled");
 });
 
-test("boot hands a double failure to onBootFail, and keeps nothing failed", async () => {
+test("boot hands a double failure to onBootFail, and keeps its answer (no load loop on React's re-renders)", async () => {
   const loader = fakeLoader();
   const seen = [];
   const store = createMessageStore({ preloaded: { vi: VI }, loader, onBootFail: (lang) => (seen.push(lang), Promise.resolve(VI)) });
   loader.fail(2);
-  const m = await store.boot("en");
+  const first = store.boot("en");
+  const m = await first;
   assert.equal(m, VI);
   assert.deepEqual(seen, ["en"]);
-  assert.equal(store.cached("en"), false);
+  assert.equal(store.cached("en"), false, "the failed load itself is not kept");
+  // React renders again after the suspend: every render must get the same fulfilled thenable.
+  for (let i = 0; i < 5; i++) {
+    const again = store.boot("en");
+    assert.equal(again, first, "the same promise");
+    assert.equal(again.status, "fulfilled");
+    assert.equal(again.value, VI);
+  }
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(loader.calls, ["en", "en"], "the chunk is not loaded again");
+  assert.deepEqual(seen, ["en"], "the fallback ran once");
+  // A switch (load, not boot) still tries the chunk again.
+  assert.equal(await store.load("en"), EN);
+  assert.equal(await store.boot("en"), EN, "once loaded, boot gives the real messages");
+});
+
+test("boot keeps a fallback that waits for a reload: later renders do not load again", async () => {
+  const loader = fakeLoader();
+  let fails = 0;
+  const store = createMessageStore({ preloaded: { vi: VI }, loader, onBootFail: () => (fails++, new Promise(() => {})) });
+  loader.fail(2);
+  const first = store.boot("en");
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+  assert.equal(store.boot("en"), first);
+  assert.equal(first.status, undefined, "still pending (the reload replaces the page)");
+  assert.deepEqual(loader.calls, ["en", "en"]);
+  assert.equal(fails, 1);
+});
+
+test("boot drops a fallback that rejects (the server): the next request tries again", async () => {
+  const loader = fakeLoader();
+  const store = createMessageStore({ preloaded: { vi: VI }, loader, onBootFail: (_l, err) => Promise.reject(err) });
+  loader.fail(2);
+  await assert.rejects(store.boot("en"));
   assert.equal(await store.boot("en"), EN, "a later boot tries again");
 });
 

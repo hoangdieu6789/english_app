@@ -18,7 +18,8 @@ export type MessageStore<L extends string, M> = {
   loaded: (lang: L) => M | undefined;
   /** One shared promise per language. A load that fails is NOT kept: it rejects, and the next call tries again. */
   load: (lang: L) => MessagesThenable<M>;
-  /** For the first render (hydration): one retry, then onBootFail decides. One shared promise per language. */
+  /** For the first render (hydration): one retry, then onBootFail decides. One shared promise per
+   *  language, kept also when it settles with onBootFail's messages (dropped only when that rejects). */
   boot: (lang: L) => MessagesThenable<M>;
   /** True while a promise is kept for lang (for tests). */
   cached: (lang: L) => boolean;
@@ -68,10 +69,17 @@ export function createMessageStore<L extends string, M>(opts: {
           return settle(next, m);
         },
         (err) => {
-          // Let a later render or switch start over (a reload or the fallback runs meanwhile).
-          if (boots[lang] === next) delete boots[lang];
-          if (!opts.onBootFail) throw err;
-          return opts.onBootFail(lang, err).then((m) => settle(next, m));
+          const drop = (e: unknown) => {
+            if (boots[lang] === next) delete boots[lang];
+            throw e;
+          };
+          if (!opts.onBootFail) return drop(err);
+          // The fallback's answer stays the boot result of lang: React renders again after a
+          // suspend and calls boot(lang) each time, so a new promise here would load the chunk
+          // again, fail, and suspend again, forever (the page would never hydrate). A fallback
+          // that waits for a reload never settles, and keeping it stops a second load meanwhile.
+          // Only a rejected fallback (the server) is dropped, so the next request tries again.
+          return opts.onBootFail(lang, err).then((m) => settle(next, m), drop);
         },
       );
     boots[lang] = next;
