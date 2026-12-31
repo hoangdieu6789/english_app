@@ -28,16 +28,25 @@ const (
 	// the next request, so it must stay well under maxFollowupQuestion.
 	maxLLMQuestionRunes = 300
 	maxFollowupWords    = 35 // the prompt asks for <= 25; a little slack before we reject it
-	// examinerTimeout is the server's deadline for one follow-up. The app waits
-	// FOLLOWUP_WAIT_MS (20 s, frontend/lib/ielts-flow/flow.ts) from the answer upload and
-	// then aborts the request, so a little more is enough; a later answer was never shown.
-	examinerTimeout     = 25 * time.Second
+	// examinerTimeout is the server's deadline for one follow-up, for every caller. It stays
+	// long (60 s) on purpose: the manual "Ask me a follow-up" button (ielts-practice.tsx) has
+	// no client timeout and waits for the answer, and the provider chain (Claude bridge, then
+	// OpenRouter) needs the time to fall back. The automatic flows do not depend on it: the app
+	// aborts the request after FOLLOWUP_WAIT_MS (20 s, frontend/lib/ielts-flow/flow.ts), which
+	// cancels the LLM call and refunds the unit (ErrFollowupDropped).
+	examinerTimeout     = 60 * time.Second
 	followupWhyMaxRunes = 240
 )
 
-// ErrFollowupDropped: the app canceled the follow-up request (its 20 s wait ended) before the
-// AI answered. The learner saw nothing, so the unit is given back (it wraps ErrNotDelivered);
-// the LLM call is canceled with the request.
+// ErrFollowupDropped: the app canceled the follow-up request before the AI answered (its 20 s
+// wait ended, or the learner left the page / pressed the manual button and went away). The
+// learner saw nothing, so the unit is given back (it wraps ErrNotDelivered); the LLM call is
+// canceled with the request. ANY client cancel refunds, even one that came after the provider
+// already started (and may bill us) — an accepted product choice: a learner gets nothing from a
+// canceled call, so it must not cost a unit. This is unlike IsUpstreamFailure, which keeps
+// the unit for other canceled calls. The cost stays small: the LLM call is canceled at the
+// same moment (the provider stops generating), and the meter still checks the quota before
+// each call.
 var ErrFollowupDropped = fmt.Errorf("%w: the app canceled the follow-up before the AI answered", ErrNotDelivered)
 
 // FollowupTurn is one question the examiner asked and the learner's transcript.

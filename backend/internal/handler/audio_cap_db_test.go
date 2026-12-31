@@ -108,3 +108,46 @@ func TestDBAudioCapRefusesLongRecordingsBeforeAzure(t *testing.T) {
 		t.Fatalf("speech units = %d, want 2", n)
 	}
 }
+
+// Review r1: a homework word over the cap (/pronunciation/word with assignmentId) gives back
+// BOTH the homework try and the class-pool unit, and never reaches Azure. That includes a
+// header whose data size is 0 (streaming) with the long audio after it.
+func TestDBAudioCapHomeworkWordGivesBackTryAndPoolUnit(t *testing.T) {
+	he := newHomeworkEnv(t, 0)
+	env := he.adminEnv
+	_, owner := env.user("capowner", "owner")
+	teacherID, teacher := env.user("capteacher", "learner")
+	learnerID, learner := env.user("caplearner", "learner")
+	env.makeTeacher(owner, teacherID)
+	c := env.newClass(teacher, "Caps")
+	env.expect(env.join(learner, *c.JoinCode), 200, "join")
+	env.expect(env.do(http.MethodPost, "/api/admin/classes/"+c.ID+"/seats", owner, `{"source":"trial"}`), 201, "trial")
+	w := env.newAssignment(teacher, c.ID, `{"kind":"word_list","words":["study","environment","protect","pollution","energy"]}`)
+	fields := map[string]string{"word": "ignored", "assignmentId": w.Assignment.ID, "position": "1"}
+
+	streaming := capToneWAV(12)
+	binary.LittleEndian.PutUint32(streaming[40:], 0)
+	before := env.ledger(c.ID, learnerID)
+	calls := he.scoreCalls.Load()
+	for name, wav := range map[string][]byte{"12 s word": capToneWAV(12), "data size 0 + 12 s": streaming} {
+		r := env.rawAnswer(learner, "/api/pronunciation/word", "", fields, wav)
+		if r.code != http.StatusBadRequest || !strings.Contains(r.body, "tối đa 8 giây") {
+			t.Fatalf("%s: %d %s", name, r.code, r.body)
+		}
+		if got := env.ledger(c.ID, learnerID); got != before {
+			t.Fatalf("%s: ledger moved: before %+v after %+v", name, before, got)
+		}
+	}
+	if n := he.scoreCalls.Load(); n != calls {
+		t.Fatalf("Azure called %d times for refused homework words", n-calls)
+	}
+
+	// The same item with a normal recording is billed: try and pool unit both counted.
+	if r := env.rawAnswer(learner, "/api/pronunciation/word", "", fields, capToneWAV(2)); r.code != http.StatusOK {
+		t.Fatalf("2 s homework word: %d %s", r.code, r.body)
+	}
+	after := env.ledger(c.ID, learnerID)
+	if after.tries != before.tries+1 || after.poolSpeech != before.poolSpeech+1 {
+		t.Fatalf("billed word: tries %d -> %d, pool %d -> %d", before.tries, after.tries, before.poolSpeech, after.poolSpeech)
+	}
+}

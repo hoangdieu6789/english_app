@@ -49,17 +49,24 @@ const appBytesPerSecond = 16000 * 2
 // last in the app's format (16 kHz 16-bit mono): a header claiming a higher byte rate, or a
 // header that cannot be read, cannot shrink the length and lift a cap. A file that is not a
 // readable WAV keeps its normal error path (the provider refuses it) as long as its size fits.
+//
+// The data chunk size in the header is not trusted either way: EVERY byte after the start of
+// the data chunk counts (a size of 0 from a streaming header, or a short size with more PCM
+// after it, cannot hide audio that Azure would still receive and bill). TrimSilenceWAV only
+// ever sends the original file (all of it measured here) or a rebuilt WAV of the PCM it
+// measured (parseWAV extends a too-small size to the end of the file).
 func WAVSeconds(wav []byte) float64 {
-	fmtOff, _, dataLen, ok := parseWAV(wav)
+	fmtOff, dataOff, dataLen, ok := parseWAV(wav)
 	if !ok {
 		return float64(max(0, len(wav)-44)) / appBytesPerSecond
 	}
-	secs := float64(dataLen) / appBytesPerSecond
+	audio := float64(max(dataLen, len(wav)-dataOff))
+	secs := audio / appBytesPerSecond
 	channels := int(binary.LittleEndian.Uint16(wav[fmtOff+2:]))
 	rate := int(binary.LittleEndian.Uint32(wav[fmtOff+4:]))
 	bits := int(binary.LittleEndian.Uint16(wav[fmtOff+14:]))
 	if channels >= 1 && channels <= 8 && rate >= 1000 && rate <= 384000 && bits >= 8 && bits <= 32 {
-		secs = math.Max(secs, float64(dataLen)/float64(rate*channels*bits/8))
+		secs = math.Max(secs, audio/float64(rate*channels*bits/8))
 	}
 	return secs
 }

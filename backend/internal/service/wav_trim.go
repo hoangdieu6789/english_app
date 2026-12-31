@@ -92,12 +92,33 @@ func parseWAV(b []byte) (fmtOff, dataOff, dataLen int, ok bool) {
 			if fmtOff < 0 {
 				return 0, 0, 0, false
 			}
-			size = min(size, len(b)-body) // recorders sometimes write a wrong size
+			// Recorders sometimes write a wrong size. Too big: use the real bytes. Too small
+			// (0 from a streaming header, or a short count with more PCM after it): the rest of
+			// the file is audio too, unless a real chunk (LIST, ...) follows the declared end.
+			// The trim and the length cap then both see every audio byte that Azure would get.
+			rest := len(b) - body
+			if size > rest || (size < rest && !chunkAt(b, body+size+size%2)) {
+				size = rest
+			}
 			return fmtOff, body, size - size%2, true
 		}
 		p = body + size + size%2
 	}
 	return 0, 0, 0, false
+}
+
+// chunkAt reports whether a RIFF chunk header (4 printable ASCII id bytes and a size that fits
+// in the file) starts at p.
+func chunkAt(b []byte, p int) bool {
+	if p < 0 || p+8 > len(b) {
+		return false
+	}
+	for _, c := range b[p : p+4] {
+		if c < 0x20 || c > 0x7e {
+			return false
+		}
+	}
+	return int(binary.LittleEndian.Uint32(b[p+4:])) <= len(b)-p-8
 }
 
 func buildWAV(fmtChunk, pcm []byte) []byte {

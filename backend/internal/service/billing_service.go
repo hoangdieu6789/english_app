@@ -159,7 +159,12 @@ type BillingService struct {
 	// the end of a reconcile run resolves a quiet outage alert only after such an answer.
 	answeredAt atomic.Int64
 	// bg: background payOS cancels after a webhook answer (cancelOpenCodesLater; Wait).
-	bg sync.WaitGroup
+	// bgCtx (UseBackground; nil = never cancelled) is the process's background context: the
+	// runs derive from it, and none starts once it is cancelled (shutdown). bgMu orders that
+	// check + bg.Add against Wait, so Add never races a Wait that already began.
+	bg    sync.WaitGroup
+	bgMu  sync.Mutex
+	bgCtx context.Context
 }
 
 // NewBillingService returns the service.

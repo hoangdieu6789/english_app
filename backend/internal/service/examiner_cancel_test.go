@@ -33,11 +33,15 @@ func TestFollowupCanceledByTheAppIsRefundable(t *testing.T) {
 	}
 }
 
-// The server's own deadline (a little above the app's 20 s wait): a provider failure,
-// refunded as before.
+// The server's own deadline: 60 s for every caller (the manual follow-up button has no client
+// timeout and the provider chain needs time to fall back); when it ends it is a provider
+// failure, refunded as before.
 func TestFollowupServerDeadline(t *testing.T) {
-	if examinerTimeout != 25*time.Second {
-		t.Fatalf("examinerTimeout = %s, want 25 s (app waits 20 s)", examinerTimeout)
+	if examinerTimeout != 60*time.Second {
+		t.Fatalf("examinerTimeout = %s, want 60 s (manual button + provider fallback)", examinerTimeout)
+	}
+	if NewExaminerService(nil).timeout != examinerTimeout {
+		t.Fatal("NewExaminerService does not use examinerTimeout")
 	}
 	llm := blockingLLM{done: make(chan error, 1)}
 	svc := NewExaminerService(llm)

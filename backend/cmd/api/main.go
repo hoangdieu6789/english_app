@@ -131,6 +131,7 @@ func main() {
 	// Background jobs stop when bgCtx is cancelled (shutdown).
 	bgCtx, stopBackground := context.WithCancel(context.Background())
 	defer stopBackground()
+	billingService.UseBackground(bgCtx) // background payOS cancels stop at shutdown (CODE-36)
 	// Expired/revoked refresh tokens (7 days after) and used/expired reset links (1 day after)
 	// are deleted every hour.
 	tokenCleanup := service.NewTokenCleanup(repository.NewTokenCleanupRepository(pool))
