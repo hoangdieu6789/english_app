@@ -155,6 +155,50 @@ test("followupQuestion gives up after waitMs", async () => {
   assert.ok(Date.now() - t0 >= 25);
 });
 
+test("followupQuestion aborts the follow-up request at waitMs (the server then stops the AI call)", async () => {
+  let signal;
+  const fetchFollowup = (_p, _t, _turns, s) => {
+    signal = s;
+    return new Promise((_resolve, reject) => s.addEventListener("abort", () => reject(new Error("aborted"))));
+  };
+  const sent = Promise.resolve(att("a", "done", { recognizedText: text }));
+  assert.equal(await F.followupQuestion({ part: "part1", topic: "T", question: "Q", sent, fetchFollowup, waitMs: 30 }), null);
+  assert.ok(signal, "the request got a signal");
+  assert.equal(signal.aborted, true);
+});
+
+test("followupQuestion: no request once waitMs has passed, and no abort for an answer in time", async () => {
+  let called = 0;
+  let late;
+  const sentLate = new Promise((resolve) => {
+    late = () => resolve(att("a", "done", { recognizedText: text }));
+  });
+  const fetchFollowup = async () => {
+    called++;
+    return { question: "Q?" };
+  };
+  assert.equal(await F.followupQuestion({ part: "part1", topic: "T", question: "Q", sent: sentLate, fetchFollowup, waitMs: 20 }), null);
+  late(); // the upload only finishes after the wait
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(called, 0);
+
+  let signal;
+  const q = await F.followupQuestion({
+    part: "part1",
+    topic: "T",
+    question: "Q",
+    sent: Promise.resolve(att("a", "done", { recognizedText: text })),
+    fetchFollowup: async (_p, _t, _turns, s) => {
+      signal = s;
+      return { question: "Why?" };
+    },
+    waitMs: 1000,
+  });
+  assert.equal(q, "Why?");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(signal.aborted, false);
+});
+
 test("statusLine puts a pending 'Got it' in front of the next line", () => {
   assert.equal(F.statusLine(true, "Got it.", "The examiner is asking"), "Got it. The examiner is asking");
   assert.equal(F.statusLine(false, "Got it.", "The examiner is asking"), "The examiner is asking");

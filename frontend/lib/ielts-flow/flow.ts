@@ -79,24 +79,34 @@ export async function pollAttempt(
 }
 
 /** The AI examiner's one follow-up question about an answer (its transcript comes back with the
- * upload, `sent`). null when the answer is too short, on any failure, or after waitMs. */
+ * upload, `sent`). null when the answer is too short, on any failure, or after waitMs. At
+ * waitMs the follow-up request is aborted (`signal`), so the server stops the AI call and gives
+ * the unit back instead of paying for a question nobody will see. */
 export function followupQuestion(opts: {
   part: "part1" | "part3";
   topic: string;
   question: string;
   sent: Promise<PronunciationAttempt | null>;
-  fetchFollowup: (part: "part1" | "part3", topic: string, turns: FollowupTurn[]) => Promise<{ question?: string | null }>;
+  fetchFollowup: (part: "part1" | "part3", topic: string, turns: FollowupTurn[], signal?: AbortSignal) => Promise<{ question?: string | null }>;
   waitMs?: number;
 }): Promise<string | null> {
   const { part, topic, question, sent, fetchFollowup, waitMs = FOLLOWUP_WAIT_MS } = opts;
+  const abort = new AbortController();
   const ask = async () => {
     const attempt = await sent;
     const text = attempt?.recognizedText ?? "";
-    if (!canAskFollowup(part, [], text)) return null;
-    const f = await fetchFollowup(part, topic, followupTurns([], question, text));
+    if (abort.signal.aborted || !canAskFollowup(part, [], text)) return null;
+    const f = await fetchFollowup(part, topic, followupTurns([], question, text), abort.signal);
     return f.question?.trim() || null;
   };
-  return Promise.race([ask().catch(() => null), timeout(waitMs)]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      abort.abort();
+      resolve(null);
+    }, waitMs);
+  });
+  return Promise.race([ask().catch(() => null), late]).finally(() => clearTimeout(timer));
 }
 
 /** The live status line: a pending "Got it" is said together with the next line (a new status
