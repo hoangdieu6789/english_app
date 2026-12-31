@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { LANGUAGES, DEFAULT_LANG, LANG_COOKIE, isLang, type Lang, type MessageKey } from "./languages";
+import { createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { LANGUAGES, DEFAULT_LANG, DEFAULT_MESSAGES, LANG_COOKIE, isLang, loadMessages, loadedMessages, type Lang, type MessageKey, type Messages } from "./languages";
 import { apiFetch } from "@/lib/http";
 import { getCurrentLang, setCurrentLang } from "./current";
 import { formatMessage, type Params } from "./format";
@@ -10,6 +10,13 @@ export { LANGUAGES, DEFAULT_LANG, isLang, type Lang, type MessageKey } from "./l
 
 const STORAGE_KEY = "speakup.lang";
 
+// A page served in another language than the default (<html lang> from the root layout): start
+// loading its messages now, while React is still starting, so hydration waits as little as possible.
+if (typeof document !== "undefined") {
+  const l = document.documentElement.lang;
+  if (isLang(l) && l !== DEFAULT_LANG) void loadMessages(l);
+}
+
 export function getLang(): Lang {
   const l = getCurrentLang();
   return isLang(l) ? l : DEFAULT_LANG;
@@ -17,23 +24,32 @@ export function getLang(): Lang {
 
 export type { Params } from "./format";
 
-/** The message for key in lang, with {name} placeholders and plural blocks filled (lib/i18n/format.ts). */
+function localeOf(lang: Lang): string {
+  return (LANGUAGES.find((l) => l.code === lang) ?? LANGUAGES[0]).locale;
+}
+
+function format(messages: Messages, lang: Lang, key: MessageKey, params?: Params): string {
+  const s: string = messages[key] ?? DEFAULT_MESSAGES[key] ?? key;
+  return formatMessage(s, params, localeOf(lang));
+}
+
+/** The message for key in lang, with {name} placeholders and plural blocks filled (lib/i18n/format.ts).
+ *  Outside React: a language whose messages are not loaded yet falls back to the default language. */
 export function translate(lang: Lang, key: MessageKey, params?: Params): string {
-  const def = LANGUAGES.find((l) => l.code === lang) ?? LANGUAGES[0];
-  const s: string = def.messages[key] ?? LANGUAGES[0].messages[key] ?? key;
-  return formatMessage(s, params, def.locale);
+  return format(loadedMessages(lang) ?? DEFAULT_MESSAGES, lang, key, params);
 }
 
 /** True when key is a message key (for keys built at run time, e.g. "tip.ae"). */
 export function hasMessage(key: string): key is MessageKey {
-  return key in LANGUAGES[0].messages;
+  return key in DEFAULT_MESSAGES;
 }
 
 type I18n = {
   lang: Lang;
   locale: string; // for dates and numbers (vi-VN, en-US, ...)
   t: (key: MessageKey, params?: Params) => string;
-  /** Changes the language; sync=true also saves it on the server (signed-in pages). */
+  /** Changes the language (after its messages are loaded); sync=true also saves it on the server
+   *  (signed-in pages). */
   setLang: (lang: Lang, sync?: boolean) => Promise<void>;
 };
 
@@ -42,10 +58,15 @@ const I18nContext = createContext<I18n | null>(null);
 /**
  * initialLang comes from the root layout: the speakup_lang cookie, else the browser's
  * Accept-Language on a first visit, so the first render is already in the right language.
+ * A language other than the default suspends this first render until its chunk is loaded: the
+ * server waits before it sends the HTML, and hydration keeps the server's HTML on screen meanwhile.
  */
 export function I18nProvider({ initialLang, children }: { initialLang: Lang; children: React.ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initialLang);
+  // The latest language asked for: a slower load of an older choice must not win.
+  const wanted = useRef<Lang>(initialLang);
   setCurrentLang(lang);
+  const messages = loadedMessages(lang) ?? use(loadMessages(lang));
 
   useEffect(() => {
     setCurrentLang(lang);
@@ -55,15 +76,18 @@ export function I18nProvider({ initialLang, children }: { initialLang: Lang; chi
   }, [lang]);
 
   const setLang = useCallback(async (next: Lang, sync = false) => {
+    wanted.current = next;
+    await loadMessages(next);
+    if (wanted.current !== next) return;
     setCurrentLang(next);
     setLangState(next);
     if (sync) await saveLang(next);
   }, []);
 
-  const value = useMemo<I18n>(() => {
-    const def = LANGUAGES.find((l) => l.code === lang) ?? LANGUAGES[0];
-    return { lang, locale: def.locale, t: (key, params) => translate(lang, key, params), setLang };
-  }, [lang, setLang]);
+  const value = useMemo<I18n>(
+    () => ({ lang, locale: localeOf(lang), t: (key, params) => format(messages, lang, key, params), setLang }),
+    [lang, messages, setLang],
+  );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
