@@ -165,7 +165,9 @@ func main() {
 					log.Printf("llm providers: skipping gemini, GEMINI_API_KEY is empty")
 					continue
 				}
-				chain.Add(p, service.NewGeminiCompleter(cfg.GeminiAPIKey, cfg.GeminiModel, temperature, timeout))
+				gem := service.NewGeminiCompleter(cfg.GeminiAPIKey, cfg.GeminiModel, temperature, timeout)
+				gem.SetGeneration(cfg.GeminiMaxOutputTokens, cfg.GeminiThinkingLevel)
+				chain.Add(p, gem)
 			case "openrouter":
 				if cfg.OpenRouterAPIKey == "" {
 					continue
