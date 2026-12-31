@@ -16,6 +16,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 FROM node:26-alpine3.25 AS node
+# Strip debug symbols from the node binary: 148.6 -> 126.0 MB. Full ICU stays (Vietnamese Intl
+# dates/currency need it). binutils lives only in this stage, not in the runtime image.
+RUN apk add --no-cache binutils && strip /usr/local/bin/node
 
 # Runtime: plain Alpine (same release as node:26-alpine) + only the node binary. No npm/yarn/
 # corepack and their caches (~30 MB less than node:26-alpine; deleting them in a later layer

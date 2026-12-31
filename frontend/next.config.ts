@@ -5,8 +5,14 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // No next/image in this app (icons are static files), so the server never needs sharp/libvips:
   // leave the ~16 MB native image library out of the standalone output.
+  // capsize-font-metrics.json (4.2 MB) is read only by next/dist/server/font-utils.js, which only
+  // the next/font loader requires at `next build`; the running server never loads it.
   outputFileTracingExcludes: {
-    "*": ["node_modules/@img/**", "node_modules/sharp/**"],
+    "*": [
+      "node_modules/@img/**",
+      "node_modules/sharp/**",
+      "node_modules/next/dist/server/capsize-font-metrics.json",
+    ],
   },
   images: { unoptimized: true },
   poweredByHeader: false,
